@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -21,11 +22,16 @@ import (
 // Engine carries out the protocol's requests on its record and the network daemon, one at a time, apart from the copy
 // of a server's image, which runs without the lock.
 type Engine struct {
-	mu         sync.Mutex
-	store      *Store
-	networks   Networks
-	kernel     Kernel
-	serverHost ServerHost
+	mu              sync.Mutex
+	store           *Store
+	networks        Networks
+	kernel          Kernel
+	images          Images
+	firmware        []Firmware
+	checkLimit      time.Duration
+	memoryMiB, cpus int
+	files           serverFiles
+	vms             vms
 	// copying names the servers whose image a request is copying without the lock: no other request copies it, and no
 	// new server takes its ID.
 	copying map[string]bool
@@ -33,7 +39,20 @@ type Engine struct {
 
 // New returns an engine on a record, the network daemon's client, the kernel's networks and what runs servers.
 func New(store *Store, client *protocol.NetClient, kernel Kernel, serverHost ServerHost) *Engine {
-	return &Engine{store: store, networks: netd{client: client}, kernel: kernel, serverHost: serverHost, copying: map[string]bool{}}
+	files := serverFiles{dir: serverHost.Dir, runtime: serverHost.Runtime}
+	return &Engine{
+		store:      store,
+		networks:   netd{client: client},
+		kernel:     kernel,
+		images:     serverHost.Images,
+		firmware:   serverHost.Firmware,
+		checkLimit: serverHost.CheckLimit,
+		memoryMiB:  serverHost.MemoryMiB,
+		cpus:       serverHost.CPUs,
+		files:      files,
+		vms:        vms{machines: serverHost.Machines, files: files, firmware: serverHost.Firmware, stopLimit: serverHost.StopLimit},
+		copying:    map[string]bool{},
+	}
 }
 
 var namespaceName = regexp.MustCompile(`^[a-z]([a-z0-9-]*[a-z0-9])?$`)
