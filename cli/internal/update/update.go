@@ -13,6 +13,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // Options is what Run works with.
@@ -202,7 +204,7 @@ func (o Options) finish(st *state) error {
 	}
 	fmt.Fprintln(o.Out, "release notes:")
 	for _, v := range st.Taken {
-		fmt.Fprintf(o.Out, "  %s: https://github.com/%s/releases/tag/%s\n", v, Repository, v)
+		fmt.Fprintf(o.Out, "  %s: %s\n", v, release.PageURL(v))
 	}
 	warnUnverified(o.Out, st.Mirrors)
 	return nil
@@ -242,7 +244,7 @@ func (o Options) verify(last string, versions []string, pins *pinSet) (verified,
 		for _, a := range []struct {
 			artifact, what string
 			into           map[string]string
-		}{{PlatformArtifact, "the platform's artifact", digests.Platform}, {ModuleArtifact, "the platform's OpenTofu modules", digests.Modules}} {
+		}{{release.PlatformArtifact, "the platform's artifact", digests.Platform}, {release.ModuleArtifact, "the platform's OpenTofu modules", digests.Modules}} {
 			d, err := o.Verify.Artifact(a.artifact, v)
 			if err != nil {
 				return verified{}, nil, fmt.Errorf("%s: %s is not verified: %w", v, a.what, err)
@@ -280,15 +282,15 @@ func (o Options) last(versions []string, target string) string {
 	return target
 }
 
-// verified is each version's digest at PlatformArtifact and at ModuleArtifact, verified; a mirror's digest is written only when it is the same.
+// verified is each version's digest at release.PlatformArtifact and at ModuleArtifact, verified; a mirror's digest is written only when it is the same.
 type verified struct{ Platform, Modules map[string]string }
 
-// Digest returns the tag's verified digest at PlatformArtifact or ModuleArtifact.
+// Digest returns the tag's verified digest at release.PlatformArtifact or ModuleArtifact.
 func (v verified) Digest(artifact, tag string, _ bool) (string, error) {
 	digests := v.Platform
-	if artifact == ModuleArtifact {
+	if artifact == release.ModuleArtifact {
 		digests = v.Modules
-	} else if artifact != PlatformArtifact {
+	} else if artifact != release.PlatformArtifact {
 		return "", fmt.Errorf("%s is not an artifact on ghcr.io that update verifies", artifact)
 	}
 	if d, ok := digests[tag]; ok {

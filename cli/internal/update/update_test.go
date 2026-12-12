@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -98,7 +99,7 @@ func cliOf(version string) string { return "/cache/" + version + "/autark8s" }
 
 func (f fakeVerifier) Artifact(artifact, version string) (string, error) {
 	refuse, digest := f.refuse, digestOf(version)
-	if artifact == update.ModuleArtifact {
+	if artifact == release.ModuleArtifact {
 		refuse, digest = f.refuseModules, moduleDigestOf(version)
 	}
 	if said, ok := refuse[version]; ok {

@@ -5,6 +5,7 @@
 package update_test
 
 import (
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"strings"
 	"testing"
 
@@ -33,7 +34,7 @@ func modulesOn(t *testing.T, root, cluster string, by func(string) string) strin
 	t.Helper()
 	f := mainTF(cluster)
 	before := read(t, root, f)
-	ghcr := update.ModuleArtifact + "//"
+	ghcr := release.ModuleArtifact + "//"
 	after := strings.ReplaceAll(before, ghcr+"cluster?tag="+pinned, by("cluster"))
 	after = strings.ReplaceAll(after, ghcr+"cluster-host?tag="+pinned, by("cluster-host"))
 	if after == before {
@@ -45,7 +46,7 @@ func modulesOn(t *testing.T, root, cluster string, by func(string) string) strin
 }
 
 func byDigest(digest string) func(string) string {
-	return func(m string) string { return update.ModuleArtifact + "//" + m + "?digest=" + digest }
+	return func(m string) string { return release.ModuleArtifact + "//" + m + "?digest=" + digest }
 }
 
 func onModuleMirror(m string) string { return moduleMirror + "//" + m + "?tag=" + pinned }

@@ -19,18 +19,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-)
 
-// PlatformArtifact and ModuleArtifact are where the release workflow publishes and signs the platform's
-// Kubernetes artifact and its OpenTofu modules.
-const (
-	PlatformArtifact = "oci://ghcr.io/" + Repository + "/kubernetes"
-	ModuleArtifact   = "oci://ghcr.io/" + Repository + "/tofu"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // Verifier checks a release of the platform before Run trusts it.
 type Verifier interface {
-	// Artifact returns the digest of the version's artifact at PlatformArtifact or ModuleArtifact, once its signature verifies.
+	// Artifact returns the digest of the version's artifact at release.PlatformArtifact or ModuleArtifact, once its signature verifies.
 	Artifact(artifact, version string) (string, error)
 	// CLI calls run with the path of the version's CLI for this machine, once its archive's build attestation
 	// verifies, and returns run's error; the CLI is gone once run returns.
@@ -51,7 +46,7 @@ type Sigstore struct {
 
 // Artifact reads the digest the version's tag names at the artifact on ghcr.io and verifies the signature on that digest.
 func (s Sigstore) Artifact(artifact, version string) (string, error) {
-	if artifact != PlatformArtifact && artifact != ModuleArtifact {
+	if artifact != release.PlatformArtifact && artifact != release.ModuleArtifact {
 		return "", fmt.Errorf("%s is not an artifact of the platform's release workflow", artifact)
 	}
 	_, commit, err := s.GitHub.Branch(version)
@@ -63,7 +58,7 @@ func (s Sigstore) Artifact(artifact, version string) (string, error) {
 		return "", err
 	}
 	ref := strings.TrimPrefix(artifact, "oci://") + "@" + digest
-	if out, err := s.Cosign(s.Root, append(append([]string{"verify"}, identity(version, commit)...), ref)...); err != nil {
+	if out, err := s.Cosign(s.Root, append(append([]string{"verify"}, release.CosignIdentity(version, commit)...), ref)...); err != nil {
 		return "", fmt.Errorf("cosign does not verify %s: %s", ref, said(out, err))
 	}
 	return digest, nil
@@ -132,7 +127,7 @@ func (s Sigstore) attested(version, commit, archive, sum, work string) error {
 		if err := os.WriteFile(bundle, b, 0o600); err != nil {
 			return err
 		}
-		args := append([]string{"verify-blob-attestation", "--bundle", bundle, "--type", "https://slsa.dev/provenance/v1"}, identity(version, commit)...)
+		args := append([]string{"verify-blob-attestation", "--bundle", bundle, "--type", "https://slsa.dev/provenance/v1"}, release.CosignIdentity(version, commit)...)
 		out, err := s.Cosign(s.Root, append(args, archive)...)
 		if err == nil {
 			return nil
@@ -177,17 +172,6 @@ func unpackCLI(archive, dir string) error {
 			return err
 		}
 		return out.Close()
-	}
-}
-
-// identity is cosign's flags for the release workflow of Repository, run on the version's tag at commit.
-func identity(version, commit string) []string {
-	return []string{
-		"--certificate-oidc-issuer", "https://token.actions.githubusercontent.com",
-		"--certificate-identity", "https://github.com/" + Repository + "/.github/workflows/release.yaml@refs/tags/" + version,
-		"--certificate-github-workflow-repository", Repository,
-		"--certificate-github-workflow-ref", "refs/tags/" + version,
-		"--certificate-github-workflow-sha", commit,
 	}
 }
 

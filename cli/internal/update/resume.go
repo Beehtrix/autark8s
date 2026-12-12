@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // stop saves the state of an update that stopped at version v, with the files its steps changed uncommitted, and
@@ -45,7 +47,7 @@ func (o Options) stop(st *state, v string, changed []string, stopped []Unsettled
 }
 
 // runbookURL is the procedure that says how to settle a stop.
-const runbookURL = "https://autark8s.org/docs/latest/runbooks/update-a-project/"
+var runbookURL = release.DocsURL("") + "/runbooks/update-a-project/"
 
 // printCommands prints the commands that go on and give up, naming the CLI that started the update.
 func (o Options) printCommands(st *state) {

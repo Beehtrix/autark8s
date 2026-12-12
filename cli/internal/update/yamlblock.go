@@ -9,6 +9,7 @@ package update
 
 import (
 	"bytes"
+	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
@@ -26,19 +28,15 @@ import (
 // block, are left as they are. The block is the one the release that introduced it writes.
 type SignatureCheck struct{}
 
-var ghcrArtifact = regexp.MustCompile(`^oci://ghcr\.io/([a-z0-9._-]+)/([a-z0-9._-]+)/kubernetes$`)
+// verifyBlockV010 is the block as v0.1.0 writes it, for <owner>/<repo>.
+//
+//go:embed snapshots/v0.1.0/verify.yaml
+var verifyBlockV010 string
 
-// verifyBlock is the check for <owner>/<repo>'s release workflow, with the comment and the lines of the block.
+// verifyBlock is v0.1.0's check for <owner>/<repo>'s release workflow, with the comment and the lines of the block.
 func verifyBlock(owner, repo string) []string {
-	return []string{
-		"# Flux takes the release only with a valid cosign signature from the platform's release workflow.",
-		"verify:",
-		"  provider: cosign",
-		"  matchOIDCIdentity:",
-		`    - issuer: '^https://token\.actions\.githubusercontent\.com$'`,
-		`      subject: '^https://github\.com/` + regexp.QuoteMeta(owner) + `/` + regexp.QuoteMeta(repo) +
-			`/\.github/workflows/release\.yaml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'`,
-	}
+	block := strings.NewReplacer("<owner>", regexp.QuoteMeta(owner), "<repo>", regexp.QuoteMeta(repo)).Replace(verifyBlockV010)
+	return strings.Split(strings.TrimSuffix(block, "\n"), "\n")
 }
 
 // Apply writes the block where it is missing and returns the files it changed.
@@ -98,15 +96,15 @@ func withSignatureCheck(doc []byte) ([]byte, error) {
 		if url == nil || yamledit.Get(spec, "verify") != nil {
 			continue
 		}
-		m := ghcrArtifact.FindStringSubmatch(url.Value)
-		if m == nil {
+		owner, repo, ok := release.ParseArtifact(url.Value)
+		if !ok {
 			continue
 		}
 		at, indent, err := endOfMapping(doc, spec)
 		if err != nil {
 			return nil, err
 		}
-		lines := verifyBlock(m[1], m[2])
+		lines := verifyBlock(owner, repo)
 		for i := range lines {
 			lines[i] = strings.Repeat(" ", indent) + lines[i]
 		}

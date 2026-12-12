@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"text/template"
 
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -25,27 +26,10 @@ var (
 	artifactPattern = regexp.MustCompile(`^oci://[a-z0-9.:-]+(/[a-z0-9._-]+)+$`)
 	tagPattern      = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
 	digestPattern   = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	ghcrPattern     = regexp.MustCompile(`^oci://ghcr\.io/([a-z0-9._-]+)/([a-z0-9._-]+)/kubernetes$`)
 )
 
-// Signer holds Go regexps over the issuer and subject of the artifact's keyless cosign certificate.
-type Signer struct {
-	Issuer  string
-	Subject string
-}
-
 // Signer is the release workflow of <owner>/<repo> for oci://ghcr.io/<owner>/<repo>/kubernetes, else nil.
-func (k KubernetesFolder) Signer() *Signer {
-	m := ghcrPattern.FindStringSubmatch(k.Artifact)
-	if m == nil {
-		return nil
-	}
-	return &Signer{
-		Issuer: `^https://token\.actions\.githubusercontent\.com$`,
-		Subject: `^https://github\.com/` + regexp.QuoteMeta(m[1]) + `/` + regexp.QuoteMeta(m[2]) +
-			`/\.github/workflows/release\.yaml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$`,
-	}
-}
+func (k KubernetesFolder) Signer() *release.Signer { return release.FluxSigner(k.Artifact) }
 
 // KubernetesFolder is what a cluster's folder under kubernetes/ is written from.
 type KubernetesFolder struct {
