@@ -252,7 +252,7 @@ From `roles/libvirt/tasks/main.yml`.
 
 ```mermaid
 flowchart TB
-  n1["Enable libvirt's modular daemons"]:::step
+  n1["Enable libvirt's modular daemons, and the read-only socket the libvirt exporter reads"]:::step
   n2["Shut VMs down cleanly when the host does"]:::step
   n3["Run libvirt-guests"]:::step
   n4["List the host's storage pools"]:::step

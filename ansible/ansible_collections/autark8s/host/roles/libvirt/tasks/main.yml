@@ -1,10 +1,10 @@
 ---
-- name: Enable libvirt's modular daemons
+- name: Enable libvirt's modular daemons, and the read-only socket the libvirt exporter reads
   ansible.builtin.systemd_service:
     name: "{{ item }}"
     enabled: true
     state: started
-  loop: [virtqemud.socket, virtnetworkd.socket, virtstoraged.socket, virtproxyd.socket]
+  loop: [virtqemud.socket, virtnetworkd.socket, virtstoraged.socket, virtproxyd.socket, virtproxyd-ro.socket]
 
 - name: Shut VMs down cleanly when the host does
   ansible.builtin.copy:

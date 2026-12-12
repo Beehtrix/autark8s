@@ -92,7 +92,7 @@ is "the firewall's unit" "enabled active" \
 is "nftables.service, whose reload flushes every table" "disabled" systemctl is-enabled nftables
 ok "firewalld is gone" bash -c "! rpm -q firewalld"
 
-for unit in sshd chronyd virtqemud.socket virtnetworkd.socket virtstoraged.socket virtproxyd.socket \
+for unit in sshd chronyd virtqemud.socket virtnetworkd.socket virtstoraged.socket virtproxyd.socket virtproxyd-ro.socket \
   libvirt-guests alloy prometheus-libvirt-exporter smartctl-exporter haproxy atop atop-rotate.timer mdmonitor \
   smart-selftest-short.timer smart-selftest-long.timer smart-report.timer; do
   is "the unit $unit" "active" systemctl is-active "$unit"
