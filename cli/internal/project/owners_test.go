@@ -109,7 +109,7 @@ func TestAnAdminNameIsRefusedByEveryCommandThatAddsOne(t *testing.T) {
 	}
 }
 
-func TestCheckAdminAgeKeysNamesTheFirstHolderOfASharedKey(t *testing.T) {
+func TestCheckAgeKeysNamesTheFirstHolderOfASharedKey(t *testing.T) {
 	root := keyHolders(t)
 	for name, key := range map[string]string{
 		"bob": testAge("ada"),
@@ -120,11 +120,7 @@ func TestCheckAdminAgeKeysNamesTheFirstHolderOfASharedKey(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Two clusters with one key: the check reads only the admins' keys.
-	if err := setValue(root, []string{"clusters", "b", "age_key"}, testAge("cluster a")); err != nil {
-		t.Fatal(err)
-	}
-	problems, err := CheckAdminAgeKeys(root)
+	problems, err := CheckAgeKeys(root)
 	if err != nil {
 		t.Fatal(err)
 	}

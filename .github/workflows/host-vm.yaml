@@ -7,6 +7,7 @@ name: host-vm
 # set up what the install makes. The VM gets a host's packages as the commit builds them, signed
 # with a key made in the job (tests/host-vm/repo.sh), so a change to them runs this workflow too. A release run (release.yaml) starts the upgrade tests from the
 # highest published full release below the tag, runs no fresh scenario, and runs nothing when there is none.
+# The nightly run (host-vm-nightly.yaml) does the same at main's head, from the highest published full release.
 on:
   push:
     branches: [main, "release/**"]
@@ -43,11 +44,15 @@ on:
         description: The tag being released. Start the upgrade tests from the highest published full release below it.
         type: string
         default: ""
+      last_release:
+        description: Start the upgrade tests from the highest published full release.
+        type: boolean
+        default: false
 permissions:
   contents: read
-# A newer run cancels an older one of the same event and ref; a tag's runs are never cancelled.
+# A newer run cancels an older one of the same calling workflow, event and ref; a tag's runs are never cancelled.
 concurrency:
-  group: host-vm-${{ github.event_name }}-${{ github.ref }}
+  group: host-vm-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 jobs:
   base:
@@ -57,18 +62,21 @@ jobs:
       skip: ${{ steps.release.outputs.skip }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: The highest published full release below the tag, on a release run
+      - name: The highest published full release, below the tag on a release run
         id: release
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
+          LAST_RELEASE: ${{ inputs.last_release }}
           GH_TOKEN: ${{ github.token }}
         run: |
           base=
           if [[ -n $RELEASE_TAG ]]; then
             base=$(scripts/last-release --before "$RELEASE_TAG")
+          elif [[ $LAST_RELEASE == true ]]; then
+            base=$(scripts/last-release)
           fi
           echo "base=$base" >> "$GITHUB_OUTPUT"
-          if [[ -n $RELEASE_TAG && -z $base ]]; then
+          if [[ ( -n $RELEASE_TAG || $LAST_RELEASE == true ) && -z $base ]]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "no published release yet: no host VM test runs" >> "$GITHUB_STEP_SUMMARY"
           else
@@ -130,7 +138,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ${{ inputs.release_tag && fromJSON('["fresh-base", "upgrade"]') || fromJSON('["fresh", "fresh-base", "upgrade"]') }}
+        scenario: ${{ (inputs.release_tag || inputs.last_release) && fromJSON('["fresh-base", "upgrade"]') || fromJSON('["fresh", "fresh-base", "upgrade"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -161,7 +169,7 @@ jobs:
           SCENARIO: ${{ matrix.scenario }}
           BASE: ${{ needs.base.outputs.release-base || inputs.base || github.event.pull_request.base.sha || github.event.before }}
           NO_CHANGE: ${{ inputs.no_change }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_BASE: ${{ needs.base.outputs.release-base }}
           GH_TOKEN: ${{ github.token }}
           IMAGE_RUNTIME: docker
         run: |
@@ -172,7 +180,7 @@ jobs:
           if [[ -z $BASE || $BASE == 0000000000000000000000000000000000000000 ]]; then
             BASE=HEAD^
           elif ! git cat-file -e "$BASE^{commit}" 2> /dev/null; then
-            if [[ -n $RELEASE_TAG ]]; then
+            if [[ -n $RELEASE_BASE ]]; then
               echo "::error::the last release $BASE is not in this checkout"
               exit 1
             fi

@@ -165,7 +165,7 @@ func TestCheckAdminSSHKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 	}
 }
 
-func TestCheckAdminAgeKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
+func TestCheckAgeKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 	root := tofuProject(t)
 	if err := setValue(root, []string{"clusters", "b", "age_key"}, testAge("b")); err != nil {
 		t.Fatal(err)
@@ -189,7 +189,7 @@ func TestCheckAdminAgeKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 	if err := setValue(root, []string{"admins", "ivy", "ssh_key"}, testKey("ssh-ed25519", 1)); err != nil {
 		t.Fatal(err)
 	}
-	problems, err := CheckAdminAgeKeys(root)
+	problems, err := CheckAgeKeys(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,6 +202,47 @@ func TestCheckAdminAgeKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 	}
 	if len(problems) == 3 && (!strings.Contains(problems[1], "ada") || !strings.Contains(problems[2], "the b cluster")) {
 		t.Errorf("a shared key does not name its other owner:\n%s", strings.Join(problems, "\n"))
+	}
+}
+
+func TestCheckAgeKeysNamesEachClusterWhoseKeyIsWrong(t *testing.T) {
+	root := tofuProject(t)
+	shared := testAge("shared")
+	for cluster, key := range map[string]string{"a": shared, "b": shared, "c": "not-an-age-key", "d": testAge("d")} {
+		if err := setValue(root, []string{"clusters", cluster, "age_key"}, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := setValue(root, []string{"admins", "ada", "age_key"}, shared); err != nil {
+		t.Fatal(err)
+	}
+	problems, err := CheckAgeKeys(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"the b cluster: the key is the a cluster's too", "the c cluster: the key is not an age recipient", "ada: the key is the a cluster's too"}
+	if len(problems) != len(want) {
+		t.Fatalf("problems:\n%s", strings.Join(problems, "\n"))
+	}
+	for i, w := range want {
+		if !strings.HasPrefix(problems[i], w) {
+			t.Errorf("problem %d: %q, want it to start %q", i, problems[i], w)
+		}
+	}
+}
+
+func TestCheckAgeKeysPassesClustersAndAdminsWithTheirOwnKeys(t *testing.T) {
+	root := tofuProject(t)
+	for cluster, key := range map[string]string{"a": testAge("a"), "b": testAge("b")} {
+		if err := setValue(root, []string{"clusters", cluster, "age_key"}, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := setValue(root, []string{"admins", "ada", "age_key"}, testAge("ada")); err != nil {
+		t.Fatal(err)
+	}
+	if problems, err := CheckAgeKeys(root); err != nil || len(problems) != 0 {
+		t.Errorf("problems %v, %v", problems, err)
 	}
 }
 

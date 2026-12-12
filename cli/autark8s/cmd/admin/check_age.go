@@ -15,8 +15,8 @@ import (
 func checkAgeCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:     "check:age",
-		Short:   "Check the admins' age keys in the project",
-		Long:    "Reads every `admins.<name>.age_key` in `autark8s.yaml` and prints each admin whose key is not one `add:age` would write: a key that does not parse as an age recipient, or another admin or a cluster has. It changes nothing, and fails when a key is wrong.",
+		Short:   "Check the admins' and the clusters' age keys in the project",
+		Long:    "Reads every `admins.<name>.age_key` and `clusters.<name>.age_key` in `autark8s.yaml` and prints each admin or cluster whose key is not one `add:age` would write: a key that does not parse as an age recipient, or another admin or cluster has. It changes nothing, and fails when a key is wrong.",
 		Example: "  autark8s admin check:age",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -24,7 +24,7 @@ func checkAgeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			problems, err := project.CheckAdminAgeKeys(root)
+			problems, err := project.CheckAgeKeys(root)
 			if err != nil {
 				return err
 			}
@@ -32,9 +32,9 @@ func checkAgeCommand() *cobra.Command {
 				fmt.Fprintln(cmd.OutOrStdout(), p)
 			}
 			if len(problems) > 0 {
-				return fmt.Errorf("%d admin age keys in %s are wrong", len(problems), project.File)
+				return fmt.Errorf("%d age keys in %s are wrong", len(problems), project.File)
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "every admin's age key in %s is valid\n", project.File)
+			fmt.Fprintf(cmd.OutOrStdout(), "every admin's and cluster's age key in %s is valid\n", project.File)
 			return nil
 		},
 	}
