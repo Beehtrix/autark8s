@@ -72,7 +72,7 @@ func (w *world) listServers(namespace string) []protocol.Server {
 
 // files lists what a server's folder holds.
 func (w *world) files(id string) []string {
-	entries, _ := os.ReadDir(filepath.Join(w.servers.Dir, id))
+	entries, _ := os.ReadDir(filepath.Join(w.serverHost.Dir, id))
 	var names []string
 	for _, e := range entries {
 		names = append(names, e.Name())
@@ -115,7 +115,7 @@ func TestServerCreateListStopStartRemove(t *testing.T) {
 	if image, _ := os.ReadFile(s.Image); !bytes.Equal(image, bytes.Repeat([]byte{0x5a}, 4096)) {
 		t.Fatal("the image was changed")
 	}
-	dir := filepath.Join(w.servers.Dir, s.ID)
+	dir := filepath.Join(w.serverHost.Dir, s.ID)
 	if files := w.files(s.ID); !slices.Equal(files, []string{"drive0.raw", "drive1.raw", "drive2.raw", "efivars.fd", "seed.iso"}) {
 		t.Fatalf("the server's folder holds %v", files)
 	}
@@ -196,7 +196,7 @@ func TestStopCutsThePowerAfterTheLimit(t *testing.T) {
 	w.machines.ignoreShutdown = true
 	began := time.Now()
 	stopped, err := w.client.StopServer(context.Background(), s.ID)
-	if err != nil || stopped.VM != protocol.VMStopped || w.machines.kills != 1 || time.Since(began) < w.servers.StopLimit {
+	if err != nil || stopped.VM != protocol.VMStopped || w.machines.kills != 1 || time.Since(began) < w.serverHost.StopLimit {
 		t.Fatalf("stopped %+v, %v, %d kills, after %s", stopped, err, w.machines.kills, time.Since(began))
 	}
 }
@@ -336,7 +336,7 @@ func TestAnImageSwappedAfterItsLastCheckIsNotCopied(t *testing.T) {
 		}
 	}
 	s := w.mustServer(spec)
-	if head := firstBytes(t, filepath.Join(w.servers.Dir, s.ID, "drive0.raw"), 4096); !bytes.Equal(head, bytes.Repeat([]byte{0x5a}, 4096)) {
+	if head := firstBytes(t, filepath.Join(w.serverHost.Dir, s.ID, "drive0.raw"), 4096); !bytes.Equal(head, bytes.Repeat([]byte{0x5a}, 4096)) {
 		t.Fatal("the first drive holds the file put in the image's place after its check")
 	}
 	if files := w.files(s.ID); slices.ContainsFunc(files, func(f string) bool { return strings.HasPrefix(f, "image") }) {
@@ -403,7 +403,7 @@ func TestNextRequestFinishesACutOffCreate(t *testing.T) {
 			}
 			s := w.mustServer(spec)
 			if s.ID != listed[0].ID || s.State != protocol.ServerCreated || s.VM != protocol.VMRunning ||
-				slices.Contains(w.files(s.ID), "drive0.raw.part") || size(t, filepath.Join(w.servers.Dir, s.ID, "drive0.raw")) != 20<<30 {
+				slices.Contains(w.files(s.ID), "drive0.raw.part") || size(t, filepath.Join(w.serverHost.Dir, s.ID, "drive0.raw")) != 20<<30 {
 				t.Fatalf("finished: %+v, files %v", s, w.files(s.ID))
 			}
 		})

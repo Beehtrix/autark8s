@@ -164,7 +164,7 @@ func TestAResetWhileTheImageIsCopiedIsRefused(t *testing.T) {
 // assertNothingOf fails when anything of a server is left: its record, folder, VM or uplink.
 func (w *world) assertNothingOf(id string) {
 	w.t.Helper()
-	if _, err := os.Stat(w.servers.files(id)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(w.serverHost.files(id)); !errors.Is(err, os.ErrNotExist) {
 		w.t.Fatalf("server %s's folder: %v, holding %q", id, err, w.files(id))
 	}
 	if listed := w.listServers(""); len(listed) != 0 {
@@ -382,7 +382,7 @@ func TestANewServerNeverTakesTheIDOfOneWhoseImageIsStillCopied(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.awaitRunning(id)
-	if _, err := os.Stat(w.servers.files(gone)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(w.serverHost.files(gone)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("server %s's folder: %v", gone, err)
 	}
 }
@@ -412,7 +412,7 @@ func TestAServerRemovedDuringACopyThatEndsJustBeforeTheRequestsTimeLeavesNothing
 	}
 	w.engine.mu.Lock()
 	close(w.images.release)
-	drive := w.servers.drive(id, 0)
+	drive := w.serverHost.drive(id, 0)
 	deadline := time.Now().Add(5 * time.Second)
 	for _, err := os.Stat(drive); err != nil && time.Now().Before(deadline); _, err = os.Stat(drive) {
 		time.Sleep(10 * time.Millisecond)

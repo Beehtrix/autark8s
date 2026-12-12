@@ -85,6 +85,7 @@ var migrations = []string{
 
 // Store is the engine's record, in one SQLite file, open to one engine at a time.
 type Store struct {
+	reader
 	db   *sql.DB
 	lock *os.File
 }
@@ -137,7 +138,7 @@ func OpenStore(ctx context.Context, dir string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	store := &Store{db: db, lock: lock}
+	store := &Store{reader: reader{db}, db: db, lock: lock}
 	if err := store.migrate(ctx); err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("the record %s: %w", path, err)
@@ -154,7 +155,8 @@ func (s *Store) Close() error {
 func (s *Store) migrate(ctx context.Context) error {
 	for {
 		done := false
-		err := s.inTx(ctx, func(tx *sql.Tx) error {
+		err := s.inTx(ctx, func(t storeTx) error {
+			tx := t.tx
 			var version int
 			if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 				return err
@@ -177,55 +179,86 @@ func (s *Store) migrate(ctx context.Context) error {
 	}
 }
 
-// inTx runs fn in one transaction, and commits it when fn returns no error.
-func (s *Store) inTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
+// inTx runs fn in one transaction, commits it when fn returns no error, and rolls it back otherwise, a panic included.
+func (s *Store) inTx(ctx context.Context, fn func(tx storeTx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if err := fn(tx); err != nil {
-		_ = tx.Rollback()
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+	if err := fn(storeTx{reader: reader{tx}, tx: tx}); err != nil {
 		return err
 	}
+	committed = true
 	return tx.Commit()
 }
 
-// record is a namespace as the store holds it.
-type record struct {
-	Name     string
-	Network  int
-	Gateways []netip.Prefix
-	State    protocol.NamespaceState
+// storeTx is one transaction on the record: its reads and its writes.
+type storeTx struct {
+	reader
+	tx *sql.Tx
 }
 
 type querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-// all reads every namespace, by name.
-func all(ctx context.Context, q querier) ([]record, error) {
-	rows, err := q.QueryContext(ctx, `SELECT n.name, n.network, n.state, g.gateway
-		FROM namespaces n LEFT JOIN gateways g ON g.namespace = n.name ORDER BY n.name, g.rowid`)
+// reader reads the record, outside a transaction on the Store and inside one on a storeTx.
+type reader struct {
+	q querier
+}
+
+// namespaceRecord is a namespace as the store holds it.
+type namespaceRecord struct {
+	Name     string
+	Network  int
+	Gateways []netip.Prefix
+	State    protocol.NamespaceState
+}
+
+// namespaces reads every namespace, by name.
+func (r reader) namespaces(ctx context.Context) ([]namespaceRecord, error) {
+	return r.namespacesWhere(ctx, "")
+}
+
+// namespace reads a namespace by name.
+func (r reader) namespace(ctx context.Context, name string) (namespaceRecord, bool, error) {
+	records, err := r.namespacesWhere(ctx, "WHERE n.name = ?", name)
+	if err != nil || len(records) == 0 {
+		return namespaceRecord{}, false, err
+	}
+	return records[0], true, nil
+}
+
+// namespacesWhere reads the namespaces a WHERE clause on namespaces n selects, by name, each with its gateways in order.
+func (r reader) namespacesWhere(ctx context.Context, where string, args ...any) ([]namespaceRecord, error) {
+	rows, err := r.q.QueryContext(ctx, `SELECT n.name, n.network, n.state, g.gateway
+		FROM namespaces n LEFT JOIN gateways g ON g.namespace = n.name `+where+` ORDER BY n.name, g.rowid`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var records []record
+	var records []namespaceRecord
 	for rows.Next() {
-		var r record
+		var ns namespaceRecord
 		var gateway sql.NullString
-		if err := rows.Scan(&r.Name, &r.Network, &r.State, &gateway); err != nil {
+		if err := rows.Scan(&ns.Name, &ns.Network, &ns.State, &gateway); err != nil {
 			return nil, err
 		}
-		if n := len(records); n == 0 || records[n-1].Name != r.Name {
-			records = append(records, r)
+		if n := len(records); n == 0 || records[n-1].Name != ns.Name {
+			records = append(records, ns)
 		}
 		if !gateway.Valid {
 			continue
 		}
 		prefix, err := netip.ParsePrefix(gateway.String)
 		if err != nil {
-			return nil, fmt.Errorf("namespace %s: gateway %q: %w", r.Name, gateway.String, err)
+			return nil, fmt.Errorf("namespace %s: gateway %q: %w", ns.Name, gateway.String, err)
 		}
 		last := &records[len(records)-1]
 		last.Gateways = append(last.Gateways, prefix)
@@ -233,48 +266,34 @@ func all(ctx context.Context, q querier) ([]record, error) {
 	return records, rows.Err()
 }
 
-// one reads a namespace by name.
-func one(ctx context.Context, q querier, name string) (record, bool, error) {
-	records, err := all(ctx, q)
-	if err != nil {
-		return record{}, false, err
-	}
-	for _, r := range records {
-		if r.Name == name {
-			return r, true, nil
-		}
-	}
-	return record{}, false, nil
-}
-
-func insert(ctx context.Context, tx *sql.Tx, r record) error {
-	if _, err := tx.ExecContext(ctx, "INSERT INTO namespaces (name, network, state) VALUES (?, ?, ?)", r.Name, r.Network, string(r.State)); err != nil {
+func (t storeTx) insertNamespace(ctx context.Context, ns namespaceRecord) error {
+	if _, err := t.tx.ExecContext(ctx, "INSERT INTO namespaces (name, network, state) VALUES (?, ?, ?)", ns.Name, ns.Network, string(ns.State)); err != nil {
 		return err
 	}
-	for _, gateway := range r.Gateways {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO gateways (namespace, gateway) VALUES (?, ?)", r.Name, gateway.String()); err != nil {
+	for _, gateway := range ns.Gateways {
+		if _, err := t.tx.ExecContext(ctx, "INSERT INTO gateways (namespace, gateway) VALUES (?, ?)", ns.Name, gateway.String()); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// errGone: the namespace a change names is no longer recorded.
-var errGone = errors.New("the namespace is no longer recorded")
+// errNamespaceGone: the namespace a change names is no longer recorded.
+var errNamespaceGone = errors.New("the namespace is no longer recorded")
 
-func update(ctx context.Context, tx *sql.Tx, name string, network int, state protocol.NamespaceState) error {
-	result, err := tx.ExecContext(ctx, "UPDATE namespaces SET network = ?, state = ? WHERE name = ?", network, string(state), name)
+func (t storeTx) updateNamespace(ctx context.Context, name string, network int, state protocol.NamespaceState) error {
+	result, err := t.tx.ExecContext(ctx, "UPDATE namespaces SET network = ?, state = ? WHERE name = ?", network, string(state), name)
 	if err != nil {
 		return err
 	}
 	if n, err := result.RowsAffected(); err != nil || n != 1 {
-		return errors.Join(err, errGone)
+		return errors.Join(err, errNamespaceGone)
 	}
 	return nil
 }
 
-func remove(ctx context.Context, tx *sql.Tx, name string) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM namespaces WHERE name = ?", name)
+func (t storeTx) removeNamespace(ctx context.Context, name string) error {
+	_, err := t.tx.ExecContext(ctx, "DELETE FROM namespaces WHERE name = ?", name)
 	return err
 }
 
@@ -287,35 +306,49 @@ type serverRecord struct {
 }
 
 // servers reads every server, or one namespace's when it is named, by ID.
-func servers(ctx context.Context, q querier, namespace string) ([]serverRecord, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, namespace, coalesce(name, ''), host, image, memory_mib, cpus, mac, address, resolver, state
-		FROM servers WHERE ? = '' OR namespace = ? ORDER BY id`, namespace, namespace)
+func (r reader) servers(ctx context.Context, namespace string) ([]serverRecord, error) {
+	return r.serversWhere(ctx, "WHERE ? = '' OR namespace = ?", namespace, namespace)
+}
+
+// server reads a server by ID.
+func (r reader) server(ctx context.Context, id string) (serverRecord, bool, error) {
+	records, err := r.serversWhere(ctx, "WHERE id = ?", id)
+	if err != nil || len(records) == 0 {
+		return serverRecord{}, false, err
+	}
+	return records[0], true, nil
+}
+
+// serversWhere reads the servers a WHERE clause selects, by ID, each with its drives and keys.
+func (r reader) serversWhere(ctx context.Context, where string, args ...any) ([]serverRecord, error) {
+	rows, err := r.q.QueryContext(ctx, `SELECT id, namespace, coalesce(name, ''), host, image, memory_mib, cpus, mac, address, resolver, state
+		FROM servers `+where+` ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
 	}
 	var records []serverRecord
 	for rows.Next() {
-		var r serverRecord
+		var s serverRecord
 		var address, resolver string
-		if err := rows.Scan(&r.ID, &r.Spec.Namespace, &r.Spec.Name, &r.Host, &r.Spec.Image, &r.Spec.MemoryMiB, &r.Spec.CPUs,
-			&r.Spec.MAC, &address, &resolver, &r.State); err != nil {
+		if err := rows.Scan(&s.ID, &s.Spec.Namespace, &s.Spec.Name, &s.Host, &s.Spec.Image, &s.Spec.MemoryMiB, &s.Spec.CPUs,
+			&s.Spec.MAC, &address, &resolver, &s.State); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
-		if r.Spec.Address, err = netip.ParseAddr(address); err == nil {
-			r.Spec.Resolver, err = netip.ParseAddr(resolver)
+		if s.Spec.Address, err = netip.ParseAddr(address); err == nil {
+			s.Spec.Resolver, err = netip.ParseAddr(resolver)
 		}
 		if err != nil {
 			_ = rows.Close()
-			return nil, fmt.Errorf("server %s: %w", r.ID, err)
+			return nil, fmt.Errorf("server %s: %w", s.ID, err)
 		}
-		records = append(records, r)
+		records = append(records, s)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err
 	}
 	for i := range records {
-		if err := serverLists(ctx, q, &records[i]); err != nil {
+		if err := r.serverLists(ctx, &records[i]); err != nil {
 			return nil, err
 		}
 	}
@@ -323,8 +356,8 @@ func servers(ctx context.Context, q querier, namespace string) ([]serverRecord, 
 }
 
 // serverLists reads a server's drives and keys.
-func serverLists(ctx context.Context, q querier, r *serverRecord) error {
-	rows, err := q.QueryContext(ctx, "SELECT type, capacity_gib, model, serial FROM drives WHERE server = ? ORDER BY position", r.ID)
+func (r reader) serverLists(ctx context.Context, s *serverRecord) error {
+	rows, err := r.q.QueryContext(ctx, "SELECT type, capacity_gib, model, serial FROM drives WHERE server = ? ORDER BY position", s.ID)
 	if err != nil {
 		return err
 	}
@@ -334,12 +367,12 @@ func serverLists(ctx context.Context, q querier, r *serverRecord) error {
 			_ = rows.Close()
 			return err
 		}
-		r.Spec.Drives = append(r.Spec.Drives, d)
+		s.Spec.Drives = append(s.Spec.Drives, d)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
 	}
-	rows, err = q.QueryContext(ctx, "SELECT key FROM ssh_keys WHERE server = ? ORDER BY position", r.ID)
+	rows, err = r.q.QueryContext(ctx, "SELECT key FROM ssh_keys WHERE server = ? ORDER BY position", s.ID)
 	if err != nil {
 		return err
 	}
@@ -349,56 +382,42 @@ func serverLists(ctx context.Context, q querier, r *serverRecord) error {
 		if err := rows.Scan(&key); err != nil {
 			return err
 		}
-		r.Spec.SSHKeys = append(r.Spec.SSHKeys, key)
+		s.Spec.SSHKeys = append(s.Spec.SSHKeys, key)
 	}
 	return rows.Err()
 }
 
-// server reads a server by ID.
-func server(ctx context.Context, q querier, id string) (serverRecord, bool, error) {
-	records, err := servers(ctx, q, "")
-	if err != nil {
-		return serverRecord{}, false, err
-	}
-	for _, r := range records {
-		if r.ID == id {
-			return r, true, nil
-		}
-	}
-	return serverRecord{}, false, nil
-}
-
-func insertServer(ctx context.Context, tx *sql.Tx, r serverRecord) error {
+func (t storeTx) insertServer(ctx context.Context, s serverRecord) error {
 	var name sql.NullString
-	if r.Spec.Name != "" {
-		name = sql.NullString{String: r.Spec.Name, Valid: true}
+	if s.Spec.Name != "" {
+		name = sql.NullString{String: s.Spec.Name, Valid: true}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO servers (id, namespace, name, host, image, memory_mib, cpus, mac, address, resolver, state)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.Spec.Namespace, name, r.Host, r.Spec.Image, r.Spec.MemoryMiB, r.Spec.CPUs,
-		r.Spec.MAC, r.Spec.Address.String(), r.Spec.Resolver.String(), string(r.State)); err != nil {
+	if _, err := t.tx.ExecContext(ctx, `INSERT INTO servers (id, namespace, name, host, image, memory_mib, cpus, mac, address, resolver, state)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.ID, s.Spec.Namespace, name, s.Host, s.Spec.Image, s.Spec.MemoryMiB, s.Spec.CPUs,
+		s.Spec.MAC, s.Spec.Address.String(), s.Spec.Resolver.String(), string(s.State)); err != nil {
 		return err
 	}
-	for i, d := range r.Spec.Drives {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO drives (server, position, type, capacity_gib, model, serial) VALUES (?, ?, ?, ?, ?, ?)",
-			r.ID, i, string(d.Type), d.CapacityGiB, d.Model, d.Serial); err != nil {
+	for i, d := range s.Spec.Drives {
+		if _, err := t.tx.ExecContext(ctx, "INSERT INTO drives (server, position, type, capacity_gib, model, serial) VALUES (?, ?, ?, ?, ?, ?)",
+			s.ID, i, string(d.Type), d.CapacityGiB, d.Model, d.Serial); err != nil {
 			return err
 		}
 	}
-	for i, key := range r.Spec.SSHKeys {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO ssh_keys (server, position, key) VALUES (?, ?, ?)", r.ID, i, key); err != nil {
+	for i, key := range s.Spec.SSHKeys {
+		if _, err := t.tx.ExecContext(ctx, "INSERT INTO ssh_keys (server, position, key) VALUES (?, ?, ?)", s.ID, i, key); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func setServerState(ctx context.Context, tx *sql.Tx, id string, state protocol.ServerState) error {
-	_, err := tx.ExecContext(ctx, "UPDATE servers SET state = ? WHERE id = ?", string(state), id)
+func (t storeTx) setServerState(ctx context.Context, id string, state protocol.ServerState) error {
+	_, err := t.tx.ExecContext(ctx, "UPDATE servers SET state = ? WHERE id = ?", string(state), id)
 	return err
 }
 
-func removeServer(ctx context.Context, tx *sql.Tx, id string) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM servers WHERE id = ?", id)
+func (t storeTx) removeServer(ctx context.Context, id string) error {
+	_, err := t.tx.ExecContext(ctx, "DELETE FROM servers WHERE id = ?", id)
 	return err
 }
 
@@ -411,26 +430,40 @@ type vswitchRecord struct {
 }
 
 // vswitches reads every vSwitch, or one namespace's when it is named, by ID.
-func vswitches(ctx context.Context, q querier, namespace string) ([]vswitchRecord, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, namespace, coalesce(name, ''), vlan, state FROM vswitches
-		WHERE ? = '' OR namespace = ? ORDER BY id`, namespace, namespace)
+func (r reader) vswitches(ctx context.Context, namespace string) ([]vswitchRecord, error) {
+	return r.vswitchesWhere(ctx, "WHERE ? = '' OR namespace = ?", namespace, namespace)
+}
+
+// vswitch reads a vSwitch by ID.
+func (r reader) vswitch(ctx context.Context, id string) (vswitchRecord, bool, error) {
+	records, err := r.vswitchesWhere(ctx, "WHERE id = ?", id)
+	if err != nil || len(records) == 0 {
+		return vswitchRecord{}, false, err
+	}
+	return records[0], true, nil
+}
+
+// vswitchesWhere reads the vSwitches a WHERE clause selects, by ID, each with its gateways and attached servers.
+func (r reader) vswitchesWhere(ctx context.Context, where string, args ...any) ([]vswitchRecord, error) {
+	rows, err := r.q.QueryContext(ctx, `SELECT id, namespace, coalesce(name, ''), vlan, state FROM vswitches
+		`+where+` ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
 	}
 	var records []vswitchRecord
 	for rows.Next() {
-		var r vswitchRecord
-		if err := rows.Scan(&r.ID, &r.Spec.Namespace, &r.Spec.Name, &r.Spec.VLAN, &r.State); err != nil {
+		var v vswitchRecord
+		if err := rows.Scan(&v.ID, &v.Spec.Namespace, &v.Spec.Name, &v.Spec.VLAN, &v.State); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
-		records = append(records, r)
+		records = append(records, v)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err
 	}
 	for i := range records {
-		if err := vswitchLists(ctx, q, &records[i]); err != nil {
+		if err := r.vswitchLists(ctx, &records[i]); err != nil {
 			return nil, err
 		}
 	}
@@ -438,8 +471,8 @@ func vswitches(ctx context.Context, q querier, namespace string) ([]vswitchRecor
 }
 
 // vswitchLists reads a vSwitch's gateways and attached servers.
-func vswitchLists(ctx context.Context, q querier, r *vswitchRecord) error {
-	rows, err := q.QueryContext(ctx, "SELECT gateway FROM vswitch_gateways WHERE vswitch = ? ORDER BY rowid", r.ID)
+func (r reader) vswitchLists(ctx context.Context, v *vswitchRecord) error {
+	rows, err := r.q.QueryContext(ctx, "SELECT gateway FROM vswitch_gateways WHERE vswitch = ? ORDER BY rowid", v.ID)
 	if err != nil {
 		return err
 	}
@@ -452,14 +485,14 @@ func vswitchLists(ctx context.Context, q querier, r *vswitchRecord) error {
 		gateway, err := netip.ParsePrefix(text)
 		if err != nil {
 			_ = rows.Close()
-			return fmt.Errorf("vSwitch %s: gateway %q: %w", r.ID, text, err)
+			return fmt.Errorf("vSwitch %s: gateway %q: %w", v.ID, text, err)
 		}
-		r.Spec.Gateways = append(r.Spec.Gateways, gateway)
+		v.Spec.Gateways = append(v.Spec.Gateways, gateway)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
 	}
-	rows, err = q.QueryContext(ctx, "SELECT server FROM attachments WHERE vswitch = ? ORDER BY server", r.ID)
+	rows, err = r.q.QueryContext(ctx, "SELECT server FROM attachments WHERE vswitch = ? ORDER BY server", v.ID)
 	if err != nil {
 		return err
 	}
@@ -469,44 +502,30 @@ func vswitchLists(ctx context.Context, q querier, r *vswitchRecord) error {
 		if err := rows.Scan(&id); err != nil {
 			return err
 		}
-		r.Servers = append(r.Servers, id)
+		v.Servers = append(v.Servers, id)
 	}
 	return rows.Err()
 }
 
-// vswitch reads a vSwitch by ID.
-func vswitch(ctx context.Context, q querier, id string) (vswitchRecord, bool, error) {
-	records, err := vswitches(ctx, q, "")
-	if err != nil {
-		return vswitchRecord{}, false, err
-	}
-	for _, r := range records {
-		if r.ID == id {
-			return r, true, nil
-		}
-	}
-	return vswitchRecord{}, false, nil
-}
-
-func insertVSwitch(ctx context.Context, tx *sql.Tx, r vswitchRecord) error {
+func (t storeTx) insertVSwitch(ctx context.Context, v vswitchRecord) error {
 	var name sql.NullString
-	if r.Spec.Name != "" {
-		name = sql.NullString{String: r.Spec.Name, Valid: true}
+	if v.Spec.Name != "" {
+		name = sql.NullString{String: v.Spec.Name, Valid: true}
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO vswitches (id, namespace, name, vlan, state) VALUES (?, ?, ?, ?, ?)",
-		r.ID, r.Spec.Namespace, name, r.Spec.VLAN, string(r.State)); err != nil {
+	if _, err := t.tx.ExecContext(ctx, "INSERT INTO vswitches (id, namespace, name, vlan, state) VALUES (?, ?, ?, ?, ?)",
+		v.ID, v.Spec.Namespace, name, v.Spec.VLAN, string(v.State)); err != nil {
 		return err
 	}
-	for _, gateway := range r.Spec.Gateways {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO vswitch_gateways (vswitch, gateway) VALUES (?, ?)", r.ID, gateway.String()); err != nil {
+	for _, gateway := range v.Spec.Gateways {
+		if _, err := t.tx.ExecContext(ctx, "INSERT INTO vswitch_gateways (vswitch, gateway) VALUES (?, ?)", v.ID, gateway.String()); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func setVSwitchState(ctx context.Context, tx *sql.Tx, id string, state protocol.VSwitchState) error {
-	result, err := tx.ExecContext(ctx, "UPDATE vswitches SET state = ? WHERE id = ?", string(state), id)
+func (t storeTx) setVSwitchState(ctx context.Context, id string, state protocol.VSwitchState) error {
+	result, err := t.tx.ExecContext(ctx, "UPDATE vswitches SET state = ? WHERE id = ?", string(state), id)
 	if err != nil {
 		return err
 	}
@@ -519,14 +538,14 @@ func setVSwitchState(ctx context.Context, tx *sql.Tx, id string, state protocol.
 // errVSwitchGone: the vSwitch a change names is no longer recorded.
 var errVSwitchGone = errors.New("the vSwitch is no longer recorded")
 
-func removeVSwitch(ctx context.Context, tx *sql.Tx, id string) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM vswitches WHERE id = ?", id)
+func (t storeTx) removeVSwitch(ctx context.Context, id string) error {
+	_, err := t.tx.ExecContext(ctx, "DELETE FROM vswitches WHERE id = ?", id)
 	return err
 }
 
 // attach records a server's attachment to a vSwitch, and says whether it was not recorded before.
-func attach(ctx context.Context, tx *sql.Tx, vswitch, server string) (bool, error) {
-	result, err := tx.ExecContext(ctx, "INSERT INTO attachments (vswitch, server) VALUES (?, ?) ON CONFLICT DO NOTHING", vswitch, server)
+func (t storeTx) attach(ctx context.Context, vswitch, server string) (bool, error) {
+	result, err := t.tx.ExecContext(ctx, "INSERT INTO attachments (vswitch, server) VALUES (?, ?) ON CONFLICT DO NOTHING", vswitch, server)
 	if err != nil {
 		return false, err
 	}
@@ -534,14 +553,14 @@ func attach(ctx context.Context, tx *sql.Tx, vswitch, server string) (bool, erro
 	return n == 1, err
 }
 
-func detach(ctx context.Context, tx *sql.Tx, vswitch, server string) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM attachments WHERE vswitch = ? AND server = ?", vswitch, server)
+func (t storeTx) detach(ctx context.Context, vswitch, server string) error {
+	_, err := t.tx.ExecContext(ctx, "DELETE FROM attachments WHERE vswitch = ? AND server = ?", vswitch, server)
 	return err
 }
 
 // attachedTo reads the IDs of the vSwitches a server is attached to.
-func attachedTo(ctx context.Context, q querier, server string) ([]string, error) {
-	rows, err := q.QueryContext(ctx, "SELECT vswitch FROM attachments WHERE server = ? ORDER BY vswitch", server)
+func (r reader) attachedTo(ctx context.Context, server string) ([]string, error) {
+	rows, err := r.q.QueryContext(ctx, "SELECT vswitch FROM attachments WHERE server = ? ORDER BY vswitch", server)
 	if err != nil {
 		return nil, err
 	}

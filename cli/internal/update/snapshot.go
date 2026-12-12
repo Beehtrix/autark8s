@@ -62,17 +62,17 @@ var releaseAgeExcludes = MiseSetting{
 var gitleaksV003 string
 
 // alertmanagerPatch and mimirRules are the files of the lgtm component the Alertmanager sidecar fix changes, on each cluster that has them.
-// v0.0.1 to v0.0.3 ship each alike.
+// v0.0.1 to v0.0.3 ship each alike; v0.0.4 ships the fixed patch and its own mimir.yaml.
 var (
 	alertmanagerPatch = Merge{
 		Path:   "kubernetes/" + clusterToken + "/apps/lgtm/alertmanager-patch.yaml",
 		Theirs: alertmanagerPatchV010,
-		Bases:  map[string]string{"v0.0.1": alertmanagerPatchV001},
+		Bases:  map[string]string{"v0.0.1": alertmanagerPatchV001, "v0.0.4": alertmanagerPatchV004},
 	}
 	mimirRules = Merge{
 		Path:   "kubernetes/" + clusterToken + "/configs/platform-monitoring/lgtm/mimir.yaml",
 		Theirs: mimirRulesV010,
-		Bases:  map[string]string{"v0.0.1": mimirRulesV001},
+		Bases:  map[string]string{"v0.0.1": mimirRulesV001, "v0.0.4": mimirRulesV004},
 	}
 )
 
@@ -82,11 +82,17 @@ var alertmanagerPatchV010 string
 //go:embed snapshots/v0.1.0/v0.0.1/alertmanager-patch.yaml
 var alertmanagerPatchV001 string
 
+//go:embed snapshots/v0.1.0/v0.0.4/alertmanager-patch.yaml
+var alertmanagerPatchV004 string
+
 //go:embed snapshots/v0.1.0/mimir.yaml
 var mimirRulesV010 string
 
 //go:embed snapshots/v0.1.0/v0.0.1/mimir.yaml
 var mimirRulesV001 string
+
+//go:embed snapshots/v0.1.0/v0.0.4/mimir.yaml
+var mimirRulesV004 string
 
 // For returns the version's snapshot.
 func (s Snapshots) For(version string) Snapshot {

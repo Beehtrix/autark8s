@@ -235,3 +235,28 @@ func TestAnOlderLinesPatchIsNotAStepToANewerLineAndItsMergesStillBringTheFix(t *
 		t.Errorf("mimir.yaml is not the fixed file:\n%s", got)
 	}
 }
+
+func TestAnEditToAV004ProjectsMimirRulesMergesAgainstWhatV004Shipped(t *testing.T) {
+	root := newProject(t, "v0.0.4", "a")
+	main, repo := "tofu/clusters/a/main.tf", "kubernetes/a/a.autark8s.yaml"
+	write(t, root, main, strings.ReplaceAll(read(t, root, main), "?tag="+pinned, "?tag=v0.0.4"))
+	write(t, root, repo, strings.ReplaceAll(strings.ReplaceAll(read(t, root, repo), "tag: "+pinned, "tag: v0.0.4"), digestOf(pinned), digestOf("v0.0.4")))
+	autark8s(t, "--project", root, "add", "component", "a", "app:lgtm")
+	patch, rules := lgtmMerges(t, "")
+	ours := replaceOnce(t, rules.Bases["v0.0.4"], "          for: 5m\n          labels:\n            severity: critical\n          annotations:\n            summary: A tenant has no Alertmanager", "          for: 10m\n          labels:\n            severity: critical\n          annotations:\n            summary: A tenant has no Alertmanager")
+	commitFiles(t, root, map[string]string{at(patchFile, "a"): patch.Bases["v0.0.4"], at(rulesFile, "a"): ours})
+	snapshots := update.Snapshots{"v0.1.0": {Steps: []update.Step{update.PinStep{}, patch, rules}}}
+
+	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.0.4", "v0.1.0"), Snapshots: snapshots, Yes: true})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+
+	want := replaceOnce(t, rules.Theirs, "          for: 5m\n          labels:\n            severity: critical\n          annotations:\n            summary: A tenant has no Alertmanager", "          for: 10m\n          labels:\n            severity: critical\n          annotations:\n            summary: A tenant has no Alertmanager")
+	if got := read(t, root, at(rulesFile, "a")); got != want {
+		t.Errorf("mimir.yaml:\n%s", got)
+	}
+	if got := read(t, root, at(patchFile, "a")); got != patch.Theirs {
+		t.Errorf("alertmanager-patch.yaml:\n%s", got)
+	}
+}

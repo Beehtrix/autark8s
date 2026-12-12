@@ -35,7 +35,7 @@ func updateCommand(version string, verify func(root string) update.Verifier) *co
 			"and runs it from a temporary folder, removed once it exits, to do the update. A CLI that fails the check is not run.\n\n" +
 			"A release whose notes say it must be deployed on its own ends the update: `update` commits it, stops, and says to merge the branch, deploy that release by its notes, and run `update` again for the rest. " +
 			"`--to` names a newer release GitHub lists, a release candidate too; an older one is refused.\n\n" +
-			"A project made at v0.0.2 or v0.0.3 has no `update`: its first update is started by hand, as https://autark8s.org/docs/latest/runbooks/update-a-project/ says.\n\n" +
+			"A v0.0 project's CLI has no `update`: its first update is started by hand with v0.1's or a newer CLI, as https://autark8s.org/docs/latest/runbooks/update-a-project/ says.\n\n" +
 			"A step of a release can stop the update, for a file it could not merge or something for you to do: the release is left uncommitted in the working tree, the releases before it committed on the branch, " +
 			"and `update` exits with status 1, printing each file to fix and why, and the two commands that follow. " +
 			"Fix the files, then `autark8s update --continue` refuses while a file the stop named still has conflict markers or, for a YAML file, does not parse; " +

@@ -12,16 +12,21 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-func TestRemovingAServerWhoseUplinkTheNetworkDaemonCannotFindRemovesIt(t *testing.T) {
+func TestADetachTheNetworkDaemonFindsNothingOfItsOwnForIsDetached(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
+	v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
 	s := w.mustServer(w.spec("dev", "db", "198.51.100.10"))
-	w.netd.uplinkRemoveFailure = &protocol.Error{Code: protocol.CodeNotFound, Message: "network 0 has no uplink for host 1"}
-	if err := w.client.RemoveServer(context.Background(), s.ID); err != nil {
-		t.Fatalf("remove: %v", err)
+	if _, err := w.client.Attach(context.Background(), v.ID, s.ID); err != nil {
+		t.Fatal(err)
 	}
-	if left := w.listServers("dev"); len(left) != 0 {
-		t.Fatalf("still listed: %+v", left)
+	w.netd.detachFailure = &protocol.Error{Code: protocol.CodeNotFound, Message: "network 0 has no vSwitch 4000"}
+	detached, err := w.client.Detach(context.Background(), v.ID, s.ID)
+	if err != nil || len(detached.Servers) != 0 {
+		t.Fatalf("detach: %+v, %v", detached, err)
+	}
+	if shown := w.showServer(s.ID); len(shown.VSwitches) != 0 {
+		t.Fatalf("the server still shows %v", shown.VSwitches)
 	}
 }
 

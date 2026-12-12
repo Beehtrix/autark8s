@@ -6,7 +6,6 @@ package engine
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -47,8 +46,8 @@ func (e *Engine) CreateVSwitch(ctx context.Context, spec protocol.ProviderVSwitc
 		return protocol.ProviderVSwitch{}, err
 	}
 	var r vswitchRecord
-	err := e.store.inTx(ctx, func(tx *sql.Tx) error {
-		every, err := vswitches(ctx, tx, "")
+	err := e.store.inTx(ctx, func(tx storeTx) error {
+		every, err := tx.vswitches(ctx, "")
 		if err != nil {
 			return err
 		}
@@ -64,7 +63,7 @@ func (e *Engine) CreateVSwitch(ctx context.Context, spec protocol.ProviderVSwitc
 		if i := slices.IndexFunc(held, func(v vswitchRecord) bool { return spec.Name != "" && v.Spec.Name == spec.Name }); i >= 0 {
 			return fail(protocol.CodeConflict, "namespace %s holds a vSwitch %s (%s) on VLAN %d", spec.Namespace, spec.Name, held[i].ID, held[i].Spec.VLAN)
 		}
-		records, err := all(ctx, tx)
+		records, err := tx.namespaces(ctx)
 		if err != nil {
 			return err
 		}
@@ -75,7 +74,7 @@ func (e *Engine) CreateVSwitch(ctx context.Context, spec protocol.ProviderVSwitc
 		for r.ID == "" || slices.ContainsFunc(every, func(v vswitchRecord) bool { return v.ID == r.ID }) {
 			r.ID = "vsw-" + randomHex(2)
 		}
-		return insertVSwitch(ctx, tx, r)
+		return tx.insertVSwitch(ctx, r)
 	})
 	if err != nil {
 		return protocol.ProviderVSwitch{}, err
@@ -111,7 +110,7 @@ func (e *Engine) makeVSwitch(ctx context.Context, r *vswitchRecord) error {
 			return errors.Join(err, linkErr)
 		}
 		if r.State == protocol.VSwitchCreating && !exists && madeNothing(err) {
-			if forgetErr := e.store.inTx(ctx, func(tx *sql.Tx) error { return removeVSwitch(ctx, tx, r.ID) }); forgetErr != nil {
+			if forgetErr := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeVSwitch(ctx, r.ID) }); forgetErr != nil {
 				return errors.Join(err, forgetErr)
 			}
 		}
@@ -119,7 +118,7 @@ func (e *Engine) makeVSwitch(ctx context.Context, r *vswitchRecord) error {
 	}
 	if r.State == protocol.VSwitchCreating {
 		r.State = protocol.VSwitchCreated
-		return e.store.inTx(ctx, func(tx *sql.Tx) error { return setVSwitchState(ctx, tx, r.ID, r.State) })
+		return e.store.inTx(ctx, func(tx storeTx) error { return tx.setVSwitchState(ctx, r.ID, r.State) })
 	}
 	return nil
 }
@@ -127,7 +126,7 @@ func (e *Engine) makeVSwitch(ctx context.Context, r *vswitchRecord) error {
 // makeVSwitches has the network daemon make each of a namespace's created vSwitches again, as after its network was
 // made again. It tries every one, and names each it did not make.
 func (e *Engine) makeVSwitches(ctx context.Context, namespace string, network int) error {
-	held, err := vswitches(ctx, e.store.db, namespace)
+	held, err := e.store.vswitches(ctx, namespace)
 	if err != nil {
 		return err
 	}
@@ -182,7 +181,7 @@ func (e *Engine) RemoveVSwitch(ctx context.Context, id string) error {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	v, found, err := vswitch(ctx, e.store.db, id)
+	v, found, err := e.store.vswitch(ctx, id)
 	if err != nil || !found {
 		return err
 	}
@@ -192,7 +191,7 @@ func (e *Engine) RemoveVSwitch(ctx context.Context, id string) error {
 // removeVSwitch marks a vSwitch as being removed, has the network daemon remove it with every server's attachment to
 // it, then removes its record with its attachments.
 func (e *Engine) removeVSwitch(ctx context.Context, v vswitchRecord) error {
-	if err := e.store.inTx(ctx, func(tx *sql.Tx) error { return setVSwitchState(ctx, tx, v.ID, protocol.VSwitchRemoving) }); err != nil {
+	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.setVSwitchState(ctx, v.ID, protocol.VSwitchRemoving) }); err != nil {
 		return err
 	}
 	network, present, err := e.liveNetwork(ctx, v.Spec.Namespace)
@@ -206,7 +205,7 @@ func (e *Engine) removeVSwitch(ctx context.Context, v vswitchRecord) error {
 			})
 		}
 	}
-	return e.store.inTx(ctx, func(tx *sql.Tx) error { return removeVSwitch(ctx, tx, v.ID) })
+	return e.store.inTx(ctx, func(tx storeTx) error { return tx.removeVSwitch(ctx, v.ID) })
 }
 
 // Attach attaches a server to a vSwitch of its namespace: the record first, then the server's uplink when it exists.
@@ -227,7 +226,7 @@ func (e *Engine) Attach(ctx context.Context, vswitchID, serverID string) (protoc
 		return protocol.ProviderVSwitch{}, fail(protocol.CodeConflict, "server %s is being removed: remove it again to finish", s.ID)
 	}
 	var added bool
-	if err := e.store.inTx(ctx, func(tx *sql.Tx) (err error) { added, err = attach(ctx, tx, v.ID, s.ID); return err }); err != nil {
+	if err := e.store.inTx(ctx, func(tx storeTx) (err error) { added, err = tx.attach(ctx, v.ID, s.ID); return err }); err != nil {
 		return protocol.ProviderVSwitch{}, err
 	}
 	network, exists, err := e.uplinkOf(ctx, s)
@@ -241,7 +240,7 @@ func (e *Engine) Attach(ctx context.Context, vswitchID, serverID string) (protoc
 		}
 		if err != nil {
 			if added && madeNothing(err) {
-				if forgetErr := e.store.inTx(ctx, func(tx *sql.Tx) error { return detach(ctx, tx, v.ID, s.ID) }); forgetErr != nil {
+				if forgetErr := e.store.inTx(ctx, func(tx storeTx) error { return tx.detach(ctx, v.ID, s.ID) }); forgetErr != nil {
 					return protocol.ProviderVSwitch{}, errors.Join(err, forgetErr)
 				}
 			}
@@ -268,7 +267,7 @@ func (e *Engine) Detach(ctx context.Context, vswitchID, serverID string) (protoc
 			return protocol.ProviderVSwitch{}, err
 		}
 	}
-	if err := e.store.inTx(ctx, func(tx *sql.Tx) error { return detach(ctx, tx, v.ID, s.ID) }); err != nil {
+	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.detach(ctx, v.ID, s.ID) }); err != nil {
 		return protocol.ProviderVSwitch{}, err
 	}
 	return e.recordedVSwitchView(ctx, v.ID)
@@ -305,12 +304,12 @@ func (e *Engine) uplinkOf(ctx context.Context, s serverRecord) (int, bool, error
 // reattach puts a server's uplink on each created vSwitch the record attaches it to, as when the uplink is made again,
 // making the vSwitch again first. A failure names the vSwitch and how to start the server without it.
 func (e *Engine) reattach(ctx context.Context, network int, s serverRecord) error {
-	ids, err := attachedTo(ctx, e.store.db, s.ID)
+	ids, err := e.store.attachedTo(ctx, s.ID)
 	if err != nil {
 		return err
 	}
 	for _, id := range ids {
-		v, found, err := vswitch(ctx, e.store.db, id)
+		v, found, err := e.store.vswitch(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -336,7 +335,7 @@ func (e *Engine) VSwitches(ctx context.Context, namespace string) ([]protocol.Pr
 			return nil, err
 		}
 	}
-	records, err := vswitches(ctx, e.store.db, namespace)
+	records, err := e.store.vswitches(ctx, namespace)
 	if err != nil {
 		return nil, err
 	}
@@ -367,7 +366,7 @@ func (e *Engine) recordedVSwitch(ctx context.Context, id string) (vswitchRecord,
 	if err := checkVSwitchID(id); err != nil {
 		return vswitchRecord{}, err
 	}
-	r, found, err := vswitch(ctx, e.store.db, id)
+	r, found, err := e.store.vswitch(ctx, id)
 	if err != nil {
 		return vswitchRecord{}, err
 	}
@@ -390,7 +389,7 @@ func (e *Engine) vswitchView(ctx context.Context, r vswitchRecord) (protocol.Pro
 	if v.Servers == nil {
 		v.Servers = []string{}
 	}
-	ns, found, err := one(ctx, e.store.db, r.Spec.Namespace)
+	ns, found, err := e.store.namespace(ctx, r.Spec.Namespace)
 	if err != nil {
 		return protocol.ProviderVSwitch{}, err
 	}

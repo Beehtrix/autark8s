@@ -5,13 +5,13 @@
 
 `autark8s update` moves the project's files; it never touches a cluster or a host and pushes nothing. The deploy is the merge of its branch and the steps the release notes give. Run every command from the project's root. A release's notes: <https://github.com/a-h-i/autark8s/releases>.
 
-The first update of a project made at v0.0.2 or v0.0.3 has no `update` to run yet: start with [section 1](#1-the-first-update-of-an-older-project). Any other project starts at [section 2](#2-the-update).
+A v0.0 project's CLI has no `update`: its first update needs v0.1's or a newer CLI, so start with [section 1](#1-the-first-update-of-an-older-project). Any other project starts at [section 2](#2-the-update).
 
 > The first update's steps, and an update that reaches a release with its own snapshot (v0.0.3, v0.1.0), have not been run on a real project yet.
 
 ## 1. The first update of an older project
 
-The CLI a v0.0.2 or v0.0.3 project has doesn't know `update`, so the newest release's CLI is started by hand. mise installs it without checking who built it, so check the archive first.
+A v0.0 project's CLI doesn't know `update`, so the newest release's CLI is started by hand. From then on, the project's own CLI runs `update`. mise installs it without checking who built it, so check the archive first.
 
 1. **Download the CLI's archive** of the newest release, `<release>`, for your machine:
 

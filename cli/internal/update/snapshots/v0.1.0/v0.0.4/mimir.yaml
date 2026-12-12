@@ -1,0 +1,70 @@
+# Mimir itself: samples it drops, rules that fail, alerts not delivered, and blocks not uploaded or compacted.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: mimir
+  namespace: monitoring
+spec:
+  groups:
+    - name: mimir
+      rules:
+        - alert: MimirDroppingSamples
+          # Ingest storage accepts a write and the ingesters reject it later, so the writer sees no error.
+          # Each zone's ingester counts the same samples, hence max.
+          expr: max by (user, reason) (increase(cortex_discarded_samples_total[10m])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: Mimir is dropping a tenant's samples, and its writer sees no error.
+            description: "Mimir dropped {{ $value | humanize }} samples of tenant {{ $labels.user }} in the last 10 minutes, for {{ $labels.reason }}."
+        - alert: MimirRulesFailing
+          expr: sum by (user, rule_group) (increase(cortex_prometheus_rule_evaluation_failures_total[10m])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: Rules fail to evaluate, so their alerts can't fire.
+            description: "Rule group {{ $labels.rule_group }} of tenant {{ $labels.user }} failed {{ $value | humanize }} evaluation(s) in the last 10 minutes."
+        - alert: MimirAlertsNotDelivered
+          # A failure series appears with its first failure, so a new series counts as one.
+          expr: |
+            sum by (user, integration) (increase(cortex_alertmanager_notifications_failed_total[30m])) > 0
+            or
+            sum by (user, integration) (cortex_alertmanager_notifications_failed_total unless cortex_alertmanager_notifications_failed_total offset 30m)
+            or
+            sum by (user) (increase(cortex_prometheus_notifications_errors_total[30m]) + increase(cortex_prometheus_notifications_dropped_total[30m])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: Alerts aren't reaching Alertmanager or its receivers, so some may never be seen.
+            description: "Tenant {{ $labels.user }} had {{ $value | humanize }} failed notification(s) in the last 30 minutes{{ with $labels.integration }}, to {{ . }}{{ end }}."
+        - alert: MimirTenantWithoutAlertmanager
+          # Mimir sets the series to 0 when it rejects a tenant's config; a tenant with no config has none.
+          expr: max by (user) (cortex_alertmanager_config_last_reload_successful) == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: A tenant has no Alertmanager, so none of its alerts are delivered.
+            description: "The Alertmanager rejected the config of tenant {{ $labels.user }}. Its log says why."
+        - alert: MimirBlocksNotUploaded
+          # An ingester uploads a block about every 2 hours; until then its samples are only on its disk.
+          expr: |
+            time() - (cortex_ingester_shipper_last_successful_upload_timestamp_seconds > 0) > 4 * 3600
+            or
+            increase(cortex_ingester_shipper_upload_failures_total[1h]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: An ingester isn't uploading blocks, so recent metrics exist only on its disk.
+            description: "Ingester {{ $labels.pod }} has uploaded no block to object storage for 4 hours, or failed an upload in the last hour."
+        - alert: MimirCompactorNotRunning
+          # The compactor runs hourly: it merges blocks and deletes those past their tenant's retention.
+          expr: |
+            time() - (cortex_compactor_last_successful_run_timestamp_seconds > 0) > 3 * 3600
+            or
+            increase(cortex_compactor_runs_failed_total{reason="error"}[3h]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: The compactor isn't completing runs, so blocks pile up and retention isn't enforced.
+            description: "The compactor {{ $labels.pod }} has completed no run for 3 hours, or a run failed in the last 3 hours."

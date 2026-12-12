@@ -1,0 +1,101 @@
+# Each tenant's Alertmanager config comes from the ConfigMap
+# alertmanager-configs, one file per tenant, instead of the API. The Secret
+# alertmanager-slack holds one Slack webhook URL per tenant, keyed by tenant,
+# and alertmanager-dead-mans-switch the URL the Watchdog alert pings, both created by the admin.
+# A sidecar renders each `<setting>_file` of a tenant's config into `<setting>` in an in-memory volume, which Mimir reads.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: mimir
+  namespace: lgtm
+spec:
+  values:
+    mimir:
+      structuredConfig:
+        # The config API is off: it would return a tenant's rendered config, URLs included.
+        alertmanager:
+          enable_api: false
+        alertmanager_storage:
+          backend: local
+          local:
+            path: /etc/mimir/alertmanager-configs
+    alertmanager:
+      extraVolumes:
+        - name: alertmanager-configs
+          configMap:
+            name: alertmanager-configs
+        - name: alertmanager-rendered
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: alertmanager-slack
+          secret:
+            secretName: alertmanager-slack
+            optional: true
+        - name: alertmanager-dead-mans-switch
+          secret:
+            secretName: alertmanager-dead-mans-switch
+            optional: true
+      extraVolumeMounts:
+        - name: alertmanager-rendered
+          mountPath: /etc/mimir/alertmanager-configs
+          readOnly: true
+      # Renders every 30 seconds; the startup probe waits for the first pass.
+      initContainers:
+        - name: render-configs
+          image: mikefarah/yq:4.54.3@sha256:7834187596ad56fd5a81436114e0b0b9dd54c91bb43946d1f7145b2be5f9c3d2
+          restartPolicy: Always
+          command:
+            - sh
+            - -c
+            - |
+              trap 'exit 0' TERM
+              expr='(.. | select(tag == "!!map")) |= with_entries((select(.key | test("_file$")) | .value |= (load_str(.) | trim) | .key |= sub("_file$"; "")) // .)'
+              render() {
+                for src in /configs/*.yaml; do
+                  name=${src##*/}
+                  if yq "$expr" "$src" > "/rendered/$name.tmp"; then
+                    if cmp -s "/rendered/$name.tmp" "/rendered/$name"; then rm "/rendered/$name.tmp"; else mv "/rendered/$name.tmp" "/rendered/$name"; fi
+                  else
+                    rm -f "/rendered/$name.tmp"
+                    echo "render failed: $name" >&2
+                  fi
+                done
+                for out in /rendered/*.yaml; do
+                  [ -e "/configs/${out##*/}" ] || rm -f "$out"
+                done
+                touch /rendered/.ready
+              }
+              while true; do
+                render
+                sleep 30 & wait $!
+              done
+          startupProbe:
+            exec:
+              command: [test, -f, /rendered/.ready]
+            periodSeconds: 2
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: alertmanager-configs
+              mountPath: /configs
+              readOnly: true
+            - name: alertmanager-rendered
+              mountPath: /rendered
+            - name: alertmanager-slack
+              mountPath: /etc/mimir/alertmanager-slack
+              readOnly: true
+            - name: alertmanager-dead-mans-switch
+              mountPath: /etc/mimir/alertmanager-dead-mans-switch
+              readOnly: true

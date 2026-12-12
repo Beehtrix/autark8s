@@ -7,7 +7,6 @@ package engine
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -22,19 +21,19 @@ import (
 // Engine carries out the protocol's requests on its record and the network daemon, one at a time, apart from the copy
 // of a server's image, which runs without the lock.
 type Engine struct {
-	mu       sync.Mutex
-	store    *Store
-	networks Networks
-	kernel   Kernel
-	servers  Servers
+	mu         sync.Mutex
+	store      *Store
+	networks   Networks
+	kernel     Kernel
+	serverHost ServerHost
 	// copying names the servers whose image a request is copying without the lock: no other request copies it, and no
 	// new server takes its ID.
 	copying map[string]bool
 }
 
 // New returns an engine on a record, the network daemon's client, the kernel's networks and what runs servers.
-func New(store *Store, client *protocol.NetClient, kernel Kernel, servers Servers) *Engine {
-	return &Engine{store: store, networks: netd{client: client}, kernel: kernel, servers: servers, copying: map[string]bool{}}
+func New(store *Store, client *protocol.NetClient, kernel Kernel, serverHost ServerHost) *Engine {
+	return &Engine{store: store, networks: netd{client: client}, kernel: kernel, serverHost: serverHost, copying: map[string]bool{}}
 }
 
 var namespaceName = regexp.MustCompile(`^[a-z]([a-z0-9-]*[a-z0-9])?$`)
@@ -82,13 +81,13 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	var ns record
-	err := e.store.inTx(ctx, func(tx *sql.Tx) error {
-		records, err := all(ctx, tx)
+	var ns namespaceRecord
+	err := e.store.inTx(ctx, func(tx storeTx) error {
+		records, err := tx.namespaces(ctx)
 		if err != nil {
 			return err
 		}
-		if i := slices.IndexFunc(records, func(r record) bool { return r.Name == name }); i >= 0 {
+		if i := slices.IndexFunc(records, func(r namespaceRecord) bool { return r.Name == name }); i >= 0 {
 			ns = records[i]
 			if i := slices.IndexFunc(spec.Gateways, func(p netip.Prefix) bool { return !slices.Contains(ns.Gateways, p) }); i >= 0 {
 				return fail(protocol.CodeConflict, "namespace %s exists without the gateway %s: it holds %s. Remove it first to create it with others",
@@ -96,7 +95,7 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 			}
 			return nil
 		}
-		held, err := vswitches(ctx, tx, "")
+		held, err := tx.vswitches(ctx, "")
 		if err != nil {
 			return err
 		}
@@ -107,8 +106,8 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 		if err != nil {
 			return err
 		}
-		ns = record{Name: name, Network: network, Gateways: spec.Gateways, State: protocol.NamespaceCreating}
-		return insert(ctx, tx, ns)
+		ns = namespaceRecord{Name: name, Network: network, Gateways: spec.Gateways, State: protocol.NamespaceCreating}
+		return tx.insertNamespace(ctx, ns)
 	})
 	if err != nil {
 		return protocol.Namespace{}, err
@@ -143,7 +142,7 @@ func (e *Engine) Get(ctx context.Context, name string) (protocol.Namespace, erro
 
 // List reads every namespace, with whether its network is on the workstation now.
 func (e *Engine) List(ctx context.Context) ([]protocol.Namespace, error) {
-	records, err := all(ctx, e.store.db)
+	records, err := e.store.namespaces(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -166,18 +165,18 @@ func (e *Engine) Remove(ctx context.Context, name string) error {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	ns, found, err := one(ctx, e.store.db, name)
+	ns, found, err := e.store.namespace(ctx, name)
 	if err != nil || !found {
 		return err
 	}
-	held, err := servers(ctx, e.store.db, name)
+	held, err := e.store.servers(ctx, name)
 	if err != nil {
 		return err
 	}
 	if err := e.removeServers(ctx, held); err != nil {
 		return err
 	}
-	switches, err := vswitches(ctx, e.store.db, name)
+	switches, err := e.store.vswitches(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -197,13 +196,13 @@ func (e *Engine) Remove(ctx context.Context, name string) error {
 			})
 		}
 	}
-	return e.store.inTx(ctx, func(tx *sql.Tx) error { return remove(ctx, tx, name) })
+	return e.store.inTx(ctx, func(tx storeTx) error { return tx.removeNamespace(ctx, name) })
 }
 
 // makeNetwork asks the network daemon for a namespace's network, and records it as created.
 // A number another user's network holds is given up for the next free one. A namespace never created is forgotten when
 // the daemon refused it and made nothing. A network made for a namespace removed meanwhile is removed.
-func (e *Engine) makeNetwork(ctx context.Context, ns record) (protocol.Namespace, error) {
+func (e *Engine) makeNetwork(ctx context.Context, ns namespaceRecord) (protocol.Namespace, error) {
 	for {
 		_, err := e.networks.CreateNetwork(ctx, ns.Network, protocol.NetworkSpec{Gateways: ns.Gateways})
 		bridge, kernelErr := e.kernel.Bridge(ns.Network)
@@ -213,8 +212,8 @@ func (e *Engine) makeNetwork(ctx context.Context, ns record) (protocol.Namespace
 		switch {
 		case err == nil:
 			ns.State = protocol.NamespaceCreated
-			err := e.store.inTx(ctx, func(tx *sql.Tx) error { return update(ctx, tx, ns.Name, ns.Network, ns.State) })
-			if errors.Is(err, errGone) {
+			err := e.store.inTx(ctx, func(tx storeTx) error { return tx.updateNamespace(ctx, ns.Name, ns.Network, ns.State) })
+			if errors.Is(err, errNamespaceGone) {
 				return protocol.Namespace{}, errors.Join(
 					fail(protocol.CodeConflict, "namespace %s was removed while its network was made; its network is removed too", ns.Name),
 					e.networks.RemoveNetwork(ctx, ns.Network))
@@ -224,21 +223,21 @@ func (e *Engine) makeNetwork(ctx context.Context, ns record) (protocol.Namespace
 			}
 			return e.view(ns)
 		case bridge == BridgeOther:
-			err := e.store.inTx(ctx, func(tx *sql.Tx) error {
-				records, err := all(ctx, tx)
+			err := e.store.inTx(ctx, func(tx storeTx) error {
+				records, err := tx.namespaces(ctx)
 				if err != nil {
 					return err
 				}
 				if ns.Network, err = e.freeNetwork(records); err != nil {
 					return err
 				}
-				return update(ctx, tx, ns.Name, ns.Network, ns.State)
+				return tx.updateNamespace(ctx, ns.Name, ns.Network, ns.State)
 			})
 			if err != nil {
 				return protocol.Namespace{}, err
 			}
 		case ns.State == protocol.NamespaceCreating && bridge == BridgeMissing && madeNothing(err):
-			if forgetErr := e.store.inTx(ctx, func(tx *sql.Tx) error { return remove(ctx, tx, ns.Name) }); forgetErr != nil {
+			if forgetErr := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeNamespace(ctx, ns.Name) }); forgetErr != nil {
 				return protocol.Namespace{}, errors.Join(err, forgetErr)
 			}
 			return protocol.Namespace{}, err
@@ -249,9 +248,9 @@ func (e *Engine) makeNetwork(ctx context.Context, ns record) (protocol.Namespace
 }
 
 // freeNetwork picks the lowest network number that no namespace holds and that the kernel has no interface for.
-func (e *Engine) freeNetwork(records []record) (int, error) {
+func (e *Engine) freeNetwork(records []namespaceRecord) (int, error) {
 	for network := 0; network <= protocol.MaxNetworkID; network++ {
-		if slices.ContainsFunc(records, func(r record) bool { return r.Network == network }) {
+		if slices.ContainsFunc(records, func(r namespaceRecord) bool { return r.Network == network }) {
 			continue
 		}
 		bridge, err := e.kernel.Bridge(network)
@@ -265,28 +264,28 @@ func (e *Engine) freeNetwork(records []record) (int, error) {
 	return 0, fail(protocol.CodeConflict, "every network number, 0 to %d, is taken on this workstation", protocol.MaxNetworkID)
 }
 
-func (e *Engine) recorded(ctx context.Context, name string) (record, error) {
+func (e *Engine) recorded(ctx context.Context, name string) (namespaceRecord, error) {
 	if err := checkName(name); err != nil {
-		return record{}, err
+		return namespaceRecord{}, err
 	}
-	ns, found, err := one(ctx, e.store.db, name)
+	ns, found, err := e.store.namespace(ctx, name)
 	if err != nil {
-		return record{}, err
+		return namespaceRecord{}, err
 	}
 	if !found {
-		return record{}, fail(protocol.CodeNotFound, "there is no namespace %s", name)
+		return namespaceRecord{}, fail(protocol.CodeNotFound, "there is no namespace %s", name)
 	}
 	return ns, nil
 }
 
 // readyNamespace reads a namespace whose creation ended; next is what the person does once it has.
-func (e *Engine) readyNamespace(ctx context.Context, name, next string) (record, error) {
+func (e *Engine) readyNamespace(ctx context.Context, name, next string) (namespaceRecord, error) {
 	ns, err := e.recorded(ctx, name)
 	if err != nil {
-		return record{}, err
+		return namespaceRecord{}, err
 	}
 	if ns.State != protocol.NamespaceCreated {
-		return record{}, fail(protocol.CodeConflict, "namespace %s is still being created: run autark8s-dev namespace up %s, then %s",
+		return namespaceRecord{}, fail(protocol.CodeConflict, "namespace %s is still being created: run autark8s-dev namespace up %s, then %s",
 			ns.Name, ns.Name, next)
 	}
 	return ns, nil
@@ -294,12 +293,12 @@ func (e *Engine) readyNamespace(ctx context.Context, name, next string) (record,
 
 // ensureNetwork makes a namespace's network when it is missing, and answers its number, moved if another user took it.
 func (e *Engine) ensureNetwork(ctx context.Context, name string) (int, error) {
-	ns, found, err := one(ctx, e.store.db, name)
+	ns, found, err := e.store.namespace(ctx, name)
 	if err != nil {
 		return 0, err
 	}
 	if !found {
-		return 0, errGone
+		return 0, errNamespaceGone
 	}
 	bridge, err := e.kernel.Bridge(ns.Network)
 	if err != nil || bridge == BridgeMine {
@@ -311,18 +310,18 @@ func (e *Engine) ensureNetwork(ctx context.Context, name string) (int, error) {
 
 // liveNetwork reads a namespace's network number, and whether this user's network is on the workstation at it now.
 func (e *Engine) liveNetwork(ctx context.Context, name string) (int, bool, error) {
-	ns, found, err := one(ctx, e.store.db, name)
+	ns, found, err := e.store.namespace(ctx, name)
 	if err != nil {
 		return 0, false, err
 	}
 	if !found {
-		return 0, false, errGone
+		return 0, false, errNamespaceGone
 	}
 	bridge, err := e.kernel.Bridge(ns.Network)
 	return ns.Network, bridge == BridgeMine, err
 }
 
-func (e *Engine) view(r record) (protocol.Namespace, error) {
+func (e *Engine) view(r namespaceRecord) (protocol.Namespace, error) {
 	bridge, err := e.kernel.Bridge(r.Network)
 	if err != nil {
 		return protocol.Namespace{}, err
@@ -338,7 +337,7 @@ func (e *Engine) view(r record) (protocol.Namespace, error) {
 
 // checkOverlaps refuses gateways whose range overlaps one a namespace or a vSwitch holds: the workstation routes them
 // all.
-func checkOverlaps(records []record, switches []vswitchRecord, gateways []netip.Prefix) error {
+func checkOverlaps(records []namespaceRecord, switches []vswitchRecord, gateways []netip.Prefix) error {
 	overlap := func(held []netip.Prefix) (netip.Prefix, netip.Prefix, bool) {
 		for _, h := range held {
 			for _, gateway := range gateways {

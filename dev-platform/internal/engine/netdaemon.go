@@ -46,7 +46,7 @@ func (n netd) CreateUplink(ctx context.Context, network, host int) (protocol.Upl
 }
 
 func (n netd) RemoveUplink(ctx context.Context, network, host int) error {
-	return goneIsRemoved(fromNetworkDaemon(n.client.RemoveUplink(ctx, network, host)))
+	return fromNetworkDaemon(n.client.RemoveUplink(ctx, network, host))
 }
 
 func (n netd) CreateVSwitch(ctx context.Context, network, vlan int, spec protocol.VSwitchSpec) (protocol.VSwitch, error) {
@@ -62,12 +62,9 @@ func (n netd) Attach(ctx context.Context, network, vlan, host int) error {
 	return fromNetworkDaemon(n.client.Attach(ctx, network, vlan, host))
 }
 
+// Detach answers success when the daemon finds no vSwitch or uplink of its own to detach.
 func (n netd) Detach(ctx context.Context, network, vlan, host int) error {
-	return goneIsRemoved(fromNetworkDaemon(n.client.Detach(ctx, network, vlan, host)))
-}
-
-// goneIsRemoved answers a removal the daemon refused because its subject does not exist as done.
-func goneIsRemoved(err error) error {
+	err := fromNetworkDaemon(n.client.Detach(ctx, network, vlan, host))
 	if errorCode(err) == protocol.CodeNotFound {
 		return nil
 	}
