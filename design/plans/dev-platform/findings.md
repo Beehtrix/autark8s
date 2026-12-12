@@ -131,3 +131,18 @@ Tried once on a test laptop (Fedora 45 Server, SELinux enforcing, firewalld, lin
 - **`modprobe -r br_netfilter` deletes every bridge.** It also unloads the `bridge` module, which no bridge device holds in use, and that removes each bridge on the machine, Docker's included. `rmmod br_netfilter` leaves it. Seen in the journal and checked both ways.
 - **The Debian 13 cloud image names its uplink `enp0s2`,** not `eth0` as the README's vSwitch example has it.
 - **Not tried:** a logout with servers running, two users, and a restart with several namespaces.
+
+## A release candidate's host install on a server (2026-12-12)
+
+`v0.1.0-rc.2` was installed on one dev platform server on a Fedora 45 laptop: 8 CPUs, 16 GiB, two 60 GiB NVMe drives, the Debian 13 cloud image, the project made by the candidate's `autark8s init`.
+
+- **Nested virtualisation works.** Inside the server KVM creates a VM and a vCPU, and `virt-host-validate` passes, warning only about IOMMU and SEV.
+- **The runbook's steps ran as written,** from the installed Debian by kexec, with no rescue system. Install 8m48s, host apply 3m02s, a second apply changed nothing.
+- **The host came back** after a reboot from inside, a `server reset` and a `server stop` and `start`, each time with the same pools, volume groups and firewall.
+- **The interface name and the address stayed the same** from Debian through the installer to AlmaLinux.
+- **The seed did nothing after the install:** AlmaLinux has no cloud-init.
+- **OpenSSH ignores `HOME`:** a trial that sets `HOME` aside still offers the user's keys and writes the user's `known_hosts`. A trial's `ssh` needs `-F /dev/null`, its own key and its own `UserKnownHostsFile`, as the live proofs use.
+- **Not tried:** a VM started on the host.
+- **Gaps seen in the dev platform:**
+  - A user's systemd session lacks the group `autark8s-dev` until a fresh login, so the engine was started through `sg`.
+  - The console is serial only, and the candidate's installer and installed kernel print nothing there.
