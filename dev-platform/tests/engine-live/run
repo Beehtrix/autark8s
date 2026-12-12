@@ -65,6 +65,8 @@
 # - the third server attached reaches the others; removed, it is no longer listed on the vSwitch
 # - removing the vSwitch leaves its servers running and reaching each other on their addresses, and leaves the first
 #   namespace's vSwitch, its interface and its server's reach untouched
+# - the server in the first namespace, alone on its network, stopped and started again, shows its kernel on its
+#   console within a minute while nothing contacts it, and then answers SSH
 # - removing the first namespace removes its server and its vSwitch, and leaves the other
 # - removing the second namespace removes its last server and leaves no bridge and an empty list
 #
@@ -545,6 +547,25 @@ wait_ssh() {
     }
     sleep 3
   done
+}
+
+# console_size <id>: the size of a server's console log.
+console_size() {
+  wc -c <"$record/servers/$1/console.log"
+}
+
+# kernel_unheard <id> <offset>: whether a server's console shows its kernel past offset within a minute, judged from the
+# console alone: nothing contacts the server meanwhile, not even ARP.
+kernel_unheard() {
+  local console=$record/servers/$1/console.log offset=$2 start=$SECONDS
+  until grep -aq 'Linux version' < <(tail -c +$((offset + 1)) "$console"); do
+    ((SECONDS - start < 60)) || {
+      echo "no kernel after 60 s: $(($(console_size "$1") - offset)) bytes of console since the start"
+      return 1
+    }
+    sleep 1
+  done
+  findings+=("$1, started again, showed its kernel after $((SECONDS - start)) s, with nothing contacting it")
 }
 
 # shows <address> <hostname> <memory MiB> <CPUs> <MAC> <drive...>: whether a server shows the hostname, memory, CPUs,
@@ -1166,6 +1187,14 @@ check "$va still lists s3" attached "$va" "$s3"
 check "$a's VLAN interface still holds $va_gateway" link_holds "a8s$net_a.$vlan" "$va_gateway"
 check "s3 still reaches its vSwitch's gateway" reaches "$s3_address" "${va_gateway%/*}"
 gate "removing $vb"
+
+say "s3, alone on $a's network, stopped and started again"
+check "stop s3" cli server stop "$s3"
+s3_console=$(console_size "$s3")
+check "start s3" cli server start "$s3"
+check "s3 boots with nothing contacting it" kernel_unheard "$s3" "$s3_console"
+check "s3 answers SSH again" wait_ssh "$s3_address"
+gate "starting s3 again"
 
 say "removing $a"
 check "remove $a" cli namespace rm "$a"

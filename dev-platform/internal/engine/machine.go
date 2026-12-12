@@ -80,11 +80,13 @@ func (Systemd) Start(ctx context.Context, unit string, args []string) error {
 const unitStopLimit = 5 * time.Second
 
 // runUnit runs a command as a transient user unit, forgetting a failed unit of that name first. Stopping the unit
-// kills it at once: the guest is shut down through QMP, so a stop is always a power cut.
+// kills it at once: the guest is shut down through QMP, so a stop is always a power cut. The unit cannot set up
+// io_uring, so QEMU runs its event loop on epoll: on io_uring, QEMU 11.1 can miss a wakeup and stall a boot.
 func runUnit(ctx context.Context, unit string, command []string) error {
 	_ = systemctl(ctx, "reset-failed", unit)
 	args := append([]string{"--user", "--quiet", "--unit=" + unit, "--description=A server of the autark8s dev platform",
 		"--property=Type=exec", "--property=NoNewPrivileges=yes",
+		"--property=SystemCallFilter=~io_uring_setup", "--property=SystemCallErrorNumber=ENOSYS",
 		"--property=KillSignal=SIGKILL", fmt.Sprintf("--property=TimeoutStopSec=%dms", unitStopLimit.Milliseconds()), "--"}, command...)
 	if out, err := exec.CommandContext(ctx, "systemd-run", args...).CombinedOutput(); err != nil {
 		return fail(protocol.CodeInternal, "systemd-run could not start %s: %v: %s", unit, err, strings.TrimSpace(string(out)))
