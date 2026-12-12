@@ -1,0 +1,15 @@
+name: host-vm-nightly
+# Runs the host VM test's upgrade and fresh-base scenarios each night at main's head, started from
+# the highest published full release, as a release run does (host-vm.yaml with last_release); it runs
+# nothing when there is no release yet. The release gate does not read it: check it is green before tagging.
+on:
+  schedule:
+    - cron: "43 2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host-vm:
+    uses: ./.github/workflows/host-vm.yaml
+    with:
+      last_release: true

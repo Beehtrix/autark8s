@@ -115,6 +115,17 @@ green() {
   [[ $output == *"the newest run of host-vm on release/v0.0 at or before $branch_tip is run 108 (workflow_dispatch, on ${branch_tip:0:7}): in_progress "* ]]
 }
 
+@test "a failed nightly run on the tag's commit is not judged" {
+  green main "$base"
+  git tag v0.1.0 "$main_tip"
+  run_of check main "$main_tip" push success
+  run_of host-vm main "$main_tip" schedule failure
+  run_of host-vm-nightly main "$main_tip" workflow_dispatch failure
+  run "$repo/scripts/release-gate" v0.1.0
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = main ]
+}
+
 @test "a tag on a branch commit counts the branch's runs and prints the branch" {
   green main "$base"
   git tag v0.0.4 "$branch_tip"
