@@ -36,7 +36,7 @@ type Verifier interface {
 
 // Sigstore verifies a release with cosign, against the identity of the release workflow.
 type Sigstore struct {
-	// Root is the project's folder; cosign runs there, at the version the project pins.
+	// Root is the project's folder; cosign runs there.
 	Root    string
 	GitHub  GitHub
 	Digests Digests
@@ -183,9 +183,16 @@ func said(out []byte, err error) string {
 	return err.Error()
 }
 
-// Cosign runs the cosign the project in dir pins, through mise.
-func Cosign(dir string, args ...string) ([]byte, error) {
-	cmd := exec.Command("mise", append([]string{"exec", "--", "cosign"}, args...)...)
-	cmd.Dir, cmd.Env = dir, os.Environ()
-	return cmd.CombinedOutput()
+// Cosign returns what runs cosign at version through mise in dir, whatever the project there pins; with no version,
+// the cosign the project pins.
+func Cosign(version string) func(dir string, args ...string) ([]byte, error) {
+	return func(dir string, args ...string) ([]byte, error) {
+		run := []string{"exec", "--", "cosign"}
+		if version != "" {
+			run = []string{"exec", "cosign@" + version, "--", "cosign"}
+		}
+		cmd := exec.Command("mise", append(run, args...)...)
+		cmd.Dir, cmd.Env = dir, os.Environ()
+		return cmd.CombinedOutput()
+	}
 }

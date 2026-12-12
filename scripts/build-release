@@ -17,7 +17,8 @@
 #
 # An archive's files are sorted, owned by 0:0 and dated at the tag's commit (a
 # fixed date when git has no such tag), so two builds of one tag give the same
-# archive on one tar. Needs go, tar and ansible-galaxy.
+# archive on one tar. The CLI runs the cosign autark8s-tools/mise.toml pins.
+# Needs go, tar and ansible-galaxy.
 set -euo pipefail
 
 usage="usage: scripts/build-release <tag> <out-dir>"
@@ -32,6 +33,10 @@ if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
 fi
 version=${tag#v}
 root=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+cosign=$(sed -n 's/^cosign = "\(.*\)"$/\1/p' "$root/autark8s-tools/mise.toml")
+[[ -n $cosign ]] || {
+  echo "build-release: autark8s-tools/mise.toml pins no cosign" >&2; exit 1
+}
 
 epoch=$(git -C "$root" log -1 --format=%ct "$tag^{commit}" 2>/dev/null || echo 946684800)
 touch_stamp=$(date -u -d "@$epoch" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$epoch" +%Y%m%d%H%M.%S)
@@ -63,7 +68,7 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
   (
     cd "$root/cli"
     GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 \
-      go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$stage/bin/autark8s" ./autark8s
+      go build -trimpath -ldflags "-s -w -X main.version=$version -X github.com/a-h-i/autark8s/cli/internal/release.CosignVersion=$cosign" -o "$stage/bin/autark8s" ./autark8s
   )
   chmod 755 "$stage/bin/autark8s"
   pack "$stage" "$out/autark8s-$version-${target//\//-}.tar.gz"

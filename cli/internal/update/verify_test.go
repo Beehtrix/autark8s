@@ -382,3 +382,42 @@ func TestAToolsArchiveWithoutAnAttestationThatVerifiesIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// fakeMise puts on PATH a mise that prints its folder and arguments.
+func fakeMise(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	script := "#!/bin/sh\necho \"$PWD: $*\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "mise"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestCosignRunsTheVersionItWasGivenWhateverTheProjectPins(t *testing.T) {
+	fakeMise(t)
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "mise.toml"), []byte("[tools]\ncosign = \"2.0.0\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := update.Cosign("3.1.6")(project, "verify", "ghcr.io/a-h-i/autark8s/kubernetes@sha256:abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := filepath.EvalSymlinks(project)
+	if want := dir + ": exec cosign@3.1.6 -- cosign verify ghcr.io/a-h-i/autark8s/kubernetes@sha256:abc\n"; string(out) != want {
+		t.Fatalf("mise ran as %q, want %q", out, want)
+	}
+}
+
+func TestCosignWithNoVersionRunsTheOneTheProjectPins(t *testing.T) {
+	fakeMise(t)
+	project := t.TempDir()
+	out, err := update.Cosign("")(project, "version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(string(out), ": exec -- cosign version\n") {
+		t.Fatalf("mise ran as %q", out)
+	}
+}

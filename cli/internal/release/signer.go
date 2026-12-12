@@ -13,6 +13,9 @@ const (
 	workflow   = ".github/workflows/release.yaml"
 )
 
+// CosignVersion is the cosign that verifies a release, stamped at build time from the release's autark8s-tools/mise.toml.
+var CosignVersion string
+
 var ghcrArtifact = regexp.MustCompile(`^oci://ghcr\.io/([a-z0-9._-]+)/([a-z0-9._-]+)/kubernetes$`)
 
 // ParseArtifact returns the owner and repository of an artifact at oci://ghcr.io/<owner>/<repo>/kubernetes.
