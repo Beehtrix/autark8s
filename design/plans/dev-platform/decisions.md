@@ -419,7 +419,7 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 
 ## 2026-12-12: a host install on the dev platform uses the serial console
 
-- **Decided (Ahmed, relayed by the host work's coordinator):** a host install on a dev platform server passes the serial console to the installer and to the installed system, so the install and every boot, the passphrase prompt included, show in the server's console log:
+- **Decided (Ahmed, through the host work's coordinator, and confirmed to the lead):** a host install on a dev platform server passes the serial console to the installer and to the installed system, so the install and every boot, the passphrase prompt included, show in the server's console log:
 
   ```sh
   autark8s-ansible install <host> --apply -- \
