@@ -122,8 +122,9 @@ func taskUnits(dir, playbook, play string, tasks []any) ([]unit, error) {
 		m, _ := t.(map[string]any)
 		args, ok := moduleArgs(m, "include_role", "import_role")
 		if !ok {
-			l := loader{tasksDir: dir, seen: map[string]bool{}}
-			items, err := l.tasks(tasks, playbook, dir)
+			base := filepath.Dir(playbook)
+			l := loader{tasksDir: base, seen: map[string]bool{}}
+			items, err := l.tasks(tasks, playbook, base)
 			return []unit{{name: play, items: items}}, err
 		}
 		calls = append(calls, args)

@@ -9,20 +9,21 @@ import (
 )
 
 const (
-	hostsLeft, hostsWidth = 20.0, 840.0
-	hostGap               = 18.0
-	hostsTop              = 102.0
-	hostHead              = 38.0
-	bandHeight            = 78.0
-	bandGap               = 8.0
-	nodeHeight            = 36.0
-	bandGapText           = 16.0
-	nodeLabelSize         = 13.0
-	nodeLabelPad          = 8.0
-	legendTextSize        = 12.0
-	nodeInset             = 20.0
-	nodeGap               = 8.0
-	nodeTop               = 32.0
+	hostGap        = 18.0
+	hostsTop       = 102.0
+	hostHead       = 38.0
+	bandHeight     = 78.0
+	bandGap        = 8.0
+	nodeHeight     = 36.0
+	bandGapText    = 16.0
+	bandInset      = 8.0
+	bandTextPad    = 12.0
+	nodeLabelSize  = 13.0
+	nodeLabelPad   = 8.0
+	legendTextSize = 12.0
+	nodeInset      = 20.0
+	nodeGap        = 8.0
+	nodeTop        = 32.0
 )
 
 // textWidth estimates the width of s at the font size.
@@ -150,13 +151,13 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 		}
 	}
 	nHosts := float64(len(t.Hosts))
-	hostWidth := (hostsWidth - hostGap*(nHosts-1)) / nHosts
-	hostX := func(i int) float64 { return hostsLeft + float64(i)*(hostWidth+hostGap) }
+	hostWidth := (contentWidth - hostGap*(nHosts-1)) / nHosts
+	hostX := func(i int) float64 { return margin + float64(i)*(hostWidth+hostGap) }
 
 	bottom := hostsTop + hostHead + float64(len(t.Clusters))*(bandHeight+bandGap) + 2
 	c := newCanvas(bottom+100, cfg.Title, describe(cfg.Description, len(t.Hosts), len(t.Clusters)))
 
-	c.rect(20, 20, 840, 66, 8, 1, "", paint{fill: roleElevated, stroke: roleAccent})
+	c.rect(margin, margin, contentWidth, 66, 8, 1, "", paint{fill: roleElevated, stroke: roleAccent})
 	c.text(40, 48, cfg.Repository.Title, textOpts{size: 17, weight: 600, fill: roleText})
 	c.text(40, 70, cfg.Repository.Text, textOpts{size: 13.5, fill: roleText2})
 
@@ -171,20 +172,20 @@ func renderOverview(cfg OverviewConfig, t Topology) ([]byte, error) {
 	for i, cl := range t.Clusters {
 		hue := clusterVars[i%len(clusterVars)]
 		for n, b := range bandsOf(i, cl, t.Hosts) {
-			bx := hostX(b.first) + 8
-			bw := hostX(b.last) + hostWidth - hostX(b.first) - 16
+			bx := hostX(b.first) + bandInset
+			bw := hostX(b.last) + hostWidth - hostX(b.first) - 2*bandInset
 			nameWidth := textWidth(cl.Name, 14.5)
-			if need := 24 + nameWidth; need > bw {
+			if need := 2*bandTextPad + nameWidth; need > bw {
 				return nil, fmt.Errorf("cluster %s: its name needs %.0fpx, its band is %.0fpx; the name does not fit its host span, shorten the cluster name", cl.Name, need, bw)
 			}
 			captioned := n == 0
-			if need := 24 + bandGapText + nameWidth + textWidth(cfg.Captions[cl.Name], 13); captioned && need > bw {
+			if need := 2*bandTextPad + bandGapText + nameWidth + textWidth(cfg.Captions[cl.Name], 13); captioned && need > bw {
 				return nil, fmt.Errorf("cluster %s: name and caption need %.0fpx, its band is %.0fpx; shorten its caption", cl.Name, need, bw)
 			}
 			c.rect(bx, y, bw, bandHeight, 8, 1.5, "", tint(hue))
-			c.text(bx+12, y+21, cl.Name, textOpts{size: 14.5, weight: 600, fill: roleText})
+			c.text(bx+bandTextPad, y+21, cl.Name, textOpts{size: 14.5, weight: 600, fill: roleText})
 			if captioned {
-				c.text(bx+bw-12, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: roleText2})
+				c.text(bx+bw-bandTextPad, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: roleText2})
 			}
 			short := b.needsShortLabels(hostWidth)
 			if short {
@@ -226,8 +227,8 @@ func legend(c *canvas, l Legend, clusters int, y float64) error {
 	clusterLead := 20*float64(clusters-1) + 26
 	widths := []float64{width(l.Host, 36), width(l.Node, 36), width(l.Cluster, clusterLead)}
 	total := widths[0] + widths[1] + widths[2] + 2*gap
-	if total > hostsWidth {
-		return fmt.Errorf("the legend needs %.0fpx, the diagram is %.0fpx wide; shorten its texts", total, hostsWidth)
+	if total > contentWidth {
+		return fmt.Errorf("the legend needs %.0fpx, the diagram is %.0fpx wide; shorten its texts", total, float64(contentWidth))
 	}
 	x := (canvasWidth - total) / 2
 

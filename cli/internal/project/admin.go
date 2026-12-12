@@ -83,13 +83,8 @@ func AddAdminSSHKey(root, name, key string) (bool, error) {
 		return false, err
 	}
 	owners, me := sshOwners(have), adminHolder(name)
-	switch has := owners.key[me]; {
-	case has == key:
-		return false, nil
-	case has != "":
-		return false, fmt.Errorf("%s has another SSH key in %s: remove it there first, or give this key a name of its own", name, File)
-	}
-	if err := owners.free(me, key); err != nil {
+	changed, err := owners.claim(me, key, "remove it there first, or give this key a name of its own")
+	if err != nil || !changed {
 		return false, err
 	}
 	return true, setValue(root, []string{"admins", name, "ssh_key"}, key)
@@ -181,19 +176,18 @@ func AddAdminAgeKey(root, name, recipient string) (bool, SOPSChange, error) {
 		return false, SOPSUnchanged, err
 	}
 	owners, me := ageOwners(have), adminHolder(name)
-	switch has := owners.key[me]; {
-	case has == recipient:
-		return withSOPS(root, false)
-	case has != "":
-		return false, SOPSUnchanged, fmt.Errorf("%s has another age key in %s: remove the admin first, as the old key must stop decrypting", me, File)
-	}
-	if err := owners.free(me, recipient); err != nil {
+	changed, err := owners.claim(me, recipient, "remove the admin first, as the old key must stop decrypting")
+	if err != nil {
 		return false, SOPSUnchanged, err
+	}
+	if !changed {
+		sops, err := RenderSOPS(root)
+		return false, sops, err
 	}
 	if err := setValue(root, []string{"admins", name, "age_key"}, recipient); err != nil {
 		return false, SOPSUnchanged, err
 	}
-	return withSOPS(root, true)
+	return renderAfterChange(root)
 }
 
 // RemoveAdmin removes admins.<name> from the project file of the project at root. It says whether the
@@ -227,7 +221,7 @@ func RemoveAdmin(root, name string) (bool, SOPSChange, error) {
 	if err != nil || admin.AgeKey == "" {
 		return false, SOPSUnchanged, err
 	}
-	return withSOPS(root, true)
+	return renderAfterChange(root)
 }
 
 // SetClusterAgeKey sets clusters.<cluster>.age_key in the project file of the project at root to the
@@ -245,29 +239,28 @@ func SetClusterAgeKey(root, cluster, recipient string) (bool, SOPSChange, error)
 		return false, SOPSUnchanged, err
 	}
 	owners, me := ageOwners(have), clusterHolder(cluster)
-	switch has := owners.key[me]; {
-	case has == recipient:
-		return withSOPS(root, false)
-	case has != "":
-		return false, SOPSUnchanged, fmt.Errorf("%s has another age key in %s: a cluster's key is replaced by hand, with its secrets", me, File)
-	}
-	if err := owners.free(me, recipient); err != nil {
+	changed, err := owners.claim(me, recipient, "a cluster's key is replaced by hand, with its secrets")
+	if err != nil {
 		return false, SOPSUnchanged, err
+	}
+	if !changed {
+		sops, err := RenderSOPS(root)
+		return false, sops, err
 	}
 	if err := setValue(root, []string{"clusters", cluster, "age_key"}, recipient); err != nil {
 		return false, SOPSUnchanged, err
 	}
-	return withSOPS(root, true)
+	return renderAfterChange(root)
 }
 
-// withSOPS rewrites the SOPS configuration of the project at root after a change to its age keys, and
-// passes on whether the project file changed.
-func withSOPS(root string, changed bool) (bool, SOPSChange, error) {
+// renderAfterChange rewrites the SOPS configuration of the project at root after the project file
+// changed, and says so.
+func renderAfterChange(root string) (bool, SOPSChange, error) {
 	sops, err := RenderSOPS(root)
-	if err != nil && changed {
+	if err != nil {
 		err = fmt.Errorf("%s changed, but %s did not: %w", File, SOPSFile, err)
 	}
-	return changed, sops, err
+	return true, sops, err
 }
 
 // anotherAdminHoldsAnAgeKey says whether an admin other than name holds an age key.

@@ -7,17 +7,18 @@ import (
 )
 
 const (
-	layersLeft, layersWidth = 20.0, 840.0
-	layersTop, layersGap    = 42.0, 10.0
-	labelWidth, toolWidth   = 106.0, 108.0
-	chipHeight, chipGap     = 34.0, 8.0
-	chipsPerRow             = 5
-	alsoSize, alsoLine      = 11.5, 15.0
-	alsoGap                 = 10.0
-	layerPadTop             = 14.0
-	layerPadBottom          = 14.0
-	toolInset               = 14.0
-	logoPad, logoGap        = 9.0, 6.0
+	layersTop, layersGap       = 42.0, 10.0
+	labelWidth, toolWidth      = 106.0, 108.0
+	chipHeight, chipGap        = 34.0, 8.0
+	chipsPerRow                = 5
+	plumbingSize, plumbingLine = 11.5, 15.0
+	plumbingGap                = 10.0
+	layerPadTop                = 14.0
+	layerPadBottom             = 14.0
+	toolInset                  = 14.0
+	logoPad, logoGap           = 9.0, 6.0
+	boxLabelPad                = 8.0
+	minLabelSize               = 8.0
 )
 
 // titleLines splits a layer's title in two at its first space when it is too long for the label column.
@@ -30,8 +31,8 @@ func titleLines(title string) []string {
 	return []string{title}
 }
 
-// wrapAlso lays "prefix a, b, c" out in lines no wider than width.
-func wrapAlso(prefix string, items []string, width float64) ([]string, error) {
+// wrapPlumbing lays "prefix a, b, c" out in lines no wider than width.
+func wrapPlumbing(prefix string, items []string, width float64) ([]string, error) {
 	var lines []string
 	line := prefix
 	for i, item := range items {
@@ -39,13 +40,13 @@ func wrapAlso(prefix string, items []string, width float64) ([]string, error) {
 		if i < len(items)-1 {
 			piece += ","
 		}
-		if textWidth(piece, alsoSize) > width {
+		if textWidth(piece, plumbingSize) > width {
 			return nil, fmt.Errorf("%q is too wide to fit a line", item)
 		}
 		switch {
 		case line == "":
 			line = piece
-		case textWidth(line+" "+piece, alsoSize) > width:
+		case textWidth(line+" "+piece, plumbingSize) > width:
 			lines = append(lines, line)
 			line = piece
 		default:
@@ -55,26 +56,26 @@ func wrapAlso(prefix string, items []string, width float64) ([]string, error) {
 	return append(lines, line), nil
 }
 
-// layerLayout is where the parts of one layer sit: its height, its chip rows and the lines of its also-flow.
+// layerLayout is where the parts of one layer sit: its height, its chip rows and the lines of its plumbing line.
 type layerLayout struct {
-	height    float64
-	rows      int
-	alsoTop   float64
-	alsoLines []string
+	height        float64
+	rows          int
+	plumbingTop   float64
+	plumbingLines []string
 }
 
 // layoutLayer measures a layer for chips of the given width spanning chipsWidth.
-func layoutLayer(l Layer, alsoPrefix string, chipsWidth float64) (layerLayout, error) {
+func layoutLayer(l Layer, plumbingPrefix string, chipsWidth float64) (layerLayout, error) {
 	rows := max(1, (len(l.Components)+chipsPerRow-1)/chipsPerRow)
 	chipsBottom := layerPadTop + float64(rows)*(chipHeight+chipGap) - chipGap
-	lay := layerLayout{rows: rows, height: chipsBottom + layerPadBottom, alsoTop: chipsBottom + alsoGap}
+	lay := layerLayout{rows: rows, height: chipsBottom + layerPadBottom, plumbingTop: chipsBottom + plumbingGap}
 	if len(l.Plumbing) > 0 {
-		lines, err := wrapAlso(alsoPrefix, l.Plumbing, chipsWidth)
+		lines, err := wrapPlumbing(plumbingPrefix, l.Plumbing, chipsWidth)
 		if err != nil {
 			return layerLayout{}, fmt.Errorf("layer %s: %w", l.Title, err)
 		}
-		lay.alsoLines = lines
-		lay.height += alsoGap + float64(len(lines))*alsoLine
+		lay.plumbingLines = lines
+		lay.height += plumbingGap + float64(len(lines))*plumbingLine
 	}
 	return lay, nil
 }
@@ -84,8 +85,8 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 	if len(view.Layers) == 0 {
 		return nil, fmt.Errorf("the catalogue has no layers")
 	}
-	chipWidth := (layersWidth - labelWidth - toolWidth - 24 - float64(chipsPerRow-1)*chipGap) / chipsPerRow
-	chipsLeft := layersLeft + labelWidth
+	chipWidth := (contentWidth - labelWidth - toolWidth - 24 - float64(chipsPerRow-1)*chipGap) / chipsPerRow
+	chipsLeft := margin + labelWidth
 	chipsRight := chipsLeft + float64(chipsPerRow)*chipWidth + float64(chipsPerRow-1)*chipGap
 
 	layouts := make([]layerLayout, len(view.Layers))
@@ -98,19 +99,19 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 		layouts[i] = lay
 		total += lay.height + layersGap
 	}
-	total += 20 - layersGap
+	total += margin - layersGap
 
 	c := newCanvas(total, view.Title, view.Description)
-	c.text(layersLeft+layersWidth-toolInset-toolWidth/2, 28, view.AppliedBy, textOpts{size: 13, anchor: "middle", fill: roleText3})
+	c.text(margin+contentWidth-toolInset-toolWidth/2, 28, view.AppliedBy, textOpts{size: 13, anchor: "middle", fill: roleText3})
 
 	y := layersTop
 	for i, layer := range view.Layers {
 		lay := layouts[i]
-		c.rect(layersLeft, y, layersWidth, lay.height, 8, 1, "", paint{fill: roleSurface, stroke: roleBorderSubtle})
+		c.rect(margin, y, contentWidth, lay.height, 8, 1, "", paint{fill: roleSurface, stroke: roleBorderSubtle})
 		lines := titleLines(layer.Title)
 		for n, line := range lines {
 			ty := y + lay.height/2 + 5.5 + (float64(n)-float64(len(lines)-1)/2)*19
-			c.text(layersLeft+16, ty, line, textOpts{size: 15.5, weight: 600, fill: roleText})
+			c.text(margin+16, ty, line, textOpts{size: 15.5, weight: 600, fill: roleText})
 		}
 		for k, comp := range layer.Components {
 			px := chipsLeft + float64(k%chipsPerRow)*(chipWidth+chipGap)
@@ -124,10 +125,10 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 				return nil, err
 			}
 		}
-		for n, line := range lay.alsoLines {
-			c.text(chipsLeft, y+lay.alsoTop+alsoSize+float64(n)*alsoLine-2, line, textOpts{size: alsoSize, fill: roleText2})
+		for n, line := range lay.plumbingLines {
+			c.text(chipsLeft, y+lay.plumbingTop+plumbingSize+float64(n)*plumbingLine-2, line, textOpts{size: plumbingSize, fill: roleText2})
 		}
-		tx, ty := layersLeft+layersWidth-toolInset-toolWidth, y+lay.height/2-chipHeight/2
+		tx, ty := margin+contentWidth-toolInset-toolWidth, y+lay.height/2-chipHeight/2
 		c.rect(tx, ty, toolWidth, chipHeight, 6, 1.5, "", paint{fill: roleAccentSurface, stroke: roleAccent})
 		if err := drawBoxLabel(c, logos, tx, ty, toolWidth, chipHeight, layer.Tool, 13.5, 600); err != nil {
 			return nil, err
@@ -137,19 +138,22 @@ func renderLayers(view LayersView, logos logoSource) ([]byte, error) {
 	return c.bytes(), nil
 }
 
-// drawBoxLabel centres a component's name in its box, or puts it after the logo when it has one, shrinking it to fit.
+// drawBoxLabel centres a component's name in its box, or puts it after the logo when it has one, shrinking it to fit down to minLabelSize.
 func drawBoxLabel(c *canvas, logos logoSource, x, y, w, h float64, comp Component, size float64, weight int) error {
+	avail := w - 2*boxLabelPad
+	if comp.Logo != "" {
+		avail = w - logoPad - iconSize - logoGap - boxLabelPad
+	}
+	size = min(size, avail/textWidth(comp.Label, 1))
+	if size < minLabelSize {
+		return fmt.Errorf("component %q: its label needs %.0fpx at the smallest readable size, %.0fpx is free; shorten the label", comp.Label, textWidth(comp.Label, minLabelSize), avail)
+	}
 	if comp.Logo == "" {
 		c.text(x+w/2, y+h/2+size*0.35, comp.Label, textOpts{size: size, weight: weight, anchor: "middle", fill: roleText})
 		return nil
 	}
 	left, top := x+logoPad, y+(h-iconSize)/2
-	size = min(size, (w-logoPad-iconSize-logoGap-8)/textWidth(comp.Label, 1))
-	icon, err := logos.draw(comp.Logo, left, top)
-	if err != nil {
-		return fmt.Errorf("%s: %w", comp.Label, err)
-	}
-	c.raw(icon)
+	c.raw(logos.draw(comp.Logo, left, top))
 	c.text(left+iconSize+logoGap, y+h/2+size*0.35, comp.Label, textOpts{size: size, weight: weight, fill: roleText})
 	return nil
 }
