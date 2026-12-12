@@ -404,3 +404,10 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
   - A case where a member changes something the root daemon did not make, or gains what only root has, is a security finding.
   - A live proof does not need a second unprivileged user.
 - **Not filed:** removing a network whose bridge is gone deletes other users' detached taps and the network's table (`dev-platform/internal/netd/manager.go`, `RemoveNetwork`). It needs root to have deleted the bridge by hand, and it is within the group.
+
+## 2026-12-12: two more pieces of design debt before step 7, then no more from old reviews
+
+- **Decided (Ahmed, on the lead's recommendation):** the second architecture review on #295 (of `main` at `6e9a8bd`) is paid in two pieces before step 7:
+  - **Image intake, in the engine:** one function owns "take a private copy, check exactly those bytes, copy from them"; the first read of an image runs before the engine's lock is taken, so `CheckLimit` goes; the file-copy code leaves `servers.go`.
+  - **Names:** the root daemon recognises its interfaces through `protocol`, and the rule for a leftover bridge has one home.
+- **Rule:** after these, debt from a review of an older commit is not paid before step 7. The next architecture review runs on `main` once step 7 is in.
