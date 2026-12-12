@@ -29,7 +29,7 @@ cosign = "3.1.6"
 # flux envsubst renders the security policies the way Flux does (autark8s-cluster-bootstrap).
 flux2 = "2.10.1"
 # kubectl reads and changes the clusters (autark8s-cluster-bootstrap, autark8s-kubeconfig, autark8s-prove-public-reply).
-kubectl = "1.37.3"
+kubectl = "1.37.4"
 # kubectl oidc-login: sign-in through the OpenID Connect provider (autark8s-kubeconfig --oidc).
 kubelogin = "1.36.5"
 # helm installs Cilium and the Flux Operator before Flux runs (autark8s-cluster-bootstrap).

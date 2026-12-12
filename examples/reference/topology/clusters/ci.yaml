@@ -7,7 +7,7 @@ id: 2
 requirements:
   data: internal
 talos_version: v1.14.7
-kubernetes_version: v1.37.3
+kubernetes_version: v1.37.4
 extensions: [siderolabs/qemu-guest-agent]
 api_hostname: k8s.ci.infra.example.com
 # Every host the cluster may run VMs on.
