@@ -9,7 +9,8 @@
 # The new file is a title, next.md's sections as written, and a Dependencies
 # section: the pins added, removed or changed since the highest published full release below
 # the version (scripts/last-release --before), or `First release.` when there is none; it compares the
-# pins as Renovate tracked them in each tree. next.md may
+# pins as Renovate tracked them in each tree, leaving out those under examples/ and fixture-projects/,
+# which are a project's pins, not the platform's. next.md may
 # hold only the headings Breaking, Added, Changed, Fixed and Notes, at least one.
 # Run again for a version whose file exists, it appends next.md's lines to the
 # file's sections, adds the sections the file lacks in that order, and rebuilds
@@ -77,9 +78,9 @@ last=$(cd "$root" && "$here/last-release" --before "$version") || die "prepare-r
 tmp=$(mktemp -d)
 trap 'git -C "$root" worktree remove --force "$tmp/old" 2>/dev/null || true; rm -rf -- "$tmp"' EXIT
 
-# collapse: one line per pin name, its versions joined, sorted by name.
+# collapse: one line per pin name outside the projects, its versions joined, sorted by name.
 collapse() {
-  LC_ALL=C sort -u | awk -F'\t' '{ v[$1] = ($1 in v) ? v[$1] ", " $2 : $2 } END { for (n in v) print n "\t" v[n] }' | LC_ALL=C sort
+  awk -F'\t' -v OFS='\t' '$3 !~ /^(examples|fixture-projects)\// { print $1, $2 }' | LC_ALL=C sort -u | awk -F'\t' '{ v[$1] = ($1 in v) ? v[$1] ", " $2 : $2 } END { for (n in v) print n "\t" v[n] }' | LC_ALL=C sort
 }
 
 dependencies="First release."

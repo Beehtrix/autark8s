@@ -61,6 +61,7 @@ The tag is the only version.
 - Watch the `release` workflow of the tag. On success there is a GitHub release for it, marked prerelease for a `-rc.N` tag.
 - A failure before publishing: fix the cause and re-run the workflow. A published release never changes: a mistake in it ships as a patch.
 - The `website` job sends the release event to the website, only for a published release. If it fails, run the website's own workflow by hand.
+- The `reference-update` job opens a pull request into `main` that moves `examples/reference` to the release with its own `autark8s update`. What to do with it: [Release flow](release-flow.md#5-releasing-step-by-step), step 5.
 - A release below the highest published full release is not marked Latest on GitHub: the marker stays on the highest.
 - Once only: the variable `RELEASE_APP_CLIENT_ID` and the secret `RELEASE_APP_PRIVATE_KEY` of the GitHub App `autark8s-release` must be set on this repo, and the app installed on it with `contents: write` and `pull-requests: write`.
 
