@@ -242,12 +242,24 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 			if err != nil {
 				return err
 			}
-			if r, err = newServer(spec, held, all); err != nil {
+			if r, err = newServer(spec, held, all, e.copying); err != nil {
 				return err
 			}
 			return insertServer(ctx, tx, r)
 		})
 		if err != nil {
+			return protocol.Server{}, err
+		}
+	}
+	claimed, err := e.claimCopy(r)
+	if err != nil {
+		return protocol.Server{}, err
+	}
+	if claimed {
+		e.mu.Unlock()
+		copyErr := e.copyDrive(ctx, r.ID, r.Spec.Image, r.Spec.Drives[0].CapacityGiB)
+		e.mu.Lock()
+		if r, err = e.afterCopy(ctx, r.ID, copyErr); err != nil {
 			return protocol.Server{}, err
 		}
 	}
@@ -262,11 +274,6 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 
 // prepare refuses a server being removed, and finishes one whose creation was cut off.
 func (e *Engine) prepare(ctx context.Context, r *serverRecord) error {
-	if r.State == protocol.ServerCreating {
-		if err := e.copyImage(ctx, r); err != nil {
-			return err
-		}
-	}
 	switch r.State {
 	case protocol.ServerRemoving:
 		return fail(protocol.CodeConflict, "server %s is being removed: remove it again to finish", r.ID)
@@ -276,33 +283,46 @@ func (e *Engine) prepare(ctx context.Context, r *serverRecord) error {
 	return nil
 }
 
-// copyImage copies the image onto a server's first drive, unless it holds it already. It releases the engine's lock
-// while it copies, so that other requests go on, and reads the server's record again once it holds the lock again.
-func (e *Engine) copyImage(ctx context.Context, r *serverRecord) error {
-	path := e.servers.drive(r.ID, 0)
-	if _, err := os.Stat(path); err == nil || !errors.Is(err, os.ErrNotExist) {
-		return err
+// claimCopy claims the copy of the image onto a server's first drive for this request, when its creation still lacks
+// that drive, and refuses a server whose copy another request holds.
+func (e *Engine) claimCopy(r serverRecord) (bool, error) {
+	if r.State != protocol.ServerCreating {
+		return false, nil
+	}
+	if _, err := os.Stat(e.servers.drive(r.ID, 0)); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return false, err
 	}
 	if e.copying[r.ID] {
-		return fail(protocol.CodeConflict, "server %s is still copying its image for another request: it is listed as creating until then", r.ID)
+		return false, fail(protocol.CodeConflict, "server %s is still copying its image for another request: it is listed as creating until then", r.ID)
 	}
 	e.copying[r.ID] = true
-	e.mu.Unlock()
-	err := e.copyDrive(ctx, r.ID, r.Spec.Image, r.Spec.Drives[0].CapacityGiB)
-	e.mu.Lock()
-	delete(e.copying, r.ID)
-	again, found, readErr := server(ctx, e.store.db, r.ID)
-	switch {
-	case readErr != nil:
-		return readErr
-	case !found:
-		return fail(protocol.CodeConflict, "server %s was removed while its image was copied", r.ID)
-	case err != nil:
-		return err
-	}
-	*r = again
-	return nil
+	return true, nil
 }
+
+// afterCopy gives up a server's copy claim and reads its record again, answering the copy's error when it is still
+// recorded. A server removed meanwhile loses the folder its copy may have made again. It runs on when the request's
+// time has ended or its caller has gone.
+func (e *Engine) afterCopy(ctx context.Context, id string, copyErr error) (serverRecord, error) {
+	delete(e.copying, id)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), afterCopyTimeout)
+	defer cancel()
+	r, found, err := server(ctx, e.store.db, id)
+	switch {
+	case err != nil:
+		return serverRecord{}, err
+	case !found:
+		if err := os.RemoveAll(e.servers.files(id)); err != nil {
+			log.Printf("server %s: the folder its image was copied into after its removal could not be removed: %v", id, err)
+		}
+		return serverRecord{}, fail(protocol.CodeConflict, "server %s was removed while its image was copied", id)
+	case copyErr != nil:
+		return serverRecord{}, copyErr
+	}
+	return r, nil
+}
+
+// afterCopyTimeout bounds reading a server's record after its copy, apart from the request's own time.
+const afterCopyTimeout = 30 * time.Second
 
 // copyDrive writes the first drive from the engine's own copy of the image, grown to the drive's capacity.
 func (e *Engine) copyDrive(ctx context.Context, id, image string, capacityGiB int) error {
@@ -390,8 +410,9 @@ func lastAddress(prefix netip.Prefix) netip.Addr {
 	return netip.AddrFrom4(b)
 }
 
-// newServer gives a request its ID, its uplink's host number, and the MAC address and serials it leaves out.
-func newServer(spec protocol.ServerSpec, held, all []serverRecord) (serverRecord, error) {
+// newServer gives a request its ID, apart from every recorded server's and every one being copied, its uplink's host
+// number, and the MAC address and serials it leaves out.
+func newServer(spec protocol.ServerSpec, held, all []serverRecord, copying map[string]bool) (serverRecord, error) {
 	r := serverRecord{Spec: spec, State: protocol.ServerCreating, Host: -1}
 	for host := 0; host <= protocol.MaxHostID && r.Host < 0; host++ {
 		if !slices.ContainsFunc(held, func(h serverRecord) bool { return h.Host == host }) {
@@ -401,8 +422,8 @@ func newServer(spec protocol.ServerSpec, held, all []serverRecord) (serverRecord
 	if r.Host < 0 {
 		return serverRecord{}, fail(protocol.CodeConflict, "namespace %s holds %d servers, as many as one network takes", spec.Namespace, protocol.MaxHostID+1)
 	}
-	for r.ID == "" || slices.ContainsFunc(all, func(h serverRecord) bool { return h.ID == r.ID }) {
-		r.ID = "srv-" + randomHex(2)
+	for r.ID == "" || copying[r.ID] || slices.ContainsFunc(all, func(h serverRecord) bool { return h.ID == r.ID }) {
+		r.ID = drawServerID()
 	}
 	if r.Spec.MAC == "" {
 		for r.Spec.MAC == "" || slices.ContainsFunc(held, func(h serverRecord) bool { return h.Spec.MAC == r.Spec.MAC }) {
@@ -418,6 +439,9 @@ func newServer(spec protocol.ServerSpec, held, all []serverRecord) (serverRecord
 	}
 	return r, nil
 }
+
+// drawServerID draws a server's ID at random.
+var drawServerID = func() string { return "srv-" + randomHex(2) }
 
 func randomHex(n int) string {
 	b := make([]byte, n)
@@ -782,6 +806,18 @@ func (e *Engine) StartServer(ctx context.Context, id string) (protocol.Server, e
 	r, err := e.recordedServer(ctx, id)
 	if err != nil {
 		return protocol.Server{}, err
+	}
+	claimed, err := e.claimCopy(r)
+	if err != nil {
+		return protocol.Server{}, err
+	}
+	if claimed {
+		e.mu.Unlock()
+		copyErr := e.copyDrive(ctx, r.ID, r.Spec.Image, r.Spec.Drives[0].CapacityGiB)
+		e.mu.Lock()
+		if r, err = e.afterCopy(ctx, r.ID, copyErr); err != nil {
+			return protocol.Server{}, err
+		}
 	}
 	if err := e.prepare(ctx, &r); err != nil {
 		return protocol.Server{}, err

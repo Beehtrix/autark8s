@@ -42,6 +42,8 @@
 #   20 seconds
 # - a reset of a stopped server is refused, saying to start it, and leaves it stopped
 # - removing one server removes its VM, files and uplink, and leaves the other answering
+# - a server removed while its image is copied leaves nothing: its create is refused, saying so, and no record, files
+#   or uplink of it are left
 # - a file written before a stop is there after a start, which first makes the namespace's network again when it is
 #   missing, as after a restart of the workstation
 # - a server in a recreated first namespace answers SSH
@@ -363,6 +365,27 @@ server_is() {
 # not_listed_server <id>: whether the engine lists no server of that ID.
 not_listed_server() {
   cli server ls --json | jq -e --arg id "$1" '[.servers[] | select(.id == $id)] | length == 0'
+}
+
+# start_copy <namespace> <name> <address> <MAC>: sends a server's create on its way, writing its answer to copy.out,
+# and returns once the engine copies its image: the server's ID is in copied, and the create's PID in copier.
+start_copy() {
+  local deadline=$((SECONDS + 60))
+  cli server create --namespace "$1" --name "$2" --image "$image" --memory-mib 1024 --cpus 1 \
+    --drive "type=nvme,capacity_gib=8" --mac "$4" --address "$3" --ssh-key "$key.pub" --json >"$state/copy.out" 2>&1 &
+  copier=$!
+  until copied=$(server_id "$2" 2>/dev/null) && [[ -e $record/servers/$copied/drive0.raw.part ]]; do
+    ((SECONDS < deadline)) && kill -0 "$copier" 2>/dev/null || return 1
+    sleep 0.05
+  done
+  made_servers+=("$copied")
+}
+
+# copy_refused: whether the create start_copy sent was refused, saying its server was removed during the copy.
+copy_refused() {
+  cat "$state/copy.out"
+  ! wait "$copier" || return 1
+  grep -qF "server $copied was removed while its image was copied" "$state/copy.out"
 }
 
 # create_vswitch <namespace> <name> <VLAN ID> <gateway...>: creates a vSwitch.
@@ -998,6 +1021,20 @@ check_not "s2's files are gone" test -e "$record/servers/$s2"
 check_not "s2's uplink $s2_uplink is gone" test -e "/sys/class/net/$s2_uplink"
 check "s1 still runs" server_is "$s1" running
 check "s1 still answers SSH" on "$s1_address" true
+
+say "a server removed while its image is copied"
+copy_address=203.0.113.14 copy_mac=02:a8:00:00:01:06
+check "create server engine-live-copied in $b, and catch its image being copied" \
+  start_copy "$b" engine-live-copied "$copy_address" "$copy_mac"
+copy_uplink=$(cli server show "$copied" --json | jq -r .uplink)
+check "remove it while its image is copied" cli server rm "$copied"
+check "its create is refused, saying it was removed meanwhile" copy_refused
+check "it is not listed" not_listed_server "$copied"
+check_not "its VM is gone" vm_runs "$copied"
+check_not "its files are gone" test -e "$record/servers/$copied"
+check_not "its uplink $copy_uplink is gone" test -e "/sys/class/net/$copy_uplink"
+check "s1 still runs" server_is "$s1" running
+gate "removing a server while its image is copied"
 
 say "s1 stopped, its network removed behind the engine, and started"
 check "write a file on s1" on "$s1_address" "echo engine-live >/root/marker && sync"

@@ -580,10 +580,15 @@ func (m *fakeMachines) reboot() {
 }
 
 // fakeImages reads an image ending in .qcow2 as qcow2 and any other as raw, of its file's size, and copies its bytes.
-// A stalled copy writes a few bytes, then waits until its caller gives up, or until release is closed.
+// A stalled copy writes a few bytes, says so on stalled when it is set, then waits until its caller gives up, or until
+// release is closed.
 type fakeImages struct {
 	stall   bool
 	release chan struct{}
+	stalled chan string
+	// remakeFolder: a stalled copy makes its folder again once it stops waiting, as a copy that began before its
+	// server's removal and made its folder after it does; a released one then writes the drive.
+	remakeFolder bool
 	// dataFile: the external data file every image reads as having.
 	dataFile string
 	// backing: the backing file every image reads as having.
@@ -622,10 +627,23 @@ func (f *fakeImages) CopyRaw(ctx context.Context, image Image, to string) error 
 		if err := os.WriteFile(to, []byte("half"), 0o600); err != nil {
 			return err
 		}
+		if f.stalled != nil {
+			f.stalled <- to
+		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
 		case <-f.release:
+		}
+		if f.remakeFolder {
+			if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+				return err
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if f.remakeFolder {
+			return os.WriteFile(to, []byte("whole"), 0o600)
 		}
 		if err := os.Remove(to); err != nil {
 			return err
