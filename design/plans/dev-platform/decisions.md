@@ -428,3 +428,11 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
   ```
 
 - **Scope:** the dev platform only. It is not a default of the platform.
+
+## 2026-12-12: a cluster spike after DNS, and a registry among the services
+
+- **Decided (Ahmed, on the lead's recommendation):** after step 7 (services and DNS), a spike brings up two hosts and one small cluster on the dev platform, with a real outside party wherever a service does not exist yet. The remaining services are built in the order the spike shows.
+  - **Why:** nothing above the host layer has run on the dev platform: Talos nodes nested in host VMs, the cluster's network, the size of a fixture. The earlier order met these last.
+- **Decided (Ahmed):** one of the services is an OCI registry, which serves the platform to Flux. Closes Q15.
+- **Decided (Ahmed):** the `rfc2136` DNS variant, the issuer's ACME server and CA bundle as settings, and trust for a private CA are additions to autark8s, not parts of the dev platform. They are tracked as the platform's own issues.
+- **Not decided:** which software the registry is, and whether it also mirrors the public registries.
