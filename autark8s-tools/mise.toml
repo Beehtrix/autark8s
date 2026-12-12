@@ -12,7 +12,7 @@ uv = "0.13.13"
 # opentofu creates the VMs and bootstraps the clusters (autark8s-tofu, the tofu-fmt and tofu-validate checks).
 opentofu = "1.13.11"
 # talosctl validates the rendered machine configs and reads the clusters (autark8s-talosconfig).
-talosctl = "1.14.7"
+talosctl = "1.14.8"
 # sops encrypts the secrets in the repo, with age keys (autark8s-secret-skeleton, autark8s-unlock).
 sops = "3.13.3"
 age = "1.4.0"
