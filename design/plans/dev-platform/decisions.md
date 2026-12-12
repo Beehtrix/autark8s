@@ -416,3 +416,15 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 
 - **Decided (Ahmed):** the cloud-init seed a server keeps attached is noted as a minor difference from a provider's server. Nothing detaches it for now.
 - **Revisit when:** a system installed on a server runs cloud-init and is changed by the seed.
+
+## 2026-12-12: a host install on the dev platform uses the serial console
+
+- **Decided (Ahmed, relayed by the host work's coordinator):** a host install on a dev platform server passes the serial console to the installer and to the installed system, so the install and every boot, the passphrase prompt included, show in the server's console log:
+
+  ```sh
+  autark8s-ansible install <host> --apply -- \
+    -e 'install_installer_args=console=ttyS0,115200n8' \
+    -e 'install_system_args=console=tty0 console=ttyS0,115200n8'
+  ```
+
+- **Scope:** the dev platform only. It is not a default of the platform.
