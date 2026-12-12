@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 func main() {
@@ -50,8 +49,9 @@ func runDiagrams(root, out string) error {
 	if err != nil {
 		return err
 	}
-	if missing := missingLogos(cat, assets); len(missing) > 0 {
-		return fmt.Errorf("%s: logo file missing under %s: %s", cataloguePath, assets, strings.Join(missing, ", "))
+	logos, err := loadLogos(assets, cat.logoFiles(), cat.Logos)
+	if err != nil {
+		return fmt.Errorf("%s: %w", cataloguePath, err)
 	}
 	deployed, err := deployedIDs(clustersPath)
 	if err != nil {
@@ -61,7 +61,7 @@ func runDiagrams(root, out string) error {
 	if err != nil {
 		return fmt.Errorf("layers from %s, %s and %s: %w", cataloguePath, configPath, clustersPath, err)
 	}
-	layers, err := renderLayers(view, logoSource{assets: assets, styles: cat.Logos})
+	layers, err := renderLayers(view, logos)
 	if err != nil {
 		return fmt.Errorf("layers from %s: %w", cataloguePath, err)
 	}

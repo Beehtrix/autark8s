@@ -6,7 +6,11 @@ import (
 	"strings"
 )
 
-const canvasWidth = 880
+const (
+	canvasWidth  = 880
+	margin       = 20
+	contentWidth = canvasWidth - 2*margin
+)
 
 const fontStack = "Inter, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
 
