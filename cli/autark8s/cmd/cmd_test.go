@@ -342,6 +342,30 @@ func TestAdminCheckAgeFailsOnAWrongKeyAndPassesOnceItIsGone(t *testing.T) {
 	}
 }
 
+func TestAdminCheckAgeFailsOnClustersSharingAKeyAndChangesNothing(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	key := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+	path := filepath.Join(root, "autark8s.yaml")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := string(raw) + "\nclusters:\n  a:\n    age_key: " + key + "\n  b:\n    age_key: " + key + "\n"
+	if err := os.WriteFile(path, []byte(shared), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, "--project", root, "admin", "check:age")
+	if err == nil || !strings.Contains(out, "the b cluster: the key is the a cluster's too") || strings.Contains(out, "the a cluster:") {
+		t.Errorf("clusters sharing a key: %q, %v", out, err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != shared {
+		t.Errorf("the check changed %s:\n%s", path, after)
+	}
+}
+
 func TestSOPSRenderTellsToReEncryptOnlyWhenRecipientsChange(t *testing.T) {
 	root := t.TempDir()
 	if _, err := run(t, "init", root); err != nil {

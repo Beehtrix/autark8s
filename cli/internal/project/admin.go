@@ -134,26 +134,33 @@ func ageRecipient(recipient string) error {
 	return err
 }
 
-// CheckAdminAgeKeys returns what is wrong with the admins' age keys in the project file of the project
-// at root, one line per admin, by name: a key that does not parse, or another admin or a cluster has.
-func CheckAdminAgeKeys(root string) ([]string, error) {
+// CheckAgeKeys returns what is wrong with the age keys in the project file of the project at root, one
+// line per admin or cluster that holds one, clusters first: a key that does not parse, or another holder has.
+func CheckAgeKeys(root string) ([]string, error) {
 	have, err := ReadSettings(root)
 	if err != nil {
 		return nil, err
 	}
 	owners := ageOwners(have)
-	var problems []string
+	var holders []holder
+	for _, name := range slices.Sorted(maps.Keys(have.Clusters)) {
+		holders = append(holders, clusterHolder(name))
+	}
 	for _, name := range slices.Sorted(maps.Keys(have.Admins)) {
-		key := have.Admins[name].AgeKey
-		if key == "" {
+		holders = append(holders, adminHolder(name))
+	}
+	var problems []string
+	for _, h := range holders {
+		key, ok := owners.key[h]
+		if !ok {
 			continue
 		}
 		owner, _ := owners.owner(key)
 		switch err := ageRecipient(key); {
 		case err != nil:
-			problems = append(problems, fmt.Sprintf("%s: the key is not an age recipient: %v", name, err))
-		case owner != adminHolder(name):
-			problems = append(problems, fmt.Sprintf("%s: %s too", name, heldBy(owner)))
+			problems = append(problems, fmt.Sprintf("%s: the key is not an age recipient: %v", h, err))
+		case owner != h:
+			problems = append(problems, fmt.Sprintf("%s: %s too", h, heldBy(owner)))
 		}
 	}
 	return problems, nil
