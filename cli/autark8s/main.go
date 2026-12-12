@@ -12,10 +12,11 @@ import (
 	"os/exec"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 )
 
 // version is set at build time with -ldflags "-X main.version=<tag>".
-var version = "dev"
+var version = buildinfo.Dev
 
 func main() {
 	if err := cmd.New(version).Execute(); err != nil {

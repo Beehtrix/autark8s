@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -19,10 +20,10 @@ func TestToolsAreTheCLIsReleaseUnlessTheFlagNamesOthers(t *testing.T) {
 	}{
 		{"0.0.1", "", project.Tools{Release: "v0.0.1"}},
 		{"1.4.2-rc.3", "", project.Tools{Release: "v1.4.2-rc.3"}},
-		{"dev", "../tools", project.Tools{Folder: "../tools"}},
+		{buildinfo.Dev, "../tools", project.Tools{Folder: "../tools"}},
 	} {
 		cmd := &cobra.Command{}
-		AddTools(cmd, c.version)
+		AddTools(cmd, buildinfo.Parse(c.version))
 		if c.flag != "" {
 			_ = cmd.Flags().Set("tools", c.flag)
 		}
@@ -31,7 +32,7 @@ func TestToolsAreTheCLIsReleaseUnlessTheFlagNamesOthers(t *testing.T) {
 		}
 	}
 	cmd := &cobra.Command{}
-	AddTools(cmd, "dev")
+	AddTools(cmd, buildinfo.Parse(buildinfo.Dev))
 	if _, err := Tools(cmd); err == nil {
 		t.Error("a dev build without --tools was given tools")
 	}

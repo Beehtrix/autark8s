@@ -42,7 +42,7 @@ func TestTheMergeStepCommitsTheFilesItMergedAndLeavesAMissingFileAndOneEqualToTh
 	edited := "# The values.\n# Two, for the adopter's load.\nreplicas: 2\nport: 80\nimage: busybox:1.36\n"
 	commitFiles(t, root, map[string]string{"theirs.yaml": valuesTheirs, "base.yaml": valuesBase, "edited.yaml": edited})
 	start := git(t, root, "rev-parse", "HEAD")
-	steps := []update.Step{update.PinStep{}}
+	var steps []update.Step
 	for _, f := range []string{"missing.yaml", "theirs.yaml", "base.yaml", "edited.yaml"} {
 		steps = append(steps, valuesMerge(f))
 	}
@@ -70,7 +70,7 @@ func TestAConflictingMergeStopsWithGitsMarkersAndContinueCommitsTheFileTheOperat
 	root := newProject(t, pinned, "a")
 	commitFiles(t, root, map[string]string{"values.yaml": strings.Replace(valuesBase, "1.36", "1.36-ours", 1)})
 	start := git(t, root, "rev-parse", "HEAD")
-	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}, valuesMerge("values.yaml")}}}, Yes: true}
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{valuesMerge("values.yaml")}}}, Yes: true}
 
 	res, err := runUpdate(t, root, o)
 	if !errors.Is(err, update.ErrStopped) {
@@ -105,7 +105,7 @@ func TestAbortAfterAConflictingMergeGivesTheAdopterTheirFileBack(t *testing.T) {
 	ours := strings.Replace(valuesBase, "1.36", "1.36-ours", 1)
 	commitFiles(t, root, map[string]string{"values.yaml": ours})
 	start := git(t, root, "rev-parse", "HEAD")
-	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}, valuesMerge("values.yaml")}}}}
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{valuesMerge("values.yaml")}}}}
 	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
 		t.Fatal(err)
 	}
@@ -127,8 +127,8 @@ func TestEachMergeTakesTheBaseOfTheReleaseTheProjectComesFromAtItsVersion(t *tes
 	commitFiles(t, root, map[string]string{"at-v003.yaml": "a: 2\n", "at-v004.yaml": "a: 3\n"})
 	bases := map[string]string{pinned: "a: 2\n", "v0.0.3": "a: 3\n"}
 	snapshots := update.Snapshots{
-		"v0.0.3": {Steps: []update.Step{update.PinStep{}, update.Merge{Path: "at-v003.yaml", Theirs: "a: 4\n", Bases: bases}}},
-		"v0.0.4": {Steps: []update.Step{update.PinStep{}, update.Merge{Path: "at-v004.yaml", Theirs: "a: 4\n", Bases: bases}}},
+		"v0.0.3": {Steps: []update.Step{update.Merge{Path: "at-v003.yaml", Theirs: "a: 4\n", Bases: bases}}},
+		"v0.0.4": {Steps: []update.Step{update.Merge{Path: "at-v004.yaml", Theirs: "a: 4\n", Bases: bases}}},
 	}
 
 	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: snapshots, Yes: true})

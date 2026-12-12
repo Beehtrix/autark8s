@@ -20,9 +20,9 @@ import (
 // stop saves the state of an update that stopped at version v, with the files its steps changed uncommitted, and
 // prints what the operator must do.
 func (o Options) stop(st *state, v string, changed []string, stopped []Unsettled) error {
-	st.Stopped, st.Changed, st.Named = v, changed, nil
+	st.Pending.Stopped, st.Pending.Changed, st.Pending.Named = true, changed, nil
 	for _, u := range stopped {
-		st.Named = append(st.Named, u.File)
+		st.Pending.Named = append(st.Pending.Named, u.File)
 	}
 	if err := st.save(o.Root); err != nil {
 		return err
@@ -34,10 +34,10 @@ func (o Options) stop(st *state, v string, changed []string, stopped []Unsettled
 	fmt.Fprintf(o.Out, "stopped at %s on branch %s; committed: %s\n", v, st.Branch, committed)
 	fmt.Fprintln(o.Out, "fix these files, then go on or give up:")
 	for _, u := range stopped {
-		fmt.Fprintf(o.Out, "  %s: %s\n", u.File, u.Why)
+		fmt.Fprintf(o.Out, "  %s: %s\n", u.File, u.reason())
 	}
 	for _, u := range stopped {
-		if u.Why == "conflict" {
+		if u.Kind == Conflict {
 			fmt.Fprintln(o.Out, "how to settle a conflict: "+runbookURL)
 			break
 		}
@@ -60,7 +60,7 @@ func (o Options) printCommands(st *state) {
 
 // refuseStopped is the answer to an update started while another is stopped.
 func (o Options) refuseStopped(st *state) error {
-	fmt.Fprintf(o.Out, "an update is stopped at %s on branch %s; go on or give up before starting another:\n", st.Stopped, st.Branch)
+	fmt.Fprintf(o.Out, "an update is stopped at %s on branch %s; go on or give up before starting another:\n", st.pending().Version, st.Branch)
 	o.printCommands(st)
 	return ErrStopped
 }
@@ -79,14 +79,13 @@ func (o Options) inTargetsCLI(tag string, args []string, do func(*state) error) 
 		return o.handOff(tag, args)
 	}
 	st, err := loadState(o.Root)
-	if err != nil {
-		return err
-	}
-	if st == nil {
+	if errors.Is(err, errNoUpdate) {
 		if err := removeState(o.Root); err != nil {
 			return err
 		}
 		return errNoUpdate
+	} else if err != nil {
+		return err
 	}
 	return do(st)
 }
@@ -100,22 +99,13 @@ func (o Options) stoppedTarget() (string, error) {
 	return tag, err
 }
 
-// resumeArgs is the command line that runs --continue or --abort in the target's CLI.
-func (o Options) resumeArgs(flag string) []string {
-	args := []string{"update", flag}
-	if o.Yes && flag == "--continue" {
-		args = append(args, "--yes")
-	}
-	return args
-}
-
 // Continue commits the stopped version once the files its stop named are fixed, and goes on; the target's CLI does it.
 func Continue(o Options) error {
 	tag, err := o.stoppedTarget()
 	if err != nil {
 		return err
 	}
-	return o.inTargetsCLI(tag, o.resumeArgs("--continue"), o.continueState)
+	return o.inTargetsCLI(tag, o.targetArgs("--continue"), o.continueState)
 }
 
 func (o Options) continueState(st *state) error {
@@ -129,19 +119,19 @@ func (o Options) continueState(st *state) error {
 	} else if head != st.Head {
 		return fmt.Errorf("HEAD is %s, not %s, where the update stopped; undo the commits made since with `git reset --soft %s`", head, st.Head, st.Head)
 	}
-	if bad := unfixed(o.Root, st.Named); len(bad) > 0 {
+	p := st.pending()
+	if bad := unfixed(o.Root, p.Named); len(bad) > 0 {
 		lines := make([]string, len(bad))
 		for i, u := range bad {
 			lines[i] = fmt.Sprintf("  %s: %s", u.File, u.Why)
 		}
 		return fmt.Errorf("fix these files first:\n%s", strings.Join(lines, "\n"))
 	}
-	if st.Stopped != "" {
-		stopped := st.Stopped
-		if err := commitAll(o.Root, commitMessage(stopped), st.Changed); err != nil {
-			return fmt.Errorf("%s: %w", stopped, err)
+	if p.Stopped {
+		if err := commitAll(o.Root, commitMessage(p.Version), p.Changed); err != nil {
+			return fmt.Errorf("%s: %w", p.Version, err)
 		}
-		end := o.committed(st, stopped)
+		end := o.committed(st, p.Version)
 		if end {
 			st.Todo = nil
 		}
@@ -158,7 +148,7 @@ func Abort(o Options) error {
 	if err != nil {
 		return err
 	}
-	return o.inTargetsCLI(tag, o.resumeArgs("--abort"), o.abortState)
+	return o.inTargetsCLI(tag, o.targetArgs("--abort"), o.abortState)
 }
 
 func (o Options) abortState(st *state) error {
@@ -166,9 +156,10 @@ func (o Options) abortState(st *state) error {
 	if err != nil {
 		return err
 	}
+	p := st.pending()
 	var others []string
 	for _, f := range differing {
-		if !slices.Contains(st.Changed, f) && !slices.Contains(st.Named, f) {
+		if !slices.Contains(p.Changed, f) && !slices.Contains(p.Named, f) {
 			others = append(others, "  "+f)
 		}
 	}
@@ -176,8 +167,8 @@ func (o Options) abortState(st *state) error {
 		return fmt.Errorf("these tracked files differ from HEAD and no step of the stopped version changed them, so --abort would discard your changes; commit, stash or undo them first:\n%s", strings.Join(others, "\n"))
 	}
 	var created []string
-	for _, f := range stageable(o.Root, st.Changed) {
-		if _, err := git(o.Root, "ls-files", "--error-unmatch", f); err != nil && !slices.Contains(st.UntrackedBefore, f) {
+	for _, f := range stageable(o.Root, p.Changed) {
+		if _, err := git(o.Root, "ls-files", "--error-unmatch", f); err != nil && !slices.Contains(p.UntrackedBefore, f) {
 			created = append(created, f)
 		}
 	}

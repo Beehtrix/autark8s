@@ -46,7 +46,7 @@ func (m Merge) Apply(env Env) ([]string, error) {
 			return changed, err
 		}
 		if conflict {
-			stop.Files = append(stop.Files, Unsettled{File: p, Why: "conflict"})
+			stop.Files = append(stop.Files, Unsettled{File: p, Kind: Conflict})
 		}
 	}
 	if len(stop.Files) > 0 {

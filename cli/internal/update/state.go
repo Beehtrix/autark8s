@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,11 +22,30 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// Kind is why a step could not settle a file.
+type Kind int
+
+const (
+	// Asked is a file the operator must act on, as the step's Why says.
+	Asked Kind = iota
+	// Conflict is a file a merge left with git's conflict markers.
+	Conflict
+)
+
 // Unsettled is a file a step could not settle, and why.
 type Unsettled struct {
 	File string
-	// Why is "conflict" for a merge that could not be done, or the step's own words.
+	Kind Kind
+	// Why is the step's own words for a file it asks about.
 	Why string
+}
+
+// reason is what the stop says about the file.
+func (u Unsettled) reason() string {
+	if u.Kind == Conflict {
+		return "conflict"
+	}
+	return u.Why
 }
 
 // Stop is what a step returns, with the files it changed, when the operator must act.
@@ -34,7 +54,7 @@ type Stop struct{ Files []Unsettled }
 func (s *Stop) Error() string {
 	parts := make([]string, len(s.Files))
 	for i, f := range s.Files {
-		parts[i] = f.File + ": " + f.Why
+		parts[i] = f.File + ": " + f.reason()
 	}
 	return "stopped: " + strings.Join(parts, "; ")
 }
@@ -56,23 +76,37 @@ type state struct {
 	// From is the release the project pinned when the update started.
 	From   string
 	Target string
-	// Stopped is the version left uncommitted, empty once it is committed; Todo the versions not yet committed; Taken the committed ones.
-	Stopped string
 	// Head is the commit the state was saved at.
-	Head  string
+	Head string
+	// Todo are the versions not yet committed, the one in hand included until it stops; Taken the committed ones.
 	Todo  []string
 	Taken []string
 	// Digests and ModuleDigests are each version's verified digest at PlatformArtifact and at ModuleArtifact.
 	Digests       map[string]string
 	ModuleDigests map[string]string
 	Mirrors       []mirrorRef
-	// Named are the files the stop named; Changed those the stopped version's steps changed.
-	Named []string
+	// Pending is the version in hand, uncommitted; nil when there is none.
+	Pending *pending `json:",omitempty"`
+}
+
+// pending is a version whose steps have run, or begun to, and that is not committed.
+type pending struct {
+	Version string
+	// Stopped says a step stopped the version, so --continue commits it; otherwise its steps run again.
+	Stopped bool
+	// Named are the files the stop named; Changed those the version's steps changed.
+	Named   []string
+	Changed []string
 	// UntrackedBefore are the untracked files there were before the version's steps ran.
 	UntrackedBefore []string
-	HaveBefore      bool
-	Changed         []string
-	Added           []string
+}
+
+// pending returns the version in hand, or an empty one when there is none.
+func (st *state) pending() pending {
+	if st.Pending == nil {
+		return pending{}
+	}
+	return *st.Pending
 }
 
 const stateDir = "autark8s-update"
@@ -86,23 +120,40 @@ func stateFile(root string) (string, error) {
 	return filepath.Join(dir, stateDir, "state.json"), nil
 }
 
-// loadState returns the update in progress, or nil when there is none.
+// loadState returns the update in progress, or errNoUpdate when there is none.
 func loadState(root string) (*state, error) {
 	path, err := stateFile(root)
 	if err != nil {
 		return nil, err
 	}
 	raw, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return nil, nil
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errNoUpdate
 	} else if err != nil {
 		return nil, err
 	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
 	st := &state{}
-	if err := json.Unmarshal(raw, st); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	if err := dec.Decode(st); err != nil {
+		return nil, unreadableState(path, raw, err)
 	}
 	return st, nil
+}
+
+// unreadableState refuses a state this CLI cannot read whole, saying how to go on without it.
+func unreadableState(path string, raw []byte, err error) error {
+	var saved struct{ Target, Branch string }
+	_ = json.Unmarshal(raw, &saved)
+	msg := fmt.Sprintf("%s was saved by another build of autark8s, and this one cannot read it: %v", path, err)
+	if saved.Target != "" {
+		msg += fmt.Sprintf("\ngo on or give up with the CLI of %s: mise exec autark8s@%s -- autark8s update --continue (or --abort)", saved.Target, saved.Target)
+	}
+	branch := "the update's branch"
+	if saved.Branch != "" {
+		branch = saved.Branch
+	}
+	return errors.New(msg + fmt.Sprintf("\nor check %s by hand and remove %s", branch, filepath.Dir(path)))
 }
 
 func (st *state) save(root string) error {
@@ -168,8 +219,10 @@ func (st *state) saveIfStored(root string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(path); err != nil {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
+	} else if err != nil {
+		return err
 	}
 	return st.save(root)
 }
@@ -196,10 +249,10 @@ func unfixed(root string, files []string) []Unsettled {
 			continue
 		}
 		if hasMarkers(raw) {
-			out = append(out, Unsettled{f, "still has conflict markers"})
+			out = append(out, Unsettled{File: f, Why: "still has conflict markers"})
 		} else if ext := strings.ToLower(filepath.Ext(f)); ext == ".yaml" || ext == ".yml" {
 			if err := checkYAML(raw); err != nil {
-				out = append(out, Unsettled{f, "is not valid YAML: " + err.Error()})
+				out = append(out, Unsettled{File: f, Why: "is not valid YAML: " + err.Error()})
 			}
 		}
 	}

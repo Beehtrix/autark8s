@@ -12,10 +12,12 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
 func initCommand(version string) *cobra.Command {
+	build := buildinfo.Parse(version)
 	cmd := &cobra.Command{
 		Use:   "init [directory]",
 		Short: "Make a folder an autark8s project",
@@ -25,7 +27,7 @@ func initCommand(version string) *cobra.Command {
 			"- `.gitignore`, `.editorconfig` and Prettier's two files;\n" +
 			"- `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values.\n\n" +
 			"The folder is created if it does not exist. A file already there is kept; a project file already there stops it. `autark8s generate` writes a starter file again.",
-		Example: "  autark8s init infra\n  autark8s init --tools " + flags.Tag(version),
+		Example: "  autark8s init infra\n  autark8s init --tools " + build.String(),
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := "."
@@ -57,6 +59,6 @@ func initCommand(version string) *cobra.Command {
 			return nil
 		},
 	}
-	flags.AddTools(cmd, version)
+	flags.AddTools(cmd, build)
 	return cmd
 }
