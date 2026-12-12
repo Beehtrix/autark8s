@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// snapshot.go holds the snapshot registry and the step interface a snapshot is made of; PinStep is
-// the step every snapshot starts with.
+// snapshot.go holds the snapshot registry and the step interface a snapshot is made of, and pinStep, the
+// step every version starts with.
 
 package update
 
@@ -28,7 +28,8 @@ type Step interface {
 	Apply(env Env) ([]string, error)
 }
 
-// Snapshot is what it takes to reach a version: its steps, in order, and whether the version ends an update.
+// Snapshot is what it takes to reach a version beyond moving the pins: its steps, run in order after
+// pinStep, and whether the version ends an update.
 type Snapshot struct {
 	Steps []Step
 	// DeployAlone marks a version that must be deployed on its own: Run commits it and ends there, even
@@ -36,7 +37,7 @@ type Snapshot struct {
 	DeployAlone bool
 }
 
-// Snapshots holds the snapshot of each version that has its own; every other version gets the pseudo snapshot.
+// Snapshots holds the snapshot of each version that has its own; every other version gets the empty one.
 type Snapshots map[string]Snapshot
 
 // signatureCheckRelease is the release whose update writes the signature check into the clusters made before it,
@@ -45,8 +46,8 @@ const signatureCheckRelease = "v0.1.0"
 
 // registered is the CLI's own registry. A version is added here, in the release that makes it.
 var registered = Snapshots{
-	signatureCheckRelease: {Steps: []Step{PinStep{}, SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
-	"v0.0.3":              {Steps: []Step{PinStep{}, AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
+	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
+	"v0.0.3":              {Steps: []Step{AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
 
 // releaseAgeExcludes exempts the release's own tools from mise's minimum release age, as v0.1.0's init writes it.
@@ -111,14 +112,14 @@ func (s Snapshots) versions() []string {
 	return out
 }
 
-// Pseudo is the snapshot that only moves the pins.
-func Pseudo() Snapshot { return Snapshot{Steps: []Step{PinStep{}}} }
+// Pseudo is the snapshot of a version with none of its own: it only moves the pins.
+func Pseudo() Snapshot { return Snapshot{} }
 
-// PinStep moves every pin of the project to the snapshot's version.
-type PinStep struct{}
+// pinStep moves every pin of the project to the version.
+type pinStep struct{}
 
 // Apply edits each pin through the keys of its file, then locks the tools when mise.toml changed.
-func (PinStep) Apply(env Env) ([]string, error) {
+func (pinStep) Apply(env Env) ([]string, error) {
 	pins, err := readPins(env.Root)
 	if err != nil {
 		return nil, err

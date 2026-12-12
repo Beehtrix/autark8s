@@ -8,12 +8,12 @@ _.path = ["{{config_root}}/[[ .Folder ]]/bin"]
 [tools]
 [[- else ]]
 # The tools the autark8s scripts run, as release [[ .Release ]] pins them. A pin in [tools] below wins.
-include = ["git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=[[ .Release ]]"]
+include = ["git::https://github.com/[[ .Repository ]].git//autark8s-tools/mise.toml?ref=[[ .Release ]]"]
 
 # The autark8s CLI and the autark8s scripts and checks: two archives of one release.
 [tool_alias]
-autark8s = "github:a-h-i/autark8s"
-autark8s-tools = "github:a-h-i/autark8s"
+autark8s = "github:[[ .Repository ]]"
+autark8s-tools = "github:[[ .Repository ]]"
 
 # Keep both on the release the include above names.
 [tools.autark8s]

@@ -19,8 +19,10 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
+	"golang.org/x/sys/unix"
 )
 
 // devices are the values of QEMU's -device options.
@@ -216,6 +218,56 @@ func TestKillCutsAUnitAtOnceThoughItIgnoresSIGTERMAndSIGABRT(t *testing.T) {
 	states, _ := Systemd{}.States(ctx, []string{u})
 	if err != nil || states[u] != protocol.VMStopped || time.Since(began) > 2*time.Second {
 		t.Fatalf("after %s: %v, %s", time.Since(began), err, states[u])
+	}
+}
+
+func TestAProgramInAServersUnitCannotSetUpIoUring(t *testing.T) {
+	if exec.Command("systemctl", "--user", "show-environment").Run() != nil {
+		t.Skip("no systemd user session")
+	}
+	ctx := context.Background()
+	u := fmt.Sprintf("autark8s-dev-test-uring-%d.service", os.Getpid())
+	t.Cleanup(func() {
+		_ = systemctl(ctx, "stop", u)
+		_ = systemctl(ctx, "reset-failed", u)
+	})
+	out := filepath.Join(t.TempDir(), "errno")
+	probe := fmt.Sprintf("IO_URING_PROBE=%s exec %s -test.run='^TestIoUringSetupProbe$'", out, os.Args[0])
+	if err := runUnit(ctx, u, []string{"/bin/sh", "-c", probe}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if got, err := os.ReadFile(out); err == nil && len(got) > 0 {
+			if string(got) != syscall.ENOSYS.Error() {
+				t.Fatalf("io_uring_setup in the unit: %s", got)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the probe in the unit wrote nothing")
+		}
+	}
+}
+
+// TestIoUringSetupProbe writes what io_uring_setup answers to the file IO_URING_PROBE names; it runs only inside a unit.
+func TestIoUringSetupProbe(t *testing.T) {
+	out := os.Getenv("IO_URING_PROBE")
+	if out == "" {
+		t.Skip("run by TestAProgramInAServersUnitCannotSetUpIoUring")
+	}
+	var params [120]byte
+	fd, _, errno := syscall.Syscall(unix.SYS_IO_URING_SETUP, 1, uintptr(unsafe.Pointer(&params[0])), 0)
+	answer := "ok"
+	if errno != 0 {
+		answer = errno.Error()
+	} else {
+		_ = syscall.Close(int(fd))
+	}
+	if err := os.WriteFile(out+".tmp", []byte(answer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(out+".tmp", out); err != nil {
+		t.Fatal(err)
 	}
 }
 

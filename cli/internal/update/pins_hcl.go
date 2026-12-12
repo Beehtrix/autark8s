@@ -9,6 +9,7 @@ package update
 
 import (
 	"fmt"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"path"
 	"path/filepath"
 	"strings"
@@ -72,22 +73,22 @@ func (s *pinSet) addModule(rel, name, source string, r hcl.Range) error {
 		return nil
 	}
 	// The range includes the quotes.
-	p := pin{file: rel, name: name, artifact: address, upstream: ModuleArtifact, start: r.Start.Byte + 1, end: r.End.Byte - 1}
-	switch tag, digest := queryValue(source, "tag"), queryValue(source, "digest"); {
+	p := pin{file: rel, name: name, artifact: address, upstream: release.ModuleArtifact, start: r.Start.Byte + 1, end: r.End.Byte - 1}
+	switch tag, digest := queryValue(source, release.ModuleTagKey), queryValue(source, release.ModuleDigestKey); {
 	case tag != "":
 		p.release = tag
-		p.render = func(release string, _ Digests) (string, error) { return setQuery(source, "tag", release) }
-		if address == ModuleArtifact {
-			p.toDigest = func(release string, digests Digests) (string, error) { return moduleByDigest(source, release, digests) }
+		p.render = func(tag string, _ Digests) (string, error) { return setQuery(source, release.ModuleTagKey, tag) }
+		if address == release.ModuleArtifact {
+			p.toDigest = func(tag string, digests Digests) (string, error) { return moduleByDigest(source, tag, digests) }
 		}
 	case digest != "":
 		p.digest = true
-		p.render = func(release string, digests Digests) (string, error) {
-			d, err := digests.Digest(ModuleArtifact, release, false)
+		p.render = func(tag string, digests Digests) (string, error) {
+			d, err := digests.Digest(release.ModuleArtifact, tag, false)
 			if err != nil {
 				return "", err
 			}
-			return setQuery(source, "digest", d)
+			return setQuery(source, release.ModuleDigestKey, d)
 		}
 	default:
 		return fmt.Errorf("%s: %s %q has no ?tag= or ?digest=", rel, name, source)
@@ -97,10 +98,10 @@ func (s *pinSet) addModule(rel, name, source string, r hcl.Range) error {
 }
 
 // moduleByDigest returns source with its ?tag= replaced by ?digest= and the release's digest: OpenTofu takes one or the other.
-func moduleByDigest(source, release string, digests Digests) (string, error) {
-	d, err := digests.Digest(ModuleArtifact, release, false)
+func moduleByDigest(source, tag string, digests Digests) (string, error) {
+	d, err := digests.Digest(release.ModuleArtifact, tag, false)
 	if err != nil {
 		return "", err
 	}
-	return replaceQuery(source, "tag", "digest", d)
+	return replaceQuery(source, release.ModuleTagKey, release.ModuleDigestKey, d)
 }

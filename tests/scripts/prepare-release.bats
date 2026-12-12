@@ -91,6 +91,24 @@ MD
   )" ]
 }
 
+@test "leaves out of the table the pins under examples/ and fixture-projects/, a project's pins" {
+  printf 'cluster\tv0.1.0\texamples/reference/tofu/clusters/ci/main.tf\ntalos\tv1.3.0\tfixture-projects/forgejo/topology/clusters/x.yaml\n' >>"$co/pins.txt"
+  git -C "$co" add -A && git -C "$co" commit -q -m projects
+  run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  [ "$(sed -n '/^## Dependencies/,$p' "$co/docs/releases/v0.2.0.md")" = "$(cat <<'MD'
+## Dependencies
+
+| Pin | From | To |
+| --- | --- | --- |
+| chart-a | 1.0.0 | 1.1.0 |
+| chart-c | 3.0.0 | - |
+| chart-d | - | sha256:abc |
+| talos | v1.0.0, v1.1.0 | v1.0.0, v1.2.0 |
+MD
+  )" ]
+}
+
 @test "leaves next.md empty and commits nothing" {
   head=$(git -C "$co" rev-parse HEAD)
   run prepare v0.2.0

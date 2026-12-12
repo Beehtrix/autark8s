@@ -5,12 +5,15 @@
 package update_test
 
 import (
+	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -26,12 +29,12 @@ func (stepStops) Apply(env update.Env) ([]string, error) {
 	if err := os.WriteFile(filepath.Join(env.Root, stopFile), []byte(conflicted), 0o644); err != nil {
 		return nil, err
 	}
-	return []string{stopFile}, &update.Stop{Files: []update.Unsettled{{File: stopFile, Why: "conflict"}}}
+	return []string{stopFile}, &update.Stop{Files: []update.Unsettled{{File: stopFile, Kind: update.Conflict}}}
 }
 
 // stopsAt is the snapshots of a version whose step stops, after the pins and before a step that still runs.
 func stopsAt(version string, deployAlone bool) update.Snapshots {
-	return update.Snapshots{version: {Steps: []update.Step{update.PinStep{}, stepStops{}, stepWrites{"after.txt"}}, DeployAlone: deployAlone}}
+	return update.Snapshots{version: {Steps: []update.Step{stepStops{}, stepWrites{"after.txt"}}, DeployAlone: deployAlone}}
 }
 
 func stateDir(root string) string { return filepath.Join(root, ".git", "autark8s-update") }
@@ -76,6 +79,29 @@ func TestAStepThatStopsLeavesTheVersionUncommittedAndPrintsTheFilesAndBothComman
 	}
 	if strings.Contains(strings.Join(res.calls.list, "\n"), "mise install") {
 		t.Errorf("a stop installed the dependencies: %v", res.calls.list)
+	}
+}
+
+// stepAsks is a step that stops on a file for the operator to act on, in its own words.
+type stepAsks struct{}
+
+func (stepAsks) Apply(env update.Env) ([]string, error) {
+	return nil, &update.Stop{Files: []update.Unsettled{{File: "AGENTS.md", Why: "move your notes by hand"}}}
+}
+
+func TestAStopInAStepsOwnWordsPrintsThemAndNoConflictRunbook(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	res, err := runUpdate(t, root, update.Options{
+		Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{stepAsks{}}}},
+	})
+	if !errors.Is(err, update.ErrStopped) {
+		t.Fatalf("error %v, want the stop", err)
+	}
+	if !strings.Contains(res.out, "  AGENTS.md: move your notes by hand\n") {
+		t.Errorf("the stop does not give the step's words:\n%s", res.out)
+	}
+	if strings.Contains(res.out, "how to settle a conflict") {
+		t.Errorf("a stop with no conflict points at the conflict runbook:\n%s", res.out)
 	}
 }
 
@@ -268,7 +294,7 @@ func TestTheStopNamesTheCLIThatStartedTheUpdate(t *testing.T) {
 	for _, c := range cases {
 		root := newProject(t, pinned, "a")
 		res, err := runUpdate(t, root, update.Options{
-			Releases: releases(pinned, "v0.0.3"), Snapshots: stopsAt("v0.0.3", false), Marked: true, StartedBy: c.startedBy,
+			Releases: releases(pinned, "v0.0.3"), Snapshots: stopsAt("v0.0.3", false), StartedBy: c.startedBy,
 		})
 		if !errors.Is(err, update.ErrStopped) || !strings.Contains(res.out, c.want) {
 			t.Errorf("%s: error %v, output:\n%s\nwant %q", c.name, err, res.out, c.want)
@@ -297,7 +323,7 @@ func TestContinueAndAbortStartedByAnOlderCLIAreDoneByTheTargetsWithItsReleaseMar
 		if c.flag == "abort" {
 			entry = update.Abort
 		}
-		o.Version, o.Handoff, o.Yes = "0.0.3", h.run, c.yes
+		o.Build, o.Handoff, o.Yes = buildinfo.Parse("0.0.3"), h.run, c.yes
 		if _, err := runWith(t, root, o, entry); err != h.exit {
 			t.Errorf("%s: error %v, want the target's exit", c.flag, err)
 		}
@@ -320,7 +346,7 @@ func TestContinueByAMarkedCLIThatIsNotTheTargetsFailsInsteadOfStartingAnother(t 
 		t.Fatal(err)
 	}
 	h := &handoff{}
-	o.Version, o.Marked, o.Handoff = "0.0.3", true, h.run
+	o.Build, o.StartedBy, o.Handoff = buildinfo.Parse("0.0.3"), "v0.0.3", h.run
 	if _, err := runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), "v0.0.4") || h.cmd != "" {
 		t.Errorf("error %v, ran %q", err, h.cmd)
 	}
@@ -350,7 +376,7 @@ func TestAStepThatFailsAfterContinueCanBeContinuedAgainWithOneCommitPerVersion(t
 	start := git(t, root, "rev-parse", "HEAD")
 	failed := false
 	snapshots := stopsAt("v0.0.4", false)
-	snapshots["v0.0.5"] = update.Snapshot{Steps: []update.Step{update.PinStep{}, stepFailsOnce{&failed}}}
+	snapshots["v0.0.5"] = update.Snapshot{Steps: []update.Step{stepFailsOnce{&failed}}}
 	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: snapshots, Yes: true}
 	stoppedAtV004(t, root, o)
 
@@ -366,6 +392,47 @@ func TestAStepThatFailsAfterContinueCanBeContinuedAgainWithOneCommitPerVersion(t
 	}
 	if _, err := os.Stat(stateDir(root)); !os.IsNotExist(err) {
 		t.Error("the state is still there after the update ended")
+	}
+}
+
+// stepLocksState is a step that makes the state's folder unreadable, then fails.
+type stepLocksState struct{}
+
+func (stepLocksState) Apply(env update.Env) ([]string, error) {
+	if err := os.Chmod(stateDir(env.Root), 0); err != nil {
+		return nil, err
+	}
+	return nil, errors.New("network down")
+}
+
+func TestAStepThatFailsWhenTheStateCannotBeCheckedReportsBoth(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	snapshots := stopsAt("v0.0.4", false)
+	snapshots["v0.0.5"] = update.Snapshot{Steps: []update.Step{stepLocksState{}}}
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: snapshots, Yes: true}
+	stoppedAtV004(t, root, o)
+	t.Cleanup(func() { _ = os.Chmod(stateDir(root), 0o755) })
+
+	_, err := runWith(t, root, o, update.Continue)
+	if err == nil || !strings.Contains(err.Error(), "network down") || !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("error %v, want the step's and the state's", err)
+	}
+}
+
+func TestAnUpdateWhileAStepThatFailedAfterContinueIsInHandNamesThatVersion(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	failed := false
+	snapshots := stopsAt("v0.0.4", false)
+	snapshots["v0.0.5"] = update.Snapshot{Steps: []update.Step{stepFailsOnce{&failed}}}
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: snapshots, Yes: true}
+	stoppedAtV004(t, root, o)
+	if _, err := runWith(t, root, o, update.Continue); err == nil {
+		t.Fatal("the step did not fail")
+	}
+
+	res, err := runUpdate(t, root, o)
+	if !errors.Is(err, update.ErrStopped) || !strings.Contains(res.out, "an update is stopped at v0.0.5 on branch deps/autark8s") {
+		t.Errorf("error %v, output:\n%s", err, res.out)
 	}
 }
 
@@ -447,7 +514,7 @@ func TestTheTargetFileHoldsOnlyTheTagAndAnyCLIHandsEveryCommandToTheTargetsEvenW
 	for name, c := range cases {
 		h := &handoff{}
 		old := o
-		old.Version, old.Handoff = "0.0.3", h.run
+		old.Build, old.Handoff = buildinfo.Parse("0.0.3"), h.run
 		if _, err := runWith(t, root, old, c.entry); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -473,7 +540,7 @@ func (s stepEdits) Apply(env update.Env) ([]string, error) {
 		return nil, err
 	}
 	if s.stops {
-		return []string{s.file}, &update.Stop{Files: []update.Unsettled{{File: s.file, Why: "conflict"}}}
+		return []string{s.file}, &update.Stop{Files: []update.Unsettled{{File: s.file, Kind: update.Conflict}}}
 	}
 	return []string{s.file}, nil
 }
@@ -504,7 +571,7 @@ func TestAbortRefusesWhileATrackedFileNoStepChangedDiffersAndNamesIt(t *testing.
 func TestAbortDiscardsFixesToTheFilesTheVersionChangedIncludingNamedOnes(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	before := read(t, root, "AGENTS.md")
-	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}, stepEdits{"AGENTS.md", true}}}}
+	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{stepEdits{"AGENTS.md", true}}}}
 	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: snapshots}
 	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
 		t.Fatal(err)
@@ -522,7 +589,7 @@ func TestAbortDiscardsFixesToTheFilesTheVersionChangedIncludingNamedOnes(t *test
 func TestAbortLeavesAnUntrackedFileThatExistedBeforeAStepEditedIt(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	write(t, root, "mine.txt", "the operator's own, untracked\n")
-	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}, stepEdits{"mine.txt", true}, stepStops{}}}}
+	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{stepEdits{"mine.txt", true}, stepStops{}}}}
 	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: snapshots}
 	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
 		t.Fatal(err)
@@ -542,7 +609,7 @@ func TestAbortLeavesAnUntrackedFileThatExistedBeforeAStepEditedIt(t *testing.T) 
 func TestAbortLeavesUntrackedFilesWithASpaceOrNonASCIINameThatAStepEdited(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	files := []string{"my notes.yaml", "café.txt"}
-	steps := []update.Step{update.PinStep{}}
+	var steps []update.Step
 	for _, f := range files {
 		write(t, root, f, "the operator's own\n")
 		steps = append(steps, stepEdits{f, false})
@@ -567,7 +634,7 @@ func TestAbortAcceptsAChangeToATrackedFileWithANonASCIINameThatAStepMade(t *test
 	write(t, root, "café.md", "tracked\n")
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "café")
-	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}, stepEdits{"café.md", true}}}}
+	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{stepEdits{"café.md", true}}}}
 	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: snapshots}
 	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
 		t.Fatal(err)
@@ -584,7 +651,7 @@ func TestAbortAfterAStepFailedDuringContinueRemovesTheFilesThatVersionCreated(t 
 	root := newProject(t, pinned, "a")
 	failed := false
 	snapshots := stopsAt("v0.0.4", false)
-	snapshots["v0.0.5"] = update.Snapshot{Steps: []update.Step{update.PinStep{}, stepWrites{"created.txt"}, stepFailsOnce{&failed}}}
+	snapshots["v0.0.5"] = update.Snapshot{Steps: []update.Step{stepWrites{"created.txt"}, stepFailsOnce{&failed}}}
 	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: snapshots}
 	stoppedAtV004(t, root, o)
 	if _, err := runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), "network down") {
@@ -595,6 +662,42 @@ func TestAbortAfterAStepFailedDuringContinueRemovesTheFilesThatVersionCreated(t 
 	}
 	if git(t, root, "status", "--porcelain") != "" {
 		t.Errorf("--abort left files:\n%s", git(t, root, "status", "--porcelain"))
+	}
+}
+
+func TestAStateInAShapeThisCLICannotReadWholeIsRefusedByContinueAndAbort(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false)}
+	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
+		t.Fatal(err)
+	}
+	var saved map[string]any
+	if err := json.Unmarshal([]byte(read(t, root, ".git/autark8s-update/state.json")), &saved); err != nil {
+		t.Fatal(err)
+	}
+	delete(saved, "Pending")
+	saved["Stopped"], saved["Named"], saved["Changed"] = "v0.0.4", []string{stopFile}, []string{"mise.toml", stopFile}
+	saved["UntrackedBefore"], saved["HaveBefore"], saved["Added"] = []string{}, true, nil
+	old, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, ".git/autark8s-update/state.json", string(old))
+	head, status, branches := git(t, root, "rev-parse", "HEAD"), git(t, root, "status", "--porcelain"), git(t, root, "branch", "--list")
+
+	for name, entry := range map[string]func(update.Options) error{"continue": update.Continue, "abort": update.Abort} {
+		_, err := runWith(t, root, o, entry)
+		if err == nil || !strings.Contains(err.Error(), "saved by another build of autark8s") ||
+			!strings.Contains(err.Error(), "mise exec autark8s@v0.0.4 -- autark8s update --continue") ||
+			!strings.Contains(err.Error(), "check deps/autark8s by hand") {
+			t.Errorf("%s: error %v, want a refusal that says how to go on", name, err)
+		}
+		if git(t, root, "rev-parse", "HEAD") != head || git(t, root, "status", "--porcelain") != status || git(t, root, "branch", "--list") != branches {
+			t.Errorf("%s: the refused command changed the repository", name)
+		}
+		if read(t, root, ".git/autark8s-update/state.json") != string(old) {
+			t.Errorf("%s: the refused command changed the state", name)
+		}
 	}
 }
 
@@ -629,7 +732,7 @@ func TestAbortRemovesAFileCreatedWithGlobCharactersThatWouldMatchATrackedFile(t 
 	write(t, root, "a.txt", "tracked\n")
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "a")
-	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{update.PinStep{}, stepWrites{"[a].txt"}, stepStops{}}}}
+	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{stepWrites{"[a].txt"}, stepStops{}}}}
 	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: snapshots}
 	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
 		t.Fatal(err)

@@ -13,8 +13,9 @@
 # major or digest), and the files that pin it.
 #
 # --pins lists every pin of the working tree, newer release or not, without
-# looking anything up: one `name<TAB>version` line each, sorted, a digest in
-# place of the version for a pin that has none, and no Kubernetes API versions.
+# looking anything up: one `name<TAB>version<TAB>file` line for each file that
+# pins it, sorted, a digest in place of the version for a pin that has none, and
+# no Kubernetes API versions.
 #
 # --open-prs runs Renovate against the repo on GitHub instead, which pushes a
 # renovate/* branch and opens a PR for each update of the named pins (the first
@@ -107,10 +108,10 @@ if ((pins)); then
   RENOVATE_CONFIG_FILE=renovate.json renovate --platform=local --dry-run=extract \
     --report-type=file --report-path="$work/report.json"
   jq -r '
-    [ .repositories[].packageFiles | to_entries[] | .value[] | .deps[]
+    [ .repositories[].packageFiles | to_entries[] | .value[] | .packageFile as $file | .deps[]
       | select((.skipReason // "") == "" and .datasource != "kubernetes-api"
                and (.currentValue // .currentDigest) != null)
-      | [.depName, (.currentValue // .currentDigest)] | join("\t") ] | unique | .[]
+      | [.depName, (.currentValue // .currentDigest), $file] | join("\t") ] | unique | .[]
   ' "$work/report.json"
   exit 0
 fi

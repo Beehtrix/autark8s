@@ -8,9 +8,11 @@ name: release
 # The tag adds the upgrade test from the highest full release below the tag (host-vm with release_tag). Started by hand with a tag and `publish` off, it builds and attests a draft
 # release, checks it, and deletes it; start it on the tag itself:
 # gh workflow run release.yaml --ref <tag> -f tag=<tag>. A tag below the highest published full release
-# is published with --latest=false (scripts/release-latest). Only the website event and notes-to-main use
-# the GitHub App: a published patch from a release/vX.Y branch gets a pull request into main that adds its
-# notes (scripts/notes-to-main), opened with the app's token so main's CI runs on it.
+# is published with --latest=false (scripts/release-latest). Only the website event, notes-to-main and
+# reference-update use the GitHub App: a published patch from a release/vX.Y branch gets a pull request into
+# main that adds its notes (scripts/notes-to-main), and a published release or candidate not below the
+# highest release gets one that moves examples/reference to it with its own `autark8s update`
+# (scripts/update-reference), each opened with the app's token so main's CI runs on it.
 # The tag must be signed by a key in .github/release-signing-keys/*.asc, as the keys and the
 # verifier stand on main: removing a key there stops it counting for any tag, old commits included.
 on:
@@ -178,6 +180,7 @@ jobs:
       packages: write
     outputs:
       published: ${{ steps.publish.outputs.published }}
+      latest: ${{ steps.latest.outputs.flag }}
     env:
       GH_TOKEN: ${{ github.token }}
       PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
@@ -301,3 +304,41 @@ jobs:
           export GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
           git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           scripts/notes-to-main "$TAG"
+  reference-update:
+    needs: release
+    if: needs.release.outputs.published == 'true' && needs.release.outputs.latest == ''
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      # A token of the app's installation on this repository only; it expires within the hour.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          token: ${{ steps.app.outputs.token }}
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.5
+          install: false
+          cache: false
+      # The bot's user id in its address attributes the commits to the app's account.
+      - name: Open the pull request that moves the reference project to the release
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          id=$(gh api "/users/${SLUG}[bot]" --jq .id)
+          export GIT_AUTHOR_NAME="${SLUG}[bot]" GIT_COMMITTER_NAME="${SLUG}[bot]"
+          export GIT_AUTHOR_EMAIL="${id}+${SLUG}[bot]@users.noreply.github.com"
+          export GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
+          scripts/update-reference "$TAG"

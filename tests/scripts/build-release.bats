@@ -42,12 +42,14 @@ STUB
   [ "$(ls "$out" | wc -l)" -eq 7 ]
 }
 
-@test "builds statically with the version set" {
+@test "builds statically with the version and the cosign the tools pin set" {
   "$repo/scripts/build-release" v0.1.0-rc.1 "$out"
   [ "$(wc -l <"$seen")" -eq 4 ]
   grep -q 'linux/arm64 CGO=0' "$seen"
   grep -q 'darwin/amd64 CGO=0' "$seen"
   grep -q -- '-X main.version=0.1.0-rc.1' "$seen"
+  cosign=$(sed -n 's/^cosign = "\(.*\)"$/\1/p' "$repo/autark8s-tools/mise.toml")
+  [ "$(grep -c -- "-X github.com/a-h-i/autark8s/cli/internal/release.CosignVersion=$cosign " "$seen")" -eq 4 ]
   grep -q ' ./autark8s$' "$seen"
 }
 

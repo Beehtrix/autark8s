@@ -17,6 +17,8 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // Release is one release GitHub lists.
@@ -33,9 +35,6 @@ type Releases interface {
 	Branch(tag string) (string, string, error)
 }
 
-// Repository is where the platform's releases are.
-const Repository = "a-h-i/autark8s"
-
 // GitHub reads releases from the GitHub API.
 type GitHub struct {
 	// API is the API's base URL; empty is https://api.github.com.
@@ -49,8 +48,8 @@ func (g GitHub) List() ([]Release, error) {
 	var all []Release
 	for page := 1; ; page++ {
 		var batch []Release
-		if _, err := g.get(fmt.Sprintf("repos/%s/releases?per_page=100&page=%d", Repository, page), &batch); err != nil {
-			return nil, fmt.Errorf("list the releases of %s: %w", Repository, err)
+		if _, err := g.get(fmt.Sprintf("repos/%s/releases?per_page=100&page=%d", release.Repository, page), &batch); err != nil {
+			return nil, fmt.Errorf("list the releases of %s: %w", release.Repository, err)
 		}
 		if len(batch) == 0 {
 			return all, nil
@@ -78,7 +77,7 @@ func (g GitHub) Branch(tag string) (string, string, error) {
 			return branch, commit, nil
 		}
 	}
-	return "", "", fmt.Errorf("%s is on neither the main branch nor %s of %s", tag, line, Repository)
+	return "", "", fmt.Errorf("%s is on neither the main branch nor %s of %s", tag, line, release.Repository)
 }
 
 // releaseBranch is the branch of the version's minor line.
@@ -92,7 +91,7 @@ func (g GitHub) commitOn(branch, tag string) (string, bool, error) {
 			SHA string `json:"sha"`
 		} `json:"merge_base_commit"`
 	}
-	if _, err := g.get(fmt.Sprintf("repos/%s/compare/%s...%s?per_page=1", Repository, url.PathEscape(branch), url.PathEscape(tag)), &body); err != nil {
+	if _, err := g.get(fmt.Sprintf("repos/%s/compare/%s...%s?per_page=1", release.Repository, url.PathEscape(branch), url.PathEscape(tag)), &body); err != nil {
 		return "", false, fmt.Errorf("cannot ask GitHub whether %s is on %s: %w", tag, branch, err)
 	}
 	if (body.Status != "behind" && body.Status != "identical") || !commitSHA.MatchString(body.MergeBase.SHA) {
@@ -105,9 +104,9 @@ func (g GitHub) commitOn(branch, tag string) (string, bool, error) {
 func (g GitHub) Download(tag, asset, path string) (string, error) {
 	base := g.Web
 	if base == "" {
-		base = "https://github.com"
+		base = release.WebBase
 	}
-	address := fmt.Sprintf("%s/%s/releases/download/%s/%s", base, Repository, url.PathEscape(tag), url.PathEscape(asset))
+	address := release.AssetURL(base, tag, asset)
 	resp, err := http.Get(address)
 	if err != nil {
 		return "", err
@@ -135,7 +134,7 @@ func (g GitHub) Attestations(sum string) ([]json.RawMessage, error) {
 			Bundle json.RawMessage `json:"bundle"`
 		} `json:"attestations"`
 	}
-	status, err := g.get(fmt.Sprintf("repos/%s/attestations/sha256:%s", Repository, sum), &body)
+	status, err := g.get(fmt.Sprintf("repos/%s/attestations/sha256:%s", release.Repository, sum), &body)
 	if status == http.StatusNotFound {
 		return nil, nil
 	}

@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // Tools says where a project's autark8s tools come from: Release is a release's tag, Folder a folder
@@ -25,19 +27,18 @@ func (t Tools) Collection() string {
 	if t.Folder != "" {
 		return filepath.ToSlash(filepath.Join(t.Folder, "..", "dist", "autark8s-host-0.0.0.tar.gz"))
 	}
-	return "https://github.com/a-h-i/autark8s/releases/download/" + t.Release + "/autark8s-host-" + strings.TrimPrefix(t.Release, "v") + ".tar.gz"
+	return release.CollectionURL(t.Release)
 }
+
+// Repository is the platform's repository, for the starter files that name it.
+func (Tools) Repository() string { return release.Repository }
 
 // Docs is the website's documentation for the tools' version: a release's minor, or latest for a folder.
 func (t Tools) Docs() string {
 	if t.Folder != "" {
-		return "https://autark8s.org/docs/latest"
+		return release.DocsURL("")
 	}
-	parts := strings.SplitN(strings.TrimPrefix(t.Release, "v"), ".", 3)
-	if len(parts) < 2 {
-		return "https://autark8s.org/docs/latest"
-	}
-	return "https://autark8s.org/docs/v" + parts[0] + "." + parts[1]
+	return release.DocsURL(t.Release)
 }
 
 // ParseTools reads the --tools value: a path is a folder, anything else a release.

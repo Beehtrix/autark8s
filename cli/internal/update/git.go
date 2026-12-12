@@ -108,3 +108,21 @@ func commitAll(root, message string, files []string) error {
 	_, err := git(root, "commit", "--quiet", "-m", message)
 	return err
 }
+
+// startBranch makes the update's branch from HEAD and checks it out. It returns the branch HEAD was on, or the
+// commit when HEAD was detached, and the new branch.
+func startBranch(root string) (start string, detached bool, branch string, err error) {
+	if branch, err = freeBranch(root); err != nil {
+		return "", false, "", err
+	}
+	if start, err = git(root, "symbolic-ref", "--short", "-q", "HEAD"); err != nil {
+		detached = true
+		if start, err = git(root, "rev-parse", "HEAD"); err != nil {
+			return "", false, "", err
+		}
+	}
+	if _, err := git(root, "checkout", "-b", branch); err != nil {
+		return "", false, "", err
+	}
+	return start, detached, branch, nil
+}

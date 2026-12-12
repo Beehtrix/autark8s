@@ -248,7 +248,7 @@
       }
     },
     {
-      "description": "The example and fixture projects take autark8s's own releases by hand, every pin at once (all pins name one release): no pull request",
+      "description": "The example project takes autark8s's releases by the release workflow's autark8s update, the fixture project pins this repository's folders: no pull request",
       "matchFileNames": ["examples/**", "fixture-projects/**"],
       "matchDepNames": ["cluster", "host", "github.com/a-h-i/autark8s"],
       "enabled": false

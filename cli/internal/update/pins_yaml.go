@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
@@ -80,11 +81,11 @@ func (s *pinSet) scanAnsible() error {
 		}
 		for _, item := range collections.Content {
 			name := yamledit.Get(item, "name")
-			if name == nil || !strings.Contains(name.Value, "autark8s-host-") {
+			if name == nil || !release.NamesCollection(name.Value) {
 				continue
 			}
-			m := collectionURL.FindStringSubmatch(name.Value)
-			if m == nil {
+			tag, ok := release.CollectionTag(name.Value)
+			if !ok {
 				s.add(pin{file: ansibleFile, name: "the platform's collection " + name.Value, folder: true})
 				return nil
 			}
@@ -92,8 +93,8 @@ func (s *pinSet) scanAnsible() error {
 			if err != nil {
 				return fmt.Errorf("%s: %w", ansibleFile, err)
 			}
-			s.add(pin{file: ansibleFile, name: "the platform's collection", release: m[2], start: start, end: end,
-				render: func(release string, _ Digests) (string, error) { return renderCollection(name.Value, release) }})
+			s.add(pin{file: ansibleFile, name: "the platform's collection", release: tag, start: start, end: end,
+				render: func(tag string, _ Digests) (string, error) { return release.WithCollectionTag(name.Value, tag) }})
 			return nil
 		}
 	}
@@ -151,16 +152,16 @@ func (s *pinSet) scanOCIRepository(rel string, doc []byte, d *yaml.Node) error {
 	}
 	insecure := yamledit.Get(spec, "insecure")
 	plainHTTP := insecure != nil && insecure.Value == "true"
-	s.add(pin{file: rel, name: "OCIRepository spec.ref.tag", release: ref.Value, artifact: url.Value, upstream: PlatformArtifact, insecure: plainHTTP, start: start, end: end,
+	s.add(pin{file: rel, name: "OCIRepository spec.ref.tag", release: ref.Value, artifact: url.Value, upstream: release.PlatformArtifact, insecure: plainHTTP, start: start, end: end,
 		render: func(release string, _ Digests) (string, error) { return release, nil }})
 	if digest := yamledit.Get(yamledit.Get(spec, "ref"), "digest"); digest != nil {
 		start, end, err := scalarSpan(doc, digest)
 		if err != nil {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
-		s.add(pin{file: rel, name: "OCIRepository spec.ref.digest", artifact: url.Value, upstream: PlatformArtifact, insecure: plainHTTP, digest: true, start: start, end: end,
-			render: func(release string, digests Digests) (string, error) {
-				return digests.Digest(PlatformArtifact, release, false)
+		s.add(pin{file: rel, name: "OCIRepository spec.ref.digest", artifact: url.Value, upstream: release.PlatformArtifact, insecure: plainHTTP, digest: true, start: start, end: end,
+			render: func(tag string, digests Digests) (string, error) {
+				return digests.Digest(release.PlatformArtifact, tag, false)
 			}})
 	}
 	return nil

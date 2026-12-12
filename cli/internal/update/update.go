@@ -11,8 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // Options is what Run works with.
@@ -23,11 +27,9 @@ type Options struct {
 	To string
 	// Yes installs the dependencies without asking.
 	Yes bool
-	// Version is the running CLI's release as stamped at build, with or without the leading v; a dev build has none and is never the target's.
-	Version string
-	// Marked says this run was started by another CLI as the target's, so it never starts one.
-	Marked bool
-	// StartedBy is the release of the CLI that started a marked run, or "dev"; it is what the stop's commands name.
+	// Build is the running CLI's release; a dev build is never the target's.
+	Build buildinfo.Build
+	// StartedBy is the release of the CLI that handed this run off as the target's, or "dev"; empty when none did. A run handed off never starts another.
 	StartedBy string
 	// Handoff runs a command in dir with extra environment variables, passing its exit status on in its error.
 	Handoff  Handoff
@@ -45,6 +47,15 @@ type Options struct {
 // release of the CLI that started it, or "dev".
 const TargetRunEnv = "AUTARK8S_UPDATE_TARGET_RUN"
 
+// Defaults returns the Options for build to update the project at root with GitHub, the OCI registry and mise, and StartedBy from TargetRunEnv; the caller sets Verify.
+func Defaults(root string, build buildinfo.Build, in io.Reader, out io.Writer) Options {
+	return Options{
+		Root: root, Build: build, StartedBy: os.Getenv(TargetRunEnv), Handoff: ExecEnv,
+		Releases: GitHub{}, Digests: Registry{},
+		Snapshots: Registered(), Run: Exec, In: in, Out: out,
+	}
+}
+
 // Handoff runs a command in dir with env added to the environment, showing its output.
 type Handoff func(dir string, env []string, name string, args ...string) error
 
@@ -56,11 +67,7 @@ func Run(o Options) error {
 	if tag, err := readTarget(o.Root); err != nil {
 		return err
 	} else if tag != "" {
-		args := []string{"update", "--to", tag}
-		if o.Yes {
-			args = append(args, "--yes")
-		}
-		if err := o.inTargetsCLI(tag, args, func(st *state) error { return o.refuseStopped(st) }); !errors.Is(err, errNoUpdate) {
+		if err := o.inTargetsCLI(tag, o.targetArgs("--to", tag), o.refuseStopped); !errors.Is(err, errNoUpdate) {
 			return err
 		}
 	}
@@ -68,28 +75,16 @@ func Run(o Options) error {
 	if err != nil {
 		return err
 	}
-	if folders := pins.folders(); len(folders) > 0 {
-		lines := make([]string, len(folders))
-		for i, p := range folders {
-			lines[i] = "  " + p.String()
-		}
-		return fmt.Errorf("the project pins a folder of the platform, not a release; it follows that checkout and cannot be updated:\n%s", strings.Join(lines, "\n"))
-	}
-	pinned, err := pins.release()
+	changes, err := trackedChanges(o.Root)
 	if err != nil {
 		return err
 	}
-	current, err := parseVersion(pinned)
+	current, err := preflight(pins, changes)
 	if err != nil {
-		return fmt.Errorf("the project's pin: %w", err)
+		return err
 	}
 	if err := pins.checkModuleDigests(current.tag, o.Verify); err != nil {
 		return err
-	}
-	if changes, err := trackedChanges(o.Root); err != nil {
-		return err
-	} else if len(changes) > 0 {
-		return fmt.Errorf("commit or stash the uncommitted changes first:\n  %s", strings.Join(changes, "\n  "))
 	}
 	releases, err := o.Releases.List()
 	if err != nil {
@@ -104,11 +99,7 @@ func Run(o Options) error {
 		return nil
 	}
 	if !o.isCLIOf(target) {
-		args := []string{"update", "--to", target.tag}
-		if o.Yes {
-			args = append(args, "--yes")
-		}
-		return o.handOff(target.tag, args)
+		return o.handOff(target.tag, o.targetArgs("--to", target.tag))
 	}
 	steps, err := versionsBetween(current, target, releases, o.Snapshots.versions())
 	if err != nil {
@@ -122,40 +113,65 @@ func Run(o Options) error {
 		return err
 	}
 	warnUnverified(o.Out, mirrorRefs(mirrors))
-	branch, err := freeBranch(o.Root)
+	start, detached, branch, err := startBranch(o.Root)
 	if err != nil {
 		return err
 	}
-	st := &state{Branch: branch, StartedBy: o.startedBy(), Target: target.tag, From: current.tag, Todo: steps,
+	st := &state{Start: start, Detached: detached, Branch: branch, StartedBy: o.startedBy(), Target: target.tag, From: current.tag, Todo: steps,
 		Digests: digests.Platform, ModuleDigests: digests.Modules, Mirrors: mirrorRefs(mirrors)}
-	if st.Start, err = git(o.Root, "symbolic-ref", "--short", "-q", "HEAD"); err != nil {
-		st.Detached = true
-		if st.Start, err = git(o.Root, "rev-parse", "HEAD"); err != nil {
-			return err
-		}
-	}
-	if _, err := git(o.Root, "checkout", "-b", branch); err != nil {
-		return err
-	}
 	fmt.Fprintf(o.Out, "updating %s to %s on branch %s\n", current.tag, target.tag, branch)
 	return o.proceed(st)
+}
+
+// preflight returns the release the project pins, or why it cannot be updated: a pin on a folder, pins on
+// different releases, or uncommitted changes to tracked files.
+func preflight(pins *pinSet, changes []string) (version, error) {
+	if folders := pins.folders(); len(folders) > 0 {
+		lines := make([]string, len(folders))
+		for i, p := range folders {
+			lines[i] = "  " + p.String()
+		}
+		return version{}, fmt.Errorf("the project pins a folder of the platform, not a release; it follows that checkout and cannot be updated:\n%s", strings.Join(lines, "\n"))
+	}
+	pinned, err := pins.release()
+	if err != nil {
+		return version{}, err
+	}
+	current, err := parseVersion(pinned)
+	if err != nil {
+		return version{}, fmt.Errorf("the project's pin: %w", err)
+	}
+	if len(changes) > 0 {
+		return version{}, fmt.Errorf("commit or stash the uncommitted changes first:\n  %s", strings.Join(changes, "\n  "))
+	}
+	return current, nil
+}
+
+// targetArgs is the command line that has the target's CLI do what this run was asked: the command's flags, and
+// --yes for every command that installs, which is all but --abort.
+func (o Options) targetArgs(flags ...string) []string {
+	args := append([]string{"update"}, flags...)
+	if o.Yes && flags[0] != "--abort" {
+		args = append(args, "--yes")
+	}
+	return args
 }
 
 // proceed commits each version still to take, until the target, a version deployed on its own or a stop.
 func (o Options) proceed(st *state) error {
 	for len(st.Todo) > 0 {
 		v := st.Todo[0]
-		if !st.HaveBefore {
+		if st.Pending == nil {
 			before, err := gitFiles(o.Root, "ls-files", "--others", "--exclude-standard")
 			if err != nil {
 				return err
 			}
-			st.UntrackedBefore, st.HaveBefore = before, true
+			st.Pending = &pending{Version: v, UntrackedBefore: before}
 		}
 		changed, stopped, err := o.apply(st, v)
-		changed = unionOf(st.Changed, changed)
+		changed = unionOf(st.Pending.Changed, changed)
 		if err != nil {
-			st.Changed = changed
+			st.Pending.Changed = changed
 			if serr := st.saveIfStored(o.Root); serr != nil {
 				return errors.Join(fmt.Errorf("%s: %w", v, err), serr)
 			}
@@ -183,7 +199,7 @@ func (o Options) proceed(st *state) error {
 // committed records a version as taken and says whether it ends the update.
 func (o Options) committed(st *state, v string) bool {
 	fmt.Fprintf(o.Out, "committed %s\n", v)
-	st.Stopped, st.Named, st.Changed, st.UntrackedBefore, st.HaveBefore = "", nil, nil, nil, false
+	st.Pending = nil
 	st.Taken = append(st.Taken, v)
 	if v == st.Target || !o.Snapshots.For(v).DeployAlone {
 		return false
@@ -202,7 +218,7 @@ func (o Options) finish(st *state) error {
 	}
 	fmt.Fprintln(o.Out, "release notes:")
 	for _, v := range st.Taken {
-		fmt.Fprintf(o.Out, "  %s: https://github.com/%s/releases/tag/%s\n", v, Repository, v)
+		fmt.Fprintf(o.Out, "  %s: %s\n", v, release.PageURL(v))
 	}
 	warnUnverified(o.Out, st.Mirrors)
 	return nil
@@ -242,7 +258,7 @@ func (o Options) verify(last string, versions []string, pins *pinSet) (verified,
 		for _, a := range []struct {
 			artifact, what string
 			into           map[string]string
-		}{{PlatformArtifact, "the platform's artifact", digests.Platform}, {ModuleArtifact, "the platform's OpenTofu modules", digests.Modules}} {
+		}{{release.PlatformArtifact, "the platform's artifact", digests.Platform}, {release.ModuleArtifact, "the platform's OpenTofu modules", digests.Modules}} {
 			d, err := o.Verify.Artifact(a.artifact, v)
 			if err != nil {
 				return verified{}, nil, fmt.Errorf("%s: %s is not verified: %w", v, a.what, err)
@@ -280,15 +296,15 @@ func (o Options) last(versions []string, target string) string {
 	return target
 }
 
-// verified is each version's digest at PlatformArtifact and at ModuleArtifact, verified; a mirror's digest is written only when it is the same.
+// verified is each version's digest at release.PlatformArtifact and at ModuleArtifact, verified; a mirror's digest is written only when it is the same.
 type verified struct{ Platform, Modules map[string]string }
 
-// Digest returns the tag's verified digest at PlatformArtifact or ModuleArtifact.
+// Digest returns the tag's verified digest at release.PlatformArtifact or ModuleArtifact.
 func (v verified) Digest(artifact, tag string, _ bool) (string, error) {
 	digests := v.Platform
-	if artifact == ModuleArtifact {
+	if artifact == release.ModuleArtifact {
 		digests = v.Modules
-	} else if artifact != PlatformArtifact {
+	} else if artifact != release.PlatformArtifact {
 		return "", fmt.Errorf("%s is not an artifact on ghcr.io that update verifies", artifact)
 	}
 	if d, ok := digests[tag]; ok {
@@ -336,10 +352,9 @@ func chooseTarget(to string, current version, releases []Release) (version, erro
 	return target, nil
 }
 
-// isCLIOf says whether the running CLI is the target's. A release is stamped without the leading v;
-// a dev build has no release and is never the target's.
+// isCLIOf says whether the running CLI is the target's.
 func (o Options) isCLIOf(target version) bool {
-	running, err := parseVersion("v" + strings.TrimPrefix(o.Version, "v"))
+	running, err := parseVersion(o.Build.Tag())
 	return err == nil && running.compare(target) == 0
 }
 
@@ -347,11 +362,8 @@ func (o Options) isCLIOf(target version) bool {
 // release, and returns its result. A CLI that fails the check is not run. A run already marked as the target's
 // fails instead, naming both versions.
 func (o Options) handOff(target string, args []string) error {
-	running := o.Version
-	if running == "" {
-		running = "a dev build"
-	}
-	if o.Marked {
+	running := o.Build.String()
+	if o.StartedBy != "" {
 		return fmt.Errorf("started as the CLI of %s, but this is %s; a run does not start another", target, running)
 	}
 	ran := false
@@ -368,16 +380,16 @@ func (o Options) handOff(target string, args []string) error {
 
 // startedBy is the release of the CLI the operator ran: this one, or the one that handed off to it.
 func (o Options) startedBy() string {
-	if o.Marked && o.StartedBy != "" {
+	if o.StartedBy != "" {
 		return o.StartedBy
 	}
-	if v, err := parseVersion("v" + strings.TrimPrefix(o.Version, "v")); err == nil {
-		return v.tag
+	if tag := o.Build.Tag(); tag != "" {
+		return tag
 	}
-	return "dev"
+	return buildinfo.Dev
 }
 
-// apply runs the version's snapshot with the verified digests. It returns the files the steps changed, and
+// apply moves the pins and runs the version's snapshot with the verified digests. It returns the files the steps changed, and
 // the files a step could not settle.
 func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettled, err error) {
 	from := st.From
@@ -385,7 +397,7 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 		from = st.Taken[len(st.Taken)-1]
 	}
 	env := Env{Root: o.Root, Version: v, From: from, Digests: verified{Platform: st.Digests, Modules: st.ModuleDigests}, Run: o.Run}
-	for _, step := range o.Snapshots.For(v).Steps {
+	for _, step := range append([]Step{pinStep{}}, o.Snapshots.For(v).Steps...) {
 		files, err := step.Apply(env)
 		changed = append(changed, files...)
 		var stop *Stop

@@ -68,7 +68,7 @@ func lgtmProject(t *testing.T, withLGTM []string, others ...string) (string, upd
 // toV010 updates the project from v0.0.2 with v0.1.0's two lgtm merges.
 func toV010(t *testing.T, root string, patch, rules update.Merge) (outcome, error) {
 	t.Helper()
-	snapshots := update.Snapshots{"v0.1.0": {Steps: []update.Step{update.PinStep{}, patch, rules}}}
+	snapshots := update.Snapshots{"v0.1.0": {Steps: []update.Step{patch, rules}}}
 	return runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.1.0"), Snapshots: snapshots, Yes: true})
 }
 
@@ -217,7 +217,7 @@ func TestAnOlderLinesPatchIsNotAStepToANewerLineAndItsMergesStillBringTheFix(t *
 	root, patch, rules := lgtmProject(t, []string{"a"})
 	start := git(t, root, "rev-parse", "HEAD")
 	list := branched{fakeReleases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), on: map[string]string{"v0.0.4": "release/v0.0"}}
-	snapshots := update.Snapshots{"v0.1.0": {Steps: []update.Step{update.PinStep{}, patch, rules}}}
+	snapshots := update.Snapshots{"v0.1.0": {Steps: []update.Step{patch, rules}}}
 	verify := fakeVerifier{refuse: map[string]string{"v0.0.4": "v0.0.4 was verified"}}
 
 	res, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Verify: verify, Yes: true})
@@ -245,7 +245,7 @@ func TestAnEditToAV004ProjectsMimirRulesMergesAgainstWhatV004Shipped(t *testing.
 	patch, rules := lgtmMerges(t, "")
 	ours := replaceOnce(t, rules.Bases["v0.0.4"], "          for: 5m\n          labels:\n            severity: critical\n          annotations:\n            summary: A tenant has no Alertmanager", "          for: 10m\n          labels:\n            severity: critical\n          annotations:\n            summary: A tenant has no Alertmanager")
 	commitFiles(t, root, map[string]string{at(patchFile, "a"): patch.Bases["v0.0.4"], at(rulesFile, "a"): ours})
-	snapshots := update.Snapshots{"v0.1.0": {Steps: []update.Step{update.PinStep{}, patch, rules}}}
+	snapshots := update.Snapshots{"v0.1.0": {Steps: []update.Step{patch, rules}}}
 
 	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.0.4", "v0.1.0"), Snapshots: snapshots, Yes: true})
 	if err != nil {

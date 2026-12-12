@@ -17,10 +17,12 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
 func generateCommand(version string) *cobra.Command {
+	build := buildinfo.Parse(version)
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "generate <file>...",
@@ -68,7 +70,7 @@ func generateCommand(version string) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "replace a file already there without asking")
-	flags.AddTools(cmd, version)
+	flags.AddTools(cmd, build)
 	return cmd
 }
 

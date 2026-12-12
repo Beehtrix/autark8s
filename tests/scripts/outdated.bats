@@ -138,10 +138,10 @@ SH
   [[ $output == *"usage: scripts/outdated"* ]]
 }
 
-@test "outdated --pins prints every pin, sorted and once, with a digest where there is no version" {
+@test "outdated --pins prints every pin with each file that pins it, sorted, with a digest where there is no version" {
   PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/scripts/outdated" --pins
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'chart-a\t1.0.0\nchart-current\t3.0.0\npinned/image\tsha256:abc\nsiderolabs/talos\tv1.0.0')" ]
+  [ "$output" = "$(printf 'chart-a\t1.0.0\tkubernetes/a/ocirepository.yaml\nchart-current\t3.0.0\tkubernetes/a/ocirepository.yaml\npinned/image\tsha256:abc\tkubernetes/a/ocirepository.yaml\nsiderolabs/talos\tv1.0.0\ttopology/clusters/x.yaml\nsiderolabs/talos\tv1.0.0\ttopology/clusters/y.yaml')" ]
 }
 
 @test "outdated --pins runs Renovate on extraction only" {

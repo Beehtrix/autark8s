@@ -5,16 +5,14 @@
 package cmd
 
 import (
-	"os"
-
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
-// updateCommand is `autark8s update`: it runs update.Run on the project with GitHub, the OCI registry and mise.
-// version is the running CLI's release, and the marker variable says another CLI started it.
+// updateCommand is `autark8s update`: it runs update.Run, Continue or Abort on the project; version is the build's stamp and verify checks releases.
 func updateCommand(version string, verify func(root string) update.Verifier) *cobra.Command {
 	var to string
 	var yes, goOn, giveUp bool
@@ -50,14 +48,8 @@ func updateCommand(version string, verify func(root string) update.Verifier) *co
 			if err != nil {
 				return err
 			}
-			startedBy := os.Getenv(update.TargetRunEnv)
-			opts := update.Options{
-				Root: root, To: to, Yes: yes,
-				Version: version, Marked: startedBy != "", StartedBy: startedBy, Handoff: update.ExecEnv,
-				Releases: update.GitHub{}, Digests: update.Registry{}, Snapshots: update.Registered(),
-				Verify: verify(root),
-				Run:    update.Exec, In: cmd.InOrStdin(), Out: cmd.OutOrStdout(),
-			}
+			opts := update.Defaults(root, buildinfo.Parse(version), cmd.InOrStdin(), cmd.OutOrStdout())
+			opts.To, opts.Yes, opts.Verify = to, yes, verify(root)
 			switch {
 			case goOn:
 				return update.Continue(opts)

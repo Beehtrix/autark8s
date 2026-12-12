@@ -13,6 +13,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -52,24 +53,15 @@ func clusterTofuCommand(verify func(root string) update.Verifier) *cobra.Command
 	return cmd
 }
 
-// byDigest returns modules by the verified digest of its release when it is update.ModuleArtifact by ?tag=, else as given.
+// byDigest returns modules by the verified digest of its release when it is release.ModuleArtifact by ?tag=, else as given.
 func byDigest(modules string, verify update.Verifier) (string, error) {
-	address, query, _ := strings.Cut(modules, "?")
-	if strings.TrimRight(address, "/") != update.ModuleArtifact {
+	tag, ok := release.ModuleTag(modules)
+	if !ok {
 		return modules, nil
 	}
-	var tag string
-	for _, part := range strings.Split(query, "&") {
-		if v, ok := strings.CutPrefix(part, "tag="); ok {
-			tag = v
-		}
-	}
-	if tag == "" {
-		return modules, nil
-	}
-	digest, err := verify.Artifact(update.ModuleArtifact, tag)
+	digest, err := verify.Artifact(release.ModuleArtifact, tag)
 	if err != nil {
 		return "", fmt.Errorf("the modules of %s are not verified: %w", tag, err)
 	}
-	return update.ModuleArtifact + "?digest=" + digest, nil
+	return release.ModuleByDigest(digest), nil
 }

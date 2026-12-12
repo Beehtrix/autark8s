@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/update-reference <tag>
+#
+# Opens, and never merges, a pull request into main that moves examples/reference to the published
+# release <tag> with that release's own `autark8s update --to <tag>`, as an adopter's project moves:
+# from a branch reference-update/<tag> pushed to origin, the commits `update` made on main's tip.
+# Prints the pull request's URL. It downloads the tag's CLI for this machine from the release and
+# verifies its build attestation by the release workflow on the tag, as
+# docs/runbooks/update-a-project.md does, and runs `update` in a temporary worktree of origin's main,
+# with mise reading the project's own config only. When `update` stops for a fix, it commits what
+# `update` left as it is, conflict markers included, and opens the pull request as a draft with
+# `update`'s output in its body; when `update` ends before <tag> (a version deployed on its own), the
+# same. A candidate's pull request says it is not to be merged. It opens none, saying why, when the
+# reference project is already on <tag>. When the branch already exists on origin it pushes nothing,
+# and prints the branch's pull request, any state, or opens one as a draft when it has none, so a
+# rerun repairs a run that pushed but opened none. It leaves the checkout as it is. It needs a git
+# identity for the commits, push access to origin, mise, and `gh` signed in or GH_TOKEN set; the
+# repository is GH_REPO, or origin's GitHub repository. A failure of `update` that is not a stop, or
+# any other failure, ends it with status 1, pushing nothing, and a line that says why.
+set -euo pipefail
+
+fail() {
+  echo "${GITHUB_ACTIONS:+::error::}update-reference: $*" >&2
+  exit 1
+}
+
+[[ $# -eq 1 ]] || {
+  echo "usage: scripts/update-reference <tag>" >&2
+  exit 2
+}
+tag=$1
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || {
+  echo "update-reference: $tag is not vX.Y.Z or vX.Y.Z-rc.N" >&2
+  exit 2
+}
+project=examples/reference
+head=reference-update/$tag
+title="chore(example): update the reference project to $tag"
+
+repo=${GH_REPO:-$(git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')}
+[[ $repo =~ ^[^/[:space:]]+/[^/[:space:]]+$ ]] || fail "origin is not a GitHub repository; set GH_REPO"
+export GH_REPO=$repo
+
+candidate=
+[[ $tag != *-rc.* ]] || candidate="
+$tag is a release candidate: this pull request is for its CI and for fixing \`update\`, and is not to be merged. The full release's pull request is the one that merges, so \`main\`'s reference project pins only releases."
+footer="Opened by the release workflow (\`scripts/update-reference\`)."
+
+exists=$(git ls-remote --heads origin "refs/heads/$head") || fail "could not list origin's branches"
+if [[ -n $exists ]]; then
+  echo "update-reference: $head already exists on origin; pushing nothing" >&2
+  pr=$(gh pr list --head "$head" --base main --state all --json url --jq '.[0].url // empty') \
+    || fail "could not list the pull requests of $head"
+  if [[ -n $pr ]]; then
+    echo "$pr"
+    exit 0
+  fi
+  body="Moves \`$project\` to $tag with $tag's \`autark8s update\`.
+
+Opened by a rerun, which found the branch pushed: what \`update\` said is in the first run's log. Mark it ready once its CI passes and \`update\` reached $tag.
+$candidate
+$footer"
+  gh pr create --draft --base main --head "$head" --title "$title" --body "$body" \
+    || fail "could not open the pull request; open it by hand: gh pr create --base main --head $head"
+  exit 0
+fi
+
+case $(uname -s) in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) fail "no CLI is released for $(uname -s)" ;;
+esac
+case $(uname -m) in
+  x86_64 | amd64) arch=amd64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) fail "no CLI is released for $(uname -m)" ;;
+esac
+
+tmp=$(mktemp -d)
+work=$tmp/main
+made=
+cleanup() {
+  git worktree remove --force "$work" 2>/dev/null || true
+  [[ -z $made ]] || git branch --quiet -D "$made" || true
+  rm -rf -- "$tmp"
+}
+trap cleanup EXIT
+
+archive=autark8s-${tag#v}-$os-$arch.tar.gz
+mkdir "$tmp/cli"
+gh release download "$tag" --pattern "$archive" --dir "$tmp/cli" || fail "could not download $archive of $tag"
+gh attestation verify "$tmp/cli/$archive" --repo "$repo" \
+  --signer-workflow "$repo/.github/workflows/release.yaml" --source-ref "refs/tags/$tag" >&2 \
+  || fail "$archive is not attested by $repo's release workflow on $tag"
+tar -xzf "$tmp/cli/$archive" -C "$tmp/cli" || fail "could not unpack $archive"
+cli=$tmp/cli/bin/autark8s
+[[ -x $cli ]] || fail "$archive holds no bin/autark8s"
+
+git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main || fail "could not fetch main from origin"
+main=$(git rev-parse refs/remotes/origin/main)
+git worktree add --quiet --detach "$work" "$main" || fail "could not check out main"
+# The commits in the worktree hold what `update` wrote: the platform's own git hooks don't run on them.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null
+
+# mise reads the project's config only, as in an adopter's repository, and trusts it.
+status=0
+(
+  cd "$work/$project"
+  MISE_CEILING_PATHS=${PWD%/*} MISE_TRUSTED_CONFIG_PATHS=$PWD "$cli" update --to "$tag" </dev/null
+) >"$tmp/out" 2>&1 || status=$?
+cat "$tmp/out" >&2
+made=$(git -C "$work" symbolic-ref --short -q HEAD || true)
+
+stopped=$(git -C "$work" rev-parse --path-format=absolute --git-path autark8s-update/state.json)
+draft=()
+said="\`update\` said:
+
+\`\`\`text
+$(cat "$tmp/out")
+\`\`\`"
+if ((status != 0)); then
+  [[ -f $stopped ]] || fail "autark8s update failed; its output is above"
+  git -C "$work" add --all -- "$project"
+  git -C "$work" commit --quiet --allow-empty -m "chore(example): what autark8s update left at its stop" \
+    || fail "could not commit what update left"
+  draft=(--draft)
+  body="Moves \`$project\` toward $tag with $tag's \`autark8s update\`, which stopped for a fix. The last commit holds what it left, as it left it: make the fix on this branch, then mark the pull request ready.
+
+$said"
+elif [[ $(git -C "$work" rev-parse HEAD) == "$main" ]]; then
+  echo "update-reference: $project is already on $tag" >&2
+  exit 0
+elif [[ $(git -C "$work" log -1 --format=%s) != "chore(deps): update autark8s to $tag" ]]; then
+  draft=(--draft)
+  body="Moves \`$project\` toward $tag with $tag's \`autark8s update\`, which ended before $tag: a version on the way is deployed on its own. Run \`update --to $tag\` again on this branch, then mark the pull request ready.
+
+$said"
+else
+  body="Moves \`$project\` to $tag with $tag's \`autark8s update\`, as an adopter's project moves."
+fi
+body="$body
+$candidate
+$footer"
+
+git -C "$work" push --quiet origin "HEAD:refs/heads/$head" || fail "could not push $head to origin"
+gh pr create "${draft[@]}" --base main --head "$head" --title "$title" --body "$body" \
+  || fail "could not open the pull request; open it by hand: gh pr create --base main --head $head"

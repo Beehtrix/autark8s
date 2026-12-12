@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -67,7 +68,7 @@ func flag(args []string, name string) string {
 func TestThePlatformsDigestIsVerifiedAgainstTheReleaseWorkflowOnTheTagAtItsCommit(t *testing.T) {
 	cosign := &fakeCosign{}
 	s := update.Sigstore{GitHub: fakeGitHub(t, "behind", nil), Digests: &fakeDigests{}, Cosign: cosign.run}
-	digest, err := s.Artifact(update.PlatformArtifact, "v0.0.3")
+	digest, err := s.Artifact(release.PlatformArtifact, "v0.0.3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,11 +96,11 @@ func TestTheModulesDigestIsVerifiedAtTheirOwnAddressAgainstTheSameWorkflow(t *te
 	cosign := &fakeCosign{}
 	digests := &fakeDigests{}
 	s := update.Sigstore{GitHub: fakeGitHub(t, "behind", nil), Digests: digests, Cosign: cosign.run}
-	digest, err := s.Artifact(update.ModuleArtifact, "v0.0.3")
+	digest, err := s.Artifact(release.ModuleArtifact, "v0.0.3")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(digests.asked, []string{update.ModuleArtifact + ":v0.0.3"}) || len(cosign.runs) != 1 {
+	if !slices.Equal(digests.asked, []string{release.ModuleArtifact + ":v0.0.3"}) || len(cosign.runs) != 1 {
 		t.Fatalf("asked the registry %v, ran cosign %d times", digests.asked, len(cosign.runs))
 	}
 	args := cosign.runs[0]
@@ -172,7 +173,7 @@ func TestAReleaseOnItsLinesBranchIsVerifiedAtItsCommit(t *testing.T) {
 	gh := branchGitHub(t, map[string]string{"main": "diverged", "release/v0.0": "behind"})
 	cosign := &fakeCosign{}
 	s := update.Sigstore{GitHub: gh, Digests: &fakeDigests{}, Cosign: cosign.run}
-	if _, err := s.Artifact(update.PlatformArtifact, "v0.0.4"); err != nil {
+	if _, err := s.Artifact(release.PlatformArtifact, "v0.0.4"); err != nil {
 		t.Fatal(err)
 	}
 	if len(cosign.runs) != 1 || flag(cosign.runs[0], "--certificate-github-workflow-sha") != tagCommit {
@@ -193,7 +194,7 @@ func TestAReleaseOnNeitherMainNorItsOwnLinesBranchIsRefusedNamingBoth(t *testing
 			gh := branchGitHub(t, c.statuses)
 			cosign := &fakeCosign{}
 			s := update.Sigstore{GitHub: gh, Digests: &fakeDigests{}, Cosign: cosign.run}
-			_, err := s.Artifact(update.PlatformArtifact, c.tag)
+			_, err := s.Artifact(release.PlatformArtifact, c.tag)
 			if err == nil || !strings.Contains(err.Error(), "main") || !strings.Contains(err.Error(), c.line) {
 				t.Errorf("error %v, want one naming main and %s", err, c.line)
 			}
@@ -213,7 +214,7 @@ func TestAReleaseIsRefusedWhenGitHubCannotSayWhereItIs(t *testing.T) {
 			gh := branchGitHub(t, statuses)
 			cosign := &fakeCosign{}
 			s := update.Sigstore{GitHub: gh, Digests: &fakeDigests{}, Cosign: cosign.run}
-			if _, err := s.Artifact(update.PlatformArtifact, "v0.0.4"); err == nil || !strings.Contains(err.Error(), "cannot ask GitHub") {
+			if _, err := s.Artifact(release.PlatformArtifact, "v0.0.4"); err == nil || !strings.Contains(err.Error(), "cannot ask GitHub") {
 				t.Errorf("error %v, want one saying GitHub was not answered", err)
 			}
 			if len(cosign.runs) != 0 {
@@ -226,7 +227,7 @@ func TestAReleaseIsRefusedWhenGitHubCannotSayWhereItIs(t *testing.T) {
 func TestAnArtifactCosignRefusesIsNotVerifiedAndTheErrorSaysWhatCosignSaid(t *testing.T) {
 	cosign := &fakeCosign{said: "Error: no matching signatures"}
 	s := update.Sigstore{GitHub: fakeGitHub(t, "behind", nil), Digests: &fakeDigests{}, Cosign: cosign.run}
-	if _, err := s.Artifact(update.PlatformArtifact, "v0.0.3"); err == nil || !strings.Contains(err.Error(), "no matching signatures") {
+	if _, err := s.Artifact(release.PlatformArtifact, "v0.0.3"); err == nil || !strings.Contains(err.Error(), "no matching signatures") {
 		t.Errorf("error %v, want cosign's", err)
 	}
 }
@@ -379,5 +380,44 @@ func TestAToolsArchiveWithoutAnAttestationThatVerifiesIsRefused(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), c.said) || !strings.Contains(err.Error(), "autark8s-tools-0.0.3.tar.gz") {
 			t.Errorf("%s: error %v, want one naming the archive and saying %q", name, err, c.said)
 		}
+	}
+}
+
+// fakeMise puts on PATH a mise that prints its folder and arguments.
+func fakeMise(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	script := "#!/bin/sh\necho \"$PWD: $*\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "mise"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestCosignRunsTheVersionItWasGivenWhateverTheProjectPins(t *testing.T) {
+	fakeMise(t)
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "mise.toml"), []byte("[tools]\ncosign = \"2.0.0\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := update.Cosign("3.1.6")(project, "verify", "ghcr.io/a-h-i/autark8s/kubernetes@sha256:abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := filepath.EvalSymlinks(project)
+	if want := dir + ": exec cosign@3.1.6 -- cosign verify ghcr.io/a-h-i/autark8s/kubernetes@sha256:abc\n"; string(out) != want {
+		t.Fatalf("mise ran as %q, want %q", out, want)
+	}
+}
+
+func TestCosignWithNoVersionRunsTheOneTheProjectPins(t *testing.T) {
+	fakeMise(t)
+	project := t.TempDir()
+	out, err := update.Cosign("")(project, "version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(string(out), ": exec -- cosign version\n") {
+		t.Fatalf("mise ran as %q", out)
 	}
 }
