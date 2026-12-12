@@ -36,6 +36,33 @@ func EntryFile(root, cluster string) string {
 	return filepath.Join(root, "kubernetes", cluster, cluster+".autark8s.yaml")
 }
 
+// Entry is a cluster's Flux entry file.
+type Entry struct {
+	Cluster string
+	Path    string // slash-separated, relative to the project's root
+}
+
+// EntryFiles lists the entry files under kubernetes/ in the project at root, by path; a file not named after its folder is not one.
+func EntryFiles(root string) ([]Entry, error) {
+	files, err := filepath.Glob(EntryFile(root, "*"))
+	if err != nil {
+		return nil, err
+	}
+	var entries []Entry
+	for _, f := range files {
+		cluster := filepath.Base(filepath.Dir(f))
+		if f != EntryFile(root, cluster) {
+			continue
+		}
+		rel, err := filepath.Rel(root, f)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, Entry{Cluster: cluster, Path: filepath.ToSlash(rel)})
+	}
+	return entries, nil
+}
+
 // Cluster is what the commands read from a cluster's topology file.
 type Cluster struct {
 	Name         string

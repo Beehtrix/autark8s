@@ -10,12 +10,12 @@ package update
 import (
 	"bytes"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -103,16 +103,12 @@ func (s *pinSet) scanAnsible() error {
 
 // scanKubernetes reads each cluster's OCIRepository: its tag, and its digest where it has one.
 func (s *pinSet) scanKubernetes() error {
-	files, err := filepath.Glob(filepath.Join(s.root, "kubernetes", "*", "*.autark8s.yaml"))
+	entries, err := topology.EntryFiles(s.root)
 	if err != nil {
 		return err
 	}
-	for _, f := range files {
-		cluster := filepath.Base(filepath.Dir(f))
-		if filepath.Base(f) != cluster+".autark8s.yaml" {
-			continue
-		}
-		rel := "kubernetes/" + cluster + "/" + cluster + ".autark8s.yaml"
+	for _, e := range entries {
+		rel := e.Path
 		doc, err := s.read(rel)
 		if err != nil {
 			return err

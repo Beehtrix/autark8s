@@ -37,7 +37,8 @@ type Snapshot struct {
 	DeployAlone bool
 }
 
-// Snapshots holds the snapshot of each version that has its own; every other version gets the empty one.
+// Snapshots holds the snapshot of each version that has its own; a release candidate gets its release's, and every
+// other version the empty one.
 type Snapshots map[string]Snapshot
 
 // signatureCheckRelease is the release whose update writes the signature check into the clusters made before it,
@@ -95,10 +96,15 @@ var mimirRulesV001 string
 //go:embed snapshots/v0.1.0/v0.0.4/mimir.yaml
 var mimirRulesV004 string
 
-// For returns the version's snapshot.
-func (s Snapshots) For(version string) Snapshot {
-	if snap, ok := s[version]; ok {
+// For returns the version's snapshot; a release candidate without its own gets the snapshot of its release.
+func (s Snapshots) For(tag string) Snapshot {
+	if snap, ok := s[tag]; ok {
 		return snap
+	}
+	if v, err := parseVersion(tag); err == nil && !v.full() {
+		if snap, ok := s[v.release()]; ok {
+			return snap
+		}
 	}
 	return Pseudo()
 }

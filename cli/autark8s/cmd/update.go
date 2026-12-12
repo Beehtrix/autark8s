@@ -12,8 +12,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
-// updateCommand is `autark8s update`: it runs update.Run, Continue or Abort on the project; version is the build's stamp and verify checks releases.
-func updateCommand(version string, verify func(root string) update.Verifier) *cobra.Command {
+// updateCommand is `autark8s update`: it runs update.Run, Continue or Abort on the project; build is the CLI's own release and verify checks releases.
+func updateCommand(build buildinfo.Build, verify func(root string) update.Verifier) *cobra.Command {
 	var to string
 	var yes, goOn, giveUp bool
 	cmd := &cobra.Command{
@@ -32,7 +32,8 @@ func updateCommand(version string, verify func(root string) update.Verifier) *co
 			"When this is not the CLI of the release it moves to, it downloads that release's CLI, verifies its build attestation with `cosign` against the same workflow, " +
 			"and runs it from a temporary folder, removed once it exits, to do the update. A CLI that fails the check is not run.\n\n" +
 			"A release whose notes say it must be deployed on its own ends the update: `update` commits it, stops, and says to merge the branch, deploy that release by its notes, and run `update` again for the rest. " +
-			"`--to` names a newer release GitHub lists, a release candidate too; an older one is refused.\n\n" +
+			"`--to` names a newer release GitHub lists, a release candidate too; an older one is refused. A release candidate makes the changes of its release, " +
+			"so from a candidate a later one, or the release, moves only the pins unless its changes differ.\n\n" +
 			"A v0.0 project's CLI has no `update`: its first update is started by hand with v0.1's or a newer CLI, as https://autark8s.org/docs/latest/runbooks/update-a-project/ says.\n\n" +
 			"A step of a release can stop the update, for a file it could not merge or something for you to do: the release is left uncommitted in the working tree, the releases before it committed on the branch, " +
 			"and `update` exits with status 1, printing each file to fix and why, and the two commands that follow. " +
@@ -48,7 +49,7 @@ func updateCommand(version string, verify func(root string) update.Verifier) *co
 			if err != nil {
 				return err
 			}
-			opts := update.Defaults(root, buildinfo.Parse(version), cmd.InOrStdin(), cmd.OutOrStdout())
+			opts := update.Defaults(root, build, cmd.InOrStdin(), cmd.OutOrStdout())
 			opts.To, opts.Yes, opts.Verify = to, yes, verify(root)
 			switch {
 			case goOn:

@@ -48,7 +48,7 @@ A v0.0 project's CLI doesn't know `update`, so the newest release's CLI is start
    ```
 
    - It moves the project to the newest full release GitHub lists. `--to <release>` names another, newer one, a release candidate too. `--yes` runs the two installs at the end without asking.
-   - It takes each full release between the pinned one and the target, then the target: from v0.1.0 to v0.4.0, it takes v0.2.0, v0.3.0 and v0.4.0. A release candidate is taken only as the target.
+   - It takes each full release between the pinned one and the target, then the target: from v0.1.0 to v0.4.0, it takes v0.2.0, v0.3.0 and v0.4.0. A release candidate is taken only as the target, and makes every change its release makes. From a candidate, a later candidate or the release moves only the pins, unless it changes something the candidate didn't.
    - Moving to a newer minor line, it skips a patch release of an older line, made on that line's branch: from v0.0.3 to v0.1.0, it takes v0.1.0 alone, though v0.0.4 is out. A fix lands on `main` first, so v0.1.0 already holds v0.0.4's. From v0.1 on, `--to` takes such a patch: with v0.2.0 out, `--to v0.1.1` takes v0.1.1. A v0.0.x patch is taken by hand, as its release notes say: v0.0.x's CLI has no `update`.
    - It runs the target's CLI when the running one isn't it, after it has verified that CLI ([what it verifies](#what-update-verifies)).
 

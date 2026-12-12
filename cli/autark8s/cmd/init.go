@@ -16,8 +16,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
-func initCommand(version string) *cobra.Command {
-	build := buildinfo.Parse(version)
+func initCommand(build buildinfo.Build) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init [directory]",
 		Short: "Make a folder an autark8s project",

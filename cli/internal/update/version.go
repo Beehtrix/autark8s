@@ -39,6 +39,9 @@ func parseVersion(tag string) (version, error) {
 // full says the release is not a release candidate or other pre-release.
 func (v version) full() bool { return v.extra == "" }
 
+// release is the tag of the full release v is a pre-release of, or v's own.
+func (v version) release() string { return fmt.Sprintf("v%d.%d.%d", v.nums[0], v.nums[1], v.nums[2]) }
+
 // compare returns -1, 0 or 1 as v is older than, the same as or newer than w.
 func (v version) compare(w version) int {
 	if c := slices.Compare(v.nums[:], w.nums[:]); c != 0 {
