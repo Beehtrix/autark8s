@@ -41,6 +41,20 @@ The server's host key:
 - A rescue system or a network boot has a key of its own. Install from one with `-- -e install_accept_new_host_key=true` added to the commands of step 2: the run then trusts the key the server first answers with, as it does for a server with no key in `known_hosts`.
 - A host that may be compromised is installed from a rescue system: an install from its running system trusts that system, which prepares the jump into the installer and could keep the passphrase.
 
+A server whose only console is a serial port:
+
+- The installer's kernel and the new system's get no `console=` argument, so a serial console shows nothing after GRUB, the passphrase prompt at boot included. The passphrase is still asked over SSH (step 3).
+- To see them on the serial port, add the arguments to the commands of step 2, with the port and speed of your server:
+
+  ```sh
+  autark8s-ansible install <host> --apply -- \
+    -e 'install_installer_args=console=ttyS0,115200n8' \
+    -e 'install_system_args=console=tty0 console=ttyS0,115200n8'
+  ```
+
+- `install_installer_args` is added to the installer's kernel line, for this install only. `install_system_args` is added to the new system's, which keeps it.
+- The last `console=` is where the kernel and the boot's prompts go; the others get the kernel's messages too.
+
 ## 2. The install
 
 `ansible/ansible_collections/autark8s/host/playbooks/install.yml` jumps from that system into AlmaLinux's installer with `kexec`, and the installer installs the host from a kickstart the play writes from the host file. **It erases every drive of the host:** the system drives for the new system, the others so no earlier install on them boots. A system on an array has every drive of the array as its target, as a RAID 1 mirror. It installs only a server that matches its host file. Several hosts can be named: each is judged and installed by itself, and one that is refused or fails leaves the others to finish.
