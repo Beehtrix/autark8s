@@ -90,7 +90,7 @@ Tried on one workstation: [findings.md](findings.md).
 
 ## 5. How clusters use the local DNS and CA
 
-No chart is modified.
+These are additions to autark8s itself, tracked as the platform's own work. The dev platform only uses them. No chart is modified.
 
 - **DNS:** a third DNS provider variant, `rfc2136`, beside `route53` and `azure-dns`, for external-dns and for the certificate issuer's DNS-01 solver. Both tools speak RFC 2136 with TSIG.
 - **Certificates:** the issuer's ACME server and CA bundle become settings. `caBundle` is a field of the ClusterIssuer, which is the platform's own manifest.
@@ -122,14 +122,15 @@ The dev platform is a collection of small tools. Each does one thing.
 
 A project talks to parties outside itself. The engine provides a stand-in for each, reachable under an `.internal` name.
 
-| Outside party         | Stand-in                                                                           | Why a project needs it                                          |
-| --------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| The provider          | The engine's own verbs, through its CLI: force reboot, rescue, attach to a vSwitch | Recovering a stuck host or a failed install; the vSwitch        |
-| The Git host          | A local Git service                                                                | Flux syncs each cluster from the project's repository           |
-| The DNS provider      | The local DNS server, with TSIG dynamic updates                                    | external-dns and the issuer's DNS-01 solver                     |
-| The public CA         | The local ACME CA                                                                  | Certificates for every ingress                                  |
-| Object storage        | An S3 stand-in, named by the project's `state.endpoint`                            | The OpenTofu state bucket and the observability stack's buckets |
-| The identity provider | A mock OIDC server, with claims per user from a config file                        | Sign-in to the clusters, Grafana, Radar, OpenBao and Forgejo    |
+| Outside party          | Stand-in                                                                           | Why a project needs it                                          |
+| ---------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| The provider           | The engine's own verbs, through its CLI: force reboot, rescue, attach to a vSwitch | Recovering a stuck host or a failed install; the vSwitch        |
+| The Git host           | A local Git service                                                                | Flux syncs each cluster from the project's repository           |
+| The DNS provider       | The local DNS server, with TSIG dynamic updates                                    | external-dns and the issuer's DNS-01 solver                     |
+| The public CA          | The local ACME CA                                                                  | Certificates for every ingress                                  |
+| Object storage         | An S3 stand-in, named by the project's `state.endpoint`                            | The OpenTofu state bucket and the observability stack's buckets |
+| The container registry | A local OCI registry                                                               | Flux takes the platform as an OCI artifact                      |
+| The identity provider  | A mock OIDC server, with claims per user from a config file                        | Sign-in to the clusters, Grafana, Radar, OpenBao and Forgejo    |
 
 **autark8s needs a flow that assumes no provider.** It assumes only that the adopter can reach the machine over SSH, on whatever Linux it runs. From there autark8s starts the install itself: it `kexec`s into the installer, as the install already does from a rescue system, and where `kexec` is refused it boots the installer once through a one-shot GRUB or `BootNext` entry. Describing the host, installing it, recreating and retiring it all follow that flow. `autark8s-robot` is a convenience for Hetzner on top of it, not the flow itself, and the dev platform does not run it. The runbooks do not have this flow yet: issue #76, and [findings.md](findings.md).
 
@@ -158,6 +159,7 @@ Creating a project's servers on the dev platform is ordering its hardware: the s
 | ACME CA       | Issues certificates; hands out its root                                                                                 | Yes             |
 | S3 stand-in   | Buckets for state and observability                                                                                     | Yes             |
 | Git service   | Hosts the project's repository for Flux to sync from                                                                    | Yes             |
+| OCI registry  | Serves the platform, as an OCI artifact, to Flux                                                                        | Yes             |
 | CLI           | Operates the engine                                                                                                     | Yes             |
 | Web server    | Shows the platform's state                                                                                              | Later           |
 | OIDC stand-in | A ready-made mock OIDC server; one issuer, a signing key of the engine's                                                | Yes             |
@@ -173,8 +175,6 @@ Written in Go, like the `autark8s` CLI, as a module of its own in `dev-platform/
 5. vSwitches, with attach and detach.
 6. A namespace's ranges, added and removed. Not built until it is needed.
 7. Services, and the first one: DNS, with a namespace's domains, the resolver the servers use and split DNS on the workstation.
-8. The CA root and the ACME service.
-9. The S3 service.
-10. The Git service.
-11. The OIDC service.
-12. An end-to-end script that brings up the fixture project.
+8. A cluster spike: two hosts and one small cluster, with a real outside party wherever a service does not exist yet. It builds nothing that stays; it shows what the Kubernetes layer needs, and the order of the services after it.
+9. The remaining services, in the order the spike gives: the OCI registry, the Git service, the S3 service, the CA root and the ACME service, the OIDC service.
+10. An end-to-end script that brings up the fixture project.
