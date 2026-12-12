@@ -12,9 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -35,6 +37,135 @@ type Machines interface {
 	Reset(ctx context.Context, qmp string) error
 	// Kill stops a unit at once, as cutting the power does, and forgets it.
 	Kill(ctx context.Context, unit string) error
+}
+
+// unit is the user unit of systemd that runs a server's VM.
+func unit(id string) string { return "autark8s-dev-" + id + ".service" }
+
+// vms runs servers' VMs by server ID over Machines: it names their units and QMP sockets, and holds how a VM is
+// stopped and reset.
+type vms struct {
+	machines Machines
+	files    serverFiles
+	firmware []Firmware
+	// stopLimit is how long a stop waits for the guests to shut down before it cuts the power.
+	stopLimit time.Duration
+}
+
+// stopPoll is how often a stop reads whether the guests it asked have shut down.
+const stopPoll = 250 * time.Millisecond
+
+// killTimeout bounds cutting the power of the VMs a stop or a reset names, apart from the request's own time.
+const killTimeout = 30 * time.Second
+
+// States reads each server's VM state now, by ID.
+func (v vms) States(ctx context.Context, ids []string) (map[string]protocol.VMState, error) {
+	units := make([]string, len(ids))
+	for i, id := range ids {
+		units[i] = unit(id)
+	}
+	byUnit, err := v.machines.States(ctx, units)
+	if err != nil {
+		return nil, err
+	}
+	states := make(map[string]protocol.VMState, len(ids))
+	for _, id := range ids {
+		states[id] = byUnit[unit(id)]
+	}
+	return states, nil
+}
+
+// Start starts a server's VM on its files, with the firmware its variables were made from, on its uplink's tap.
+func (v vms) Start(ctx context.Context, id string, spec protocol.ServerSpec, tap string) error {
+	vars, err := os.Stat(v.files.vars(id))
+	if err != nil {
+		return fail(protocol.CodeConflict, "server %s lacks its firmware variables: %v", id, err)
+	}
+	firmware, err := firmwareFor(v.firmware, vars.Size())
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(v.files.runtime, 0o700); err != nil {
+		return err
+	}
+	machine := vm{
+		ID:        id,
+		MemoryMiB: spec.MemoryMiB,
+		CPUs:      spec.CPUs,
+		Firmware:  firmware,
+		Vars:      v.files.vars(id),
+		Drives:    spec.Drives,
+		DrivePath: func(i int) string { return v.files.drive(id, i) },
+		Seed:      v.files.seed(id),
+		Tap:       tap,
+		MAC:       spec.MAC,
+		Console:   v.files.console(id),
+		QMP:       v.files.qmp(id),
+	}
+	return v.machines.Start(ctx, unit(id), machine.args())
+}
+
+// Stop asks each server's guest to shut down, waits up to the stop limit for them all, then cuts the power of those
+// still running. A guest that cannot be asked, as when its QMP socket does not answer, has its power cut at once. It
+// leaves each unit forgotten, so a server that failed reads as stopped, and cuts every unit's power even when one cut
+// fails.
+func (v vms) Stop(ctx context.Context, ids []string) error {
+	states, err := v.States(ctx, ids)
+	if err != nil {
+		return err
+	}
+	var asked []string
+	for _, id := range ids {
+		if s := states[id]; s != protocol.VMStopped && s != protocol.VMFailed {
+			if err := v.machines.Shutdown(ctx, v.files.qmp(id)); err != nil {
+				log.Printf("server %s: its guest could not be asked to shut down, so its power is cut: %v", id, err)
+				continue
+			}
+			asked = append(asked, id)
+		}
+	}
+	deadline := time.Now().Add(v.stopLimit)
+	for len(asked) > 0 && time.Now().Before(deadline) && ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+		case <-time.After(stopPoll):
+		}
+		if latest, err := v.States(ctx, ids); err == nil {
+			states = latest
+		}
+		asked = slices.DeleteFunc(asked, func(id string) bool {
+			s := states[id]
+			return s == protocol.VMStopped || s == protocol.VMFailed
+		})
+	}
+	cut, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
+	defer cancel()
+	var failed []error
+	for _, id := range ids {
+		if states[id] != protocol.VMStopped {
+			if err := v.machines.Kill(cut, unit(id)); err != nil {
+				log.Printf("server %s: its power could not be cut: %v", id, err)
+				failed = append(failed, err)
+			}
+		}
+	}
+	return errors.Join(failed...)
+}
+
+// Reset resets a server's running VM without asking its guest, as a hardware reset does: in place through its QMP
+// socket, or when that fails, by cutting its power and starting it again with startAgain.
+func (v vms) Reset(ctx context.Context, id string, startAgain func(context.Context) error) error {
+	err := v.machines.Reset(ctx, v.files.qmp(id))
+	if err == nil {
+		return nil
+	}
+	log.Printf("server %s: its VM could not be reset in place, so its power is cut and it is started again: %v", id, err)
+	cut, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
+	defer cancel()
+	if err := v.machines.Kill(cut, unit(id)); err != nil {
+		return err
+	}
+	return startAgain(ctx)
 }
 
 // Images reads base OS images and copies them onto drives.

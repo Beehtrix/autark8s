@@ -77,18 +77,7 @@ var (
 	sshKey     = regexp.MustCompile(`^(ssh-[a-z0-9-]+|ecdsa-sha2-[a-z0-9-]+|sk-[a-z0-9@.-]+) [A-Za-z0-9+/]+={0,2}( [ -~]*)?$`)
 )
 
-// unit is the user unit of systemd that runs a server's VM.
-func unit(id string) string { return "autark8s-dev-" + id + ".service" }
-
-func (s ServerHost) files(id string) string { return filepath.Join(s.Dir, id) }
-func (s ServerHost) drive(id string, i int) string {
-	return filepath.Join(s.files(id), fmt.Sprintf("drive%d.raw", i))
-}
-func (s ServerHost) vars(id string) string    { return filepath.Join(s.files(id), "efivars.fd") }
-func (s ServerHost) seed(id string) string    { return filepath.Join(s.files(id), "seed.iso") }
-func (s ServerHost) console(id string) string { return filepath.Join(s.files(id), "console.log") }
-func (s ServerHost) qmp(id string) string     { return filepath.Join(s.Runtime, id+".qmp") }
-func gib(n int) int64                         { return int64(n) << 30 }
+func gib(n int) int64 { return int64(n) << 30 }
 func driveSerial(id string, position int) string {
 	return fmt.Sprintf("%s-%d", strings.ToUpper(id), position)
 }
@@ -109,11 +98,11 @@ func (e *Engine) checkSpec(spec *protocol.ServerSpec) error {
 	if spec.MemoryMiB < protocol.MinMemoryMiB {
 		return invalid("a server has at least %d MiB of memory", protocol.MinMemoryMiB)
 	}
-	if spec.MemoryMiB > e.serverHost.MemoryMiB {
-		return fail(protocol.CodeRefused, "%d MiB of memory is more than this workstation has (%d MiB)", spec.MemoryMiB, e.serverHost.MemoryMiB)
+	if spec.MemoryMiB > e.memoryMiB {
+		return fail(protocol.CodeRefused, "%d MiB of memory is more than this workstation has (%d MiB)", spec.MemoryMiB, e.memoryMiB)
 	}
-	if spec.CPUs < 1 || spec.CPUs > e.serverHost.CPUs {
-		return fail(protocol.CodeRefused, "a server has 1 to %d CPUs, as many as this workstation has", e.serverHost.CPUs)
+	if spec.CPUs < 1 || spec.CPUs > e.cpus {
+		return fail(protocol.CodeRefused, "a server has 1 to %d CPUs, as many as this workstation has", e.cpus)
 	}
 	if len(spec.Drives) == 0 || len(spec.Drives) > protocol.MaxDrives {
 		return invalid("a server has 1 to %d drives", protocol.MaxDrives)
@@ -174,7 +163,7 @@ func (e *Engine) checkImage(ctx context.Context, name, path string, capacityGiB 
 	if !info.Mode().IsRegular() {
 		return Image{}, fail(protocol.CodeInvalid, "the image %s is not a regular file", name)
 	}
-	image, err := e.serverHost.Images.Inspect(ctx, path)
+	image, err := e.images.Inspect(ctx, path)
 	if err != nil {
 		return Image{}, err
 	}
@@ -227,11 +216,11 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 		if err := checkAddress(ns, held, spec.Address); err != nil {
 			return protocol.Server{}, err
 		}
-		checkCtx, cancel := context.WithTimeout(ctx, e.serverHost.CheckLimit)
+		checkCtx, cancel := context.WithTimeout(ctx, e.checkLimit)
 		_, err := e.checkImage(checkCtx, spec.Image, spec.Image, spec.Drives[0].CapacityGiB)
 		cancel()
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			return protocol.Server{}, fail(protocol.CodeInvalid, "the image %s was not read within %s", spec.Image, e.serverHost.CheckLimit)
+			return protocol.Server{}, fail(protocol.CodeInvalid, "the image %s was not read within %s", spec.Image, e.checkLimit)
 		}
 		if err != nil {
 			return protocol.Server{}, err
@@ -288,7 +277,7 @@ func (e *Engine) claimCopy(r serverRecord) (bool, error) {
 	if r.State != protocol.ServerCreating {
 		return false, nil
 	}
-	if _, err := os.Stat(e.serverHost.drive(r.ID, 0)); err == nil || !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(e.files.drive(r.ID, 0)); err == nil || !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
 	if e.copying[r.ID] {
@@ -310,7 +299,7 @@ func (e *Engine) afterCopy(ctx context.Context, id string, copyErr error) (serve
 	case err != nil:
 		return serverRecord{}, err
 	case !found:
-		if err := os.RemoveAll(e.serverHost.files(id)); err != nil {
+		if err := os.RemoveAll(e.files.folder(id)); err != nil {
 			log.Printf("server %s: the folder its image was copied into after its removal could not be removed: %v", id, err)
 		}
 		return serverRecord{}, fail(protocol.CodeConflict, "server %s was removed while its image was copied", id)
@@ -325,12 +314,12 @@ const afterCopyTimeout = 30 * time.Second
 
 // copyDrive writes the first drive from the engine's own copy of the image, grown to the drive's capacity.
 func (e *Engine) copyDrive(ctx context.Context, id, image string, capacityGiB int) error {
-	if err := os.MkdirAll(e.serverHost.files(id), 0o700); err != nil {
+	if err := os.MkdirAll(e.files.folder(id), 0o700); err != nil {
 		return err
 	}
-	own := filepath.Join(e.serverHost.files(id), "image"+filepath.Ext(image))
+	own := filepath.Join(e.files.folder(id), "image"+filepath.Ext(image))
 	defer os.Remove(own)
-	return whole(e.serverHost.drive(id, 0), func(part string) error {
+	return whole(e.files.drive(id, 0), func(part string) error {
 		if err := takeImage(ctx, image, own); err != nil {
 			return err
 		}
@@ -338,7 +327,7 @@ func (e *Engine) copyDrive(ctx context.Context, id, image string, capacityGiB in
 		if err != nil {
 			return err
 		}
-		if err := e.serverHost.Images.CopyRaw(ctx, checked, part); err != nil {
+		if err := e.images.CopyRaw(ctx, checked, part); err != nil {
 			return err
 		}
 		return os.Truncate(part, gib(capacityGiB))
@@ -459,13 +448,13 @@ func splitHex(text string) []string {
 // finish makes what a server still lacks after its first drive: its other drives, its firmware variables and its seed
 // drive. Each file is written beside its name and moved there once whole, so a cut-off finish is taken up by the next.
 func (e *Engine) finish(ctx context.Context, r *serverRecord) error {
-	dir := e.serverHost.files(r.ID)
+	dir := e.files.folder(r.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	for i, d := range r.Spec.Drives[1:] {
 		i++
-		path := e.serverHost.drive(r.ID, i)
+		path := e.files.drive(r.ID, i)
 		_, err := os.Stat(path)
 		switch {
 		case err == nil:
@@ -484,12 +473,12 @@ func (e *Engine) finish(ctx context.Context, r *serverRecord) error {
 			return err
 		}
 	}
-	if _, err := os.Stat(e.serverHost.vars(r.ID)); errors.Is(err, os.ErrNotExist) {
-		firmware, err := firmwareFor(e.serverHost.Firmware, -1)
+	if _, err := os.Stat(e.files.vars(r.ID)); errors.Is(err, os.ErrNotExist) {
+		firmware, err := firmwareFor(e.firmware, -1)
 		if err != nil {
 			return err
 		}
-		if err := whole(e.serverHost.vars(r.ID), func(part string) error { return copyFile(firmware.Vars, part) }); err != nil {
+		if err := whole(e.files.vars(r.ID), func(part string) error { return copyFile(firmware.Vars, part) }); err != nil {
 			return err
 		}
 	}
@@ -511,7 +500,7 @@ func (e *Engine) finish(ctx context.Context, r *serverRecord) error {
 		Resolver:   r.Spec.Resolver,
 		Keys:       r.Spec.SSHKeys,
 	}))
-	if err := whole(e.serverHost.seed(r.ID), func(part string) error { return os.WriteFile(part, seed, 0o400) }); err != nil {
+	if err := whole(e.files.seed(r.ID), func(part string) error { return os.WriteFile(part, seed, 0o400) }); err != nil {
 		return err
 	}
 	r.State = protocol.ServerCreated
@@ -629,11 +618,11 @@ func copyFile(from, to string) error {
 // start makes the server's namespace's network and its uplink when missing, puts the uplink on the vSwitches the server
 // is attached to, and starts its VM when it does not run.
 func (e *Engine) start(ctx context.Context, r serverRecord) error {
-	states, err := e.serverHost.Machines.States(ctx, []string{unit(r.ID)})
+	states, err := e.vms.States(ctx, []string{r.ID})
 	if err != nil {
 		return err
 	}
-	if s := states[unit(r.ID)]; s == protocol.VMRunning || s == protocol.VMStarting {
+	if s := states[r.ID]; s == protocol.VMRunning || s == protocol.VMStarting {
 		return nil
 	}
 	network, err := e.ensureNetwork(ctx, r.Spec.Namespace)
@@ -647,84 +636,8 @@ func (e *Engine) start(ctx context.Context, r serverRecord) error {
 	if err := e.reattach(ctx, network, r); err != nil {
 		return err
 	}
-	vars, err := os.Stat(e.serverHost.vars(r.ID))
-	if err != nil {
-		return fail(protocol.CodeConflict, "server %s lacks its firmware variables: %v", r.ID, err)
-	}
-	firmware, err := firmwareFor(e.serverHost.Firmware, vars.Size())
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(e.serverHost.Runtime, 0o700); err != nil {
-		return err
-	}
-	machine := vm{
-		ID:        r.ID,
-		MemoryMiB: r.Spec.MemoryMiB,
-		CPUs:      r.Spec.CPUs,
-		Firmware:  firmware,
-		Vars:      e.serverHost.vars(r.ID),
-		Drives:    r.Spec.Drives,
-		DrivePath: func(i int) string { return e.serverHost.drive(r.ID, i) },
-		Seed:      e.serverHost.seed(r.ID),
-		Tap:       uplink.Name,
-		MAC:       r.Spec.MAC,
-		Console:   e.serverHost.console(r.ID),
-		QMP:       e.serverHost.qmp(r.ID),
-	}
-	return e.serverHost.Machines.Start(ctx, unit(r.ID), machine.args())
+	return e.vms.Start(ctx, r.ID, r.Spec, uplink.Name)
 }
-
-// stop asks each server's guest to shut down, waits up to the stop limit for them all, then cuts the power of those
-// still running. A guest that cannot be asked, as when its QMP socket does not answer, has its power cut at once. It
-// leaves each unit forgotten, so a server that failed reads as stopped.
-func (e *Engine) stop(ctx context.Context, records []serverRecord) error {
-	units := make([]string, len(records))
-	for i, r := range records {
-		units[i] = unit(r.ID)
-	}
-	states, err := e.serverHost.Machines.States(ctx, units)
-	if err != nil {
-		return err
-	}
-	var asked []serverRecord
-	for _, r := range records {
-		if s := states[unit(r.ID)]; s != protocol.VMStopped && s != protocol.VMFailed {
-			if err := e.serverHost.Machines.Shutdown(ctx, e.serverHost.qmp(r.ID)); err != nil {
-				log.Printf("server %s: its guest could not be asked to shut down, so its power is cut: %v", r.ID, err)
-				continue
-			}
-			asked = append(asked, r)
-		}
-	}
-	deadline := time.Now().Add(e.serverHost.StopLimit)
-	for len(asked) > 0 && time.Now().Before(deadline) && ctx.Err() == nil {
-		select {
-		case <-ctx.Done():
-		case <-time.After(250 * time.Millisecond):
-		}
-		if latest, err := e.serverHost.Machines.States(ctx, units); err == nil {
-			states = latest
-		}
-		asked = slices.DeleteFunc(asked, func(r serverRecord) bool {
-			s := states[unit(r.ID)]
-			return s == protocol.VMStopped || s == protocol.VMFailed
-		})
-	}
-	cut, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
-	defer cancel()
-	for _, u := range units {
-		if states[u] != protocol.VMStopped {
-			if err := e.serverHost.Machines.Kill(cut, u); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// killTimeout bounds cutting the power of the VMs a stop names, apart from the request's own time.
-const killTimeout = 30 * time.Second
 
 // removeServers marks servers as being removed, stops them together, then removes each one's uplink, files and
 // record, in that order: the network daemon refuses to remove a tap a VM holds. Removing an uplink detaches it from
@@ -744,7 +657,11 @@ func (e *Engine) removeServers(ctx context.Context, records []serverRecord) erro
 	if err != nil {
 		return err
 	}
-	if err := e.stop(ctx, records); err != nil {
+	ids := make([]string, len(records))
+	for i, r := range records {
+		ids[i] = r.ID
+	}
+	if err := e.vms.Stop(ctx, ids); err != nil {
 		return err
 	}
 	for _, r := range records {
@@ -757,19 +674,12 @@ func (e *Engine) removeServers(ctx context.Context, records []serverRecord) erro
 				return err
 			}
 		}
-		if err := errors.Join(os.RemoveAll(e.serverHost.files(r.ID)), removeIfThere(e.serverHost.qmp(r.ID))); err != nil {
+		if err := e.files.remove(r.ID); err != nil {
 			return err
 		}
 		if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeServer(ctx, r.ID) }); err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-func removeIfThere(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
 	}
 	return nil
 }
@@ -836,7 +746,7 @@ func (e *Engine) StopServer(ctx context.Context, id string) (protocol.Server, er
 	if err != nil {
 		return protocol.Server{}, err
 	}
-	if err := e.stop(ctx, []serverRecord{r}); err != nil {
+	if err := e.vms.Stop(ctx, []string{r.ID}); err != nil {
 		return protocol.Server{}, err
 	}
 	return e.serverView(ctx, r)
@@ -858,27 +768,19 @@ func (e *Engine) ResetServer(ctx context.Context, id string) (protocol.Server, e
 	case protocol.ServerRemoving:
 		return protocol.Server{}, fail(protocol.CodeConflict, "server %s is being removed: remove it again to finish", r.ID)
 	}
-	states, err := e.serverHost.Machines.States(ctx, []string{unit(r.ID)})
+	states, err := e.vms.States(ctx, []string{r.ID})
 	if err != nil {
 		return protocol.Server{}, err
 	}
-	switch s := states[unit(r.ID)]; s {
+	switch s := states[r.ID]; s {
 	case protocol.VMRunning, protocol.VMStarting:
 	case protocol.VMStopping:
 		return protocol.Server{}, fail(protocol.CodeConflict, "server %s is stopping, so there is nothing to reset: once it has stopped, start it with autark8s-dev server start %s", r.ID, r.ID)
 	default:
 		return protocol.Server{}, fail(protocol.CodeConflict, "server %s is %s, so there is nothing to reset: start it with autark8s-dev server start %s", r.ID, s, r.ID)
 	}
-	if err := e.serverHost.Machines.Reset(ctx, e.serverHost.qmp(r.ID)); err != nil {
-		log.Printf("server %s: its VM could not be reset in place, so its power is cut and it is started again: %v", r.ID, err)
-		cut, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
-		defer cancel()
-		if err := e.serverHost.Machines.Kill(cut, unit(r.ID)); err != nil {
-			return protocol.Server{}, err
-		}
-		if err := e.start(ctx, r); err != nil {
-			return protocol.Server{}, err
-		}
+	if err := e.vms.Reset(ctx, r.ID, func(ctx context.Context) error { return e.start(ctx, r) }); err != nil {
+		return protocol.Server{}, err
 	}
 	return e.serverView(ctx, r)
 }
@@ -929,11 +831,11 @@ func (e *Engine) serverView(ctx context.Context, r serverRecord) (protocol.Serve
 
 // serverViews are servers as the protocol shows them, with their VMs' states from systemd in one request.
 func (e *Engine) serverViews(ctx context.Context, records []serverRecord) ([]protocol.Server, error) {
-	units := make([]string, len(records))
+	ids := make([]string, len(records))
 	for i, r := range records {
-		units[i] = unit(r.ID)
+		ids[i] = r.ID
 	}
-	states, err := e.serverHost.Machines.States(ctx, units)
+	states, err := e.vms.States(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -947,9 +849,9 @@ func (e *Engine) serverViews(ctx context.Context, records []serverRecord) ([]pro
 			ID:         r.ID,
 			ServerSpec: r.Spec,
 			State:      r.State,
-			VM:         states[unit(r.ID)],
+			VM:         states[r.ID],
 			Unit:       unit(r.ID),
-			Files:      e.serverHost.files(r.ID),
+			Files:      e.files.folder(r.ID),
 		}
 		if i := slices.IndexFunc(namespaces, func(ns namespaceRecord) bool { return ns.Name == r.Spec.Namespace }); i >= 0 {
 			s.Gateway, _ = gatewayOf(namespaces[i].Gateways, r.Spec.Address)

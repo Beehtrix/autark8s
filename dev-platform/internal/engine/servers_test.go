@@ -109,7 +109,7 @@ func TestServerCreateListStopStartRemove(t *testing.T) {
 	ns := w.mustCreate("dev", "198.51.100.1/24")
 	s := w.mustServer(w.spec("dev", "web-1", "198.51.100.10"))
 	if s.State != protocol.ServerCreated || s.VM != protocol.VMRunning || !strings.HasPrefix(s.ID, "srv-") ||
-		s.Gateway != netip.MustParsePrefix("198.51.100.1/24") || s.Resolver != DefaultResolver {
+		s.Unit != "autark8s-dev-"+s.ID+".service" || s.Gateway != netip.MustParsePrefix("198.51.100.1/24") || s.Resolver != DefaultResolver {
 		t.Fatalf("created: %+v", s)
 	}
 	if image, _ := os.ReadFile(s.Image); !bytes.Equal(image, bytes.Repeat([]byte{0x5a}, 4096)) {
