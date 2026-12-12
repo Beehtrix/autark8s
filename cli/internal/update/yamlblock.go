@@ -20,6 +20,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -41,17 +42,14 @@ func verifyBlock(owner, repo string) []string {
 
 // Apply writes the block where it is missing and returns the files it changed.
 func (SignatureCheck) Apply(env Env) ([]string, error) {
-	files, err := filepath.Glob(filepath.Join(env.Root, "kubernetes", "*", "*.autark8s.yaml"))
+	entries, err := topology.EntryFiles(env.Root)
 	if err != nil {
 		return nil, err
 	}
 	var changed []string
-	for _, f := range files {
-		cluster := filepath.Base(filepath.Dir(f))
-		if filepath.Base(f) != cluster+".autark8s.yaml" {
-			continue
-		}
-		rel := "kubernetes/" + cluster + "/" + cluster + ".autark8s.yaml"
+	for _, e := range entries {
+		rel := e.Path
+		f := filepath.Join(env.Root, rel)
 		doc, err := os.ReadFile(f)
 		if err != nil {
 			return nil, err

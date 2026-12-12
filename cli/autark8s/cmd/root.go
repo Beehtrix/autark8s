@@ -16,6 +16,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/host"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/sops"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/state"
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
@@ -40,8 +41,9 @@ func NewWith(version string, verify func(root string) update.Verifier) *cobra.Co
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	build := buildinfo.Parse(version)
 	flags.AddProject(cmd)
-	cmd.AddCommand(initCommand(version), generateCommand(version), updateCommand(version, verify), add.Command(verify), admin.Command(), cluster.Command(), host.Command(), state.Command(), sops.Command())
+	cmd.AddCommand(initCommand(build), generateCommand(build), updateCommand(build, verify), add.Command(verify), admin.Command(), cluster.Command(), host.Command(), state.Command(), sops.Command())
 	return cmd
 }
 

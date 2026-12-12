@@ -21,8 +21,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
-func generateCommand(version string) *cobra.Command {
-	build := buildinfo.Parse(version)
+func generateCommand(build buildinfo.Build) *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "generate <file>...",

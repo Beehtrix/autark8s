@@ -12,8 +12,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
-// updateCommand is `autark8s update`: it runs update.Run, Continue or Abort on the project; version is the build's stamp and verify checks releases.
-func updateCommand(version string, verify func(root string) update.Verifier) *cobra.Command {
+// updateCommand is `autark8s update`: it runs update.Run, Continue or Abort on the project; build is the CLI's own release and verify checks releases.
+func updateCommand(build buildinfo.Build, verify func(root string) update.Verifier) *cobra.Command {
 	var to string
 	var yes, goOn, giveUp bool
 	cmd := &cobra.Command{
@@ -49,7 +49,7 @@ func updateCommand(version string, verify func(root string) update.Verifier) *co
 			if err != nil {
 				return err
 			}
-			opts := update.Defaults(root, buildinfo.Parse(version), cmd.InOrStdin(), cmd.OutOrStdout())
+			opts := update.Defaults(root, build, cmd.InOrStdin(), cmd.OutOrStdout())
 			opts.To, opts.Yes, opts.Verify = to, yes, verify(root)
 			switch {
 			case goOn:

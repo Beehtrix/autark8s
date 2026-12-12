@@ -87,3 +87,20 @@ func TestClustersAreSortedByFileName(t *testing.T) {
 		t.Errorf("%v, %v", got, err)
 	}
 }
+
+func TestEntryFilesListsTheFilesNamedAfterTheirFolder(t *testing.T) {
+	root := t.TempDir()
+	write(t, EntryFile(root, "b"), "")
+	write(t, EntryFile(root, "a"), "")
+	write(t, filepath.Join(root, "kubernetes", "c", "other.autark8s.yaml"), "")
+	write(t, filepath.Join(root, "kubernetes", "a", "extra.autark8s.yaml"), "")
+	write(t, filepath.Join(root, "kubernetes", "d", "d.yaml"), "")
+	got, err := EntryFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Entry{{"a", "kubernetes/a/a.autark8s.yaml"}, {"b", "kubernetes/b/b.autark8s.yaml"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

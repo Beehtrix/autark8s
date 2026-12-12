@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -19,7 +20,7 @@ type RenameHostSetting struct{ From, To string }
 
 // Apply edits each host file that has the key, and refuses one that has both keys.
 func (s RenameHostSetting) Apply(env Env) ([]string, error) {
-	files, err := filepath.Glob(filepath.Join(env.Root, "topology", "hosts", "*.yaml"))
+	files, err := filepath.Glob(topology.HostFile(env.Root, "*"))
 	if err != nil {
 		return nil, err
 	}
