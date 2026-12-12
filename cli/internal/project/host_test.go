@@ -14,7 +14,7 @@ import (
 
 func TestAddHostWritesTheStarter(t *testing.T) {
 	root := t.TempDir()
-	path, err := AddHost(root, Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", Hardware: Hardware{CPUs: CPUsUpTo(4), MemoryMiB: 65536}})
+	path, err := AddHost(root, Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: CPUsUpTo(4), Hardware: Hardware{MemoryMiB: 65536}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestAddHostWritesTheStarter(t *testing.T) {
 
 func TestAddHostKeepsAnExistingFile(t *testing.T) {
 	root := t.TempDir()
-	h := Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", Hardware: Hardware{CPUs: CPUsUpTo(4), MemoryMiB: 65536}}
+	h := Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: CPUsUpTo(4), Hardware: Hardware{MemoryMiB: 65536}}
 	path, err := AddHost(root, h)
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func TestAddHostKeepsAnExistingFile(t *testing.T) {
 }
 
 func TestAddHostRefusesWhatTheSchemaWould(t *testing.T) {
-	good := Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", Hardware: Hardware{CPUs: CPUsUpTo(4), MemoryMiB: 65536}}
+	good := Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: CPUsUpTo(4), Hardware: Hardware{MemoryMiB: 65536}}
 	for name, change := range map[string]func(*Host){
 		"a name with a capital":   func(h *Host) { h.Name = "Host-1" },
 		"a name with a slash":     func(h *Host) { h.Name = "../x" },
@@ -66,7 +66,7 @@ func TestAddHostRefusesWhatTheSchemaWould(t *testing.T) {
 		"a region with a space":   func(h *Host) { h.Region = "fsn1 hetzner" },
 		"an IPv6 address":         func(h *Host) { h.Address = "2001:db8::1" },
 		"a host name":             func(h *Host) { h.Address = "host.example.com" },
-		"no CPUs":                 func(h *Host) { h.Hardware.CPUs = nil },
+		"no CPUs":                 func(h *Host) { h.CPUs = nil },
 		"no memory":               func(h *Host) { h.Hardware.MemoryMiB = 0 },
 		"an upper-case MAC":       func(h *Host) { h.Hardware.UplinkMAC = "00:00:5E:00:53:54" },
 		"a drive id with a slash": func(h *Host) { h.Hardware.Drives = []Drive{{ID: "../sda", Type: "ssd"}} },

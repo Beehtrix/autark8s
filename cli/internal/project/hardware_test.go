@@ -18,13 +18,12 @@ import (
 var dedicatedServer []byte
 
 func TestParseHardwareReadsADedicatedServer(t *testing.T) {
-	hw, err := ParseHardware(dedicatedServer)
+	hw, cpus, err := parseHardware(dedicatedServer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Hardware{
 		MemoryMiB: 64081,
-		CPUs:      []int{0, 1, 2, 3, 4, 5, 6, 7},
 		UplinkMAC: "00:00:5e:00:53:54",
 		Drives: []Drive{
 			{ID: "ata-EXAMPLE_HDD_2TB_S0000001", CapacityGiB: 1863, Type: "hdd", Model: "EXAMPLE HDD 2TB"},
@@ -35,6 +34,9 @@ func TestParseHardwareReadsADedicatedServer(t *testing.T) {
 	if !reflect.DeepEqual(hw, want) {
 		t.Errorf("got  %+v\nwant %+v", hw, want)
 	}
+	if want := CPUsUpTo(8); !reflect.DeepEqual(cpus, want) {
+		t.Errorf("CPUs %v, want %v", cpus, want)
+	}
 }
 
 // A Debian 13 genericcloud VM: three NVMe drives and the cloud-init seed on a SATA CD-ROM.
@@ -43,13 +45,12 @@ func TestParseHardwareReadsADedicatedServer(t *testing.T) {
 var cloudVM []byte
 
 func TestParseHardwareReadsACloudImageAndLeavesOutItsSeedDrive(t *testing.T) {
-	hw, err := ParseHardware(cloudVM)
+	hw, cpus, err := parseHardware(cloudVM)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Hardware{
 		MemoryMiB: 3917,
-		CPUs:      []int{0, 1},
 		UplinkMAC: "52:54:00:00:53:01",
 		Drives: []Drive{
 			{ID: "nvme-QEMU_NVMe_Ctrl_VMDATA0001", CapacityGiB: 2, Type: "nvme", Model: "QEMU NVMe Ctrl"},
@@ -60,13 +61,16 @@ func TestParseHardwareReadsACloudImageAndLeavesOutItsSeedDrive(t *testing.T) {
 	if !reflect.DeepEqual(hw, want) {
 		t.Errorf("got  %+v\nwant %+v", hw, want)
 	}
+	if want := CPUsUpTo(2); !reflect.DeepEqual(cpus, want) {
+		t.Errorf("CPUs %v, want %v", cpus, want)
+	}
 }
 
 func TestParseHardwareReadsAnOlderLsblk(t *testing.T) {
 	out := strings.Replace(string(dedicatedServer),
 		`{"name": "sda", "size": 2000398934016, "rota": true,`,
 		`{"name": "sda", "size": "2000398934016", "rota": "1",`, 1)
-	hw, err := ParseHardware([]byte(out))
+	hw, _, err := parseHardware([]byte(out))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,14 +79,30 @@ func TestParseHardwareReadsAnOlderLsblk(t *testing.T) {
 	}
 }
 
-func TestParseHardwareNamesADriveWithoutAStableNameByItsKernelName(t *testing.T) {
-	out := strings.Replace(string(dedicatedServer), "nvme-EXAMPLE_NVME_512GB_S0000001 nvme0n1\n", "", 1)
-	hw, err := ParseHardware([]byte(out))
-	if err != nil {
-		t.Fatal(err)
+func TestParseHardwareNamesADriveByAWWNOrSCSILinkWhenItHasNoOther(t *testing.T) {
+	nvme := "nvme-EXAMPLE_NVME_512GB_S0000001 nvme0n1\n"
+	for name, c := range map[string]struct{ links, want string }{
+		"a kept link over wwn and scsi": {"scsi-0EXAMPLE_S0000001 nvme0n1\nwwn-0x5000000000000001 nvme0n1\n" + nvme, "nvme-EXAMPLE_NVME_512GB_S0000001"},
+		"wwn over scsi":                 {"scsi-0EXAMPLE_S0000001 nvme0n1\nwwn-0x5000000000000001 nvme0n1\n", "wwn-0x5000000000000001"},
+		"scsi":                          {"scsi-0EXAMPLE_S0000001 nvme0n1\n", "scsi-0EXAMPLE_S0000001"},
+	} {
+		hw, _, err := parseHardware([]byte(strings.Replace(string(dedicatedServer), nvme, c.links, 1)))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, d := range hw.Drives {
+			if d.Model == "EXAMPLE NVME 512GB" && d.ID != c.want {
+				t.Errorf("%s: the NVMe drive is named %s, want %s", name, d.ID, c.want)
+			}
+		}
 	}
-	if hw.Drives[2].ID != "nvme0n1" {
-		t.Errorf("drives: %+v", hw.Drives)
+}
+
+func TestParseHardwareRefusesADriveWithoutALink(t *testing.T) {
+	out := strings.Replace(string(dedicatedServer), "nvme-EXAMPLE_NVME_512GB_S0000001 nvme0n1\n", "", 1)
+	_, _, err := parseHardware([]byte(out))
+	if err == nil || !strings.Contains(err.Error(), "nvme0n1") {
+		t.Errorf("err = %v, want one naming nvme0n1", err)
 	}
 }
 
@@ -95,7 +115,7 @@ func TestParseHardwareRefusesOutputItCannotRead(t *testing.T) {
 		"no drives":        {`"type": "disk"`, `"type": "rom"`},
 	} {
 		out := strings.ReplaceAll(string(dedicatedServer), change[0], change[1])
-		if _, err := ParseHardware([]byte(out)); err == nil {
+		if _, _, err := parseHardware([]byte(out)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -107,11 +127,11 @@ func TestParseHardwareRefusesOutputItCannotRead(t *testing.T) {
 var dedicatedHardwareBlock string
 
 func TestAddHostWritesTheHardwareItWasGiven(t *testing.T) {
-	hw, err := ParseHardware(dedicatedServer)
+	hw, cpus, err := parseHardware(dedicatedServer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, err := AddHost(t.TempDir(), Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", Hardware: hw})
+	path, err := AddHost(t.TempDir(), Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: cpus, Hardware: hw})
 	if err != nil {
 		t.Fatal(err)
 	}
