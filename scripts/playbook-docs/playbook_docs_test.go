@@ -150,6 +150,26 @@ func TestIncludeRoleIsTheRoleSection(t *testing.T) {
 	}
 }
 
+func TestPlayIncludeResolvesFromThePlaybooksFolder(t *testing.T) {
+	out := page(t, map[string]string{
+		"playbooks/demo.yml":    "---\n- name: Demo\n  hosts: hosts\n  tasks:\n    - name: Prepare\n      ansible.builtin.include_tasks: prepare.yml\n",
+		"playbooks/prepare.yml": "---\n- name: Beside the playbook\n  ansible.builtin.command: true\n",
+	})
+	node(t, out, "Beside the playbook")
+}
+
+func TestPlayIncludeIgnoresAFileOfTheSameNameAtTheCollectionRoot(t *testing.T) {
+	out := page(t, map[string]string{
+		"playbooks/demo.yml":    "---\n- name: Demo\n  hosts: hosts\n  tasks:\n    - name: Prepare\n      ansible.builtin.import_tasks: prepare.yml\n",
+		"playbooks/prepare.yml": "---\n- name: Beside the playbook\n  ansible.builtin.command: true\n",
+		"prepare.yml":           "---\n- name: At the root\n  ansible.builtin.command: true\n",
+	})
+	node(t, out, "Beside the playbook")
+	if strings.Contains(out, "At the root") {
+		t.Errorf("the page follows the file at the collection root:\n%s", out)
+	}
+}
+
 func TestMissingIncludeFails(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "playbooks", "demo.yml"), demoPlay)
