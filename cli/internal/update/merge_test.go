@@ -167,11 +167,27 @@ func TestOnlyAYAMLFileIsCheckedForDuplicates(t *testing.T) {
 func TestTheBaseIsTheNewestAtOrBeforeTheReleaseTheProjectComesFrom(t *testing.T) {
 	m := Merge{Path: "f.yaml", Bases: map[string]string{"v0.0.2": "two", "v0.0.4": "four", "v0.1.0-rc.1": "rc"}}
 	for from, want := range map[string]string{"v0.0.2": "two", "v0.0.3": "two", "v0.0.4": "four", "v0.0.5": "four", "v0.1.0": "rc"} {
-		if _, got, err := m.base(from); err != nil || got != want {
+		if _, got, err := m.base(from, "v0.2.0"); err != nil || got != want {
 			t.Errorf("from %s: base %q (%v), want %q", from, got, err, want)
 		}
 	}
-	if _, _, err := m.base("v0.0.1"); err == nil || !strings.Contains(err.Error(), "no base for a project that comes from v0.0.1") {
+	if _, _, err := m.base("v0.0.1", "v0.2.0"); err == nil || !strings.Contains(err.Error(), "no base for a project that comes from v0.0.1") {
 		t.Errorf("from before every base: error %v", err)
+	}
+}
+
+func TestFromACandidateOfTheTargetTheBaseIsTheFileTheCandidateMergedIn(t *testing.T) {
+	m := Merge{Path: "f.yaml", Theirs: "theirs", Bases: map[string]string{"v0.0.4": "four"}}
+	for _, to := range []string{"v0.1.0-rc.2", "v0.1.0"} {
+		if tag, got, err := m.base("v0.1.0-rc.1", to); err != nil || got != "theirs" || tag != "v0.1.0-rc.1" {
+			t.Errorf("from v0.1.0-rc.1 to %s: base %q of %s (%v), want theirs of v0.1.0-rc.1", to, got, tag, err)
+		}
+	}
+	if _, got, _ := m.base("v0.1.0-rc.1", "v0.2.0"); got != "four" {
+		t.Errorf("from a candidate of another release: base %q, want four", got)
+	}
+	m.Bases["v0.1.0-rc.1"] = "rc.1"
+	if _, got, _ := m.base("v0.1.0-rc.2", "v0.1.0"); got != "rc.1" {
+		t.Errorf("from a later candidate when an earlier one shipped the file otherwise: base %q, want rc.1", got)
 	}
 }

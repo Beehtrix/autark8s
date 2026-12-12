@@ -84,7 +84,7 @@ func (m Merge) applyTo(env Env, rel string) (conflict, wrote bool, err error) {
 	} else if err != nil {
 		return false, false, err
 	}
-	baseTag, base, err := m.base(env.From)
+	baseTag, base, err := m.base(env.From, env.Version)
 	if err != nil {
 		return false, false, err
 	}
@@ -101,8 +101,10 @@ func (m Merge) applyTo(env Env, rel string) (conflict, wrote bool, err error) {
 	return by == mergedConflict, true, nil
 }
 
-// base returns the base of the newest release at or before from, and that release.
-func (m Merge) base(from string) (string, string, error) {
+// base returns the file as the project got it at from, and the release that shipped it: the base of the newest
+// release at or before from. From a release candidate of to, whose snapshot merged the file already, it is theirs,
+// unless Bases holds the file as an earlier candidate of to shipped it.
+func (m Merge) base(from, to string) (string, string, error) {
 	at, err := parseVersion(from)
 	if err != nil {
 		return "", "", fmt.Errorf("%s: the release the project comes from: %w", m.Path, err)
@@ -117,6 +119,9 @@ func (m Merge) base(from string) (string, string, error) {
 		if v.compare(at) <= 0 && (!found || v.compare(best) > 0) {
 			best, found = v, true
 		}
+	}
+	if target, err := parseVersion(to); err == nil && !at.full() && at.release() == target.release() && (!found || best.release() != at.release()) {
+		return from, m.Theirs, nil
 	}
 	if !found {
 		return "", "", fmt.Errorf("%s: no base for a project that comes from %s", m.Path, from)
