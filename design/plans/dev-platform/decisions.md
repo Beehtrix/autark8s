@@ -411,3 +411,8 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
   - **Image intake, in the engine:** one function owns "take a private copy, check exactly those bytes, copy from them"; the first read of an image runs before the engine's lock is taken, so `CheckLimit` goes; the file-copy code leaves `servers.go`.
   - **Names:** the root daemon recognises its interfaces through `protocol`, and the rule for a leftover bridge has one home.
 - **Rule:** after these, debt from a review of an older commit is not paid before step 7. The next architecture review runs on `main` once step 7 is in.
+
+## 2026-12-12: the seed that stays attached is a minor difference
+
+- **Decided (Ahmed):** the cloud-init seed a server keeps attached is noted as a minor difference from a provider's server. Nothing detaches it for now.
+- **Revisit when:** a system installed on a server runs cloud-init and is changed by the seed.

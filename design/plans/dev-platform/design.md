@@ -43,6 +43,7 @@ A host VM presents what its host file declares.
 - **Memory and CPUs** as declared. Memory is taken from the workstation only when touched, so the workstation is overcommitted.
 - **Drives** by type, model, serial and capacity, as sparse files: NVMe, SATA SSD and HDD. QEMU gives an NVMe drive a model and a serial, and a SATA drive a model, a serial and a rotation rate; the guest then shows the ID a host file carries, and the right type. Tried: [findings.md](findings.md).
 - **The uplink** with the MAC address the host file declares.
+- **The first-boot seed stays attached.** A server reads its SSH key and its address on first boot from a small read-only CD-ROM (cloud-init's NoCloud), and the engine never detaches it. A provider's server has no such drive: a minor difference. A system installed later that runs cloud-init could read it again.
 - **Size is not what matters.** A fixture's hosts can be small, as long as each fits a couple of nodes.
 - **Fixtures are small.** Maintainers do not run 128 GiB hosts for local fixtures and end-to-end tests. The fixtures the dev platform runs declare small hosts, sized for a workstation; fidelity comes from the mechanisms in the list below, not from size.
 
