@@ -39,6 +39,8 @@ func (h holder) String() string {
 
 // keyOwners is who holds each key of one kind in the project file.
 type keyOwners struct {
+	// kind names the keys in a message: "age key" or "SSH key".
+	kind string
 	// held lists each key's holders, the owner first: clusters, then admins, each by name.
 	held map[string][]holder
 	// key is each holder's key; a holder without one is absent.
@@ -47,7 +49,7 @@ type keyOwners struct {
 
 // ageOwners indexes the admins' and the clusters' age recipients in the settings.
 func ageOwners(s Settings) keyOwners {
-	o := keyOwners{held: map[string][]holder{}, key: map[holder]string{}}
+	o := keyOwners{kind: "age key", held: map[string][]holder{}, key: map[holder]string{}}
 	for _, name := range slices.Sorted(maps.Keys(s.Clusters)) {
 		o.add(clusterHolder(name), s.Clusters[name].AgeKey)
 	}
@@ -59,7 +61,7 @@ func ageOwners(s Settings) keyOwners {
 
 // sshOwners indexes the admins' SSH keys in the settings, as written.
 func sshOwners(s Settings) keyOwners {
-	o := keyOwners{held: map[string][]holder{}, key: map[holder]string{}}
+	o := keyOwners{kind: "SSH key", held: map[string][]holder{}, key: map[holder]string{}}
 	for _, name := range slices.Sorted(maps.Keys(s.Admins)) {
 		o.add(adminHolder(name), s.Admins[name].SSHKey)
 	}
@@ -80,6 +82,18 @@ func (o keyOwners) owner(key string) (holder, bool) {
 		return hs[0], true
 	}
 	return holder{}, false
+}
+
+// claim makes the key h's. It says whether that changes anything: h already holds this key. It refuses
+// when h holds another key, ending its message with the hint, or when another holder owns this one.
+func (o keyOwners) claim(h holder, key, hint string) (bool, error) {
+	switch has := o.key[h]; {
+	case has == key:
+		return false, nil
+	case has != "":
+		return false, fmt.Errorf("%s has another %s in %s: %s", h, o.kind, File, hint)
+	}
+	return true, o.free(h, key)
 }
 
 // free says why h may not take the key: another holder owns it.
