@@ -83,17 +83,18 @@ autark8s add cluster:kubernetes <name> [flags]
 **Examples**
 
 ```text
-  autark8s add cluster:kubernetes production --artifact oci://ghcr.io/a-h-i/autark8s/kubernetes --tag v0.0.1
+  autark8s add cluster:kubernetes production
+  autark8s add cluster:kubernetes production --tag @AUTARK8S_TAG@
 ```
 
 **Options**
 
 ```text
-      --artifact string   the oci:// address of the platform's Kubernetes artifact
+      --artifact string   the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io
       --digest string     the release's digest (sha256:...), to pin it
   -h, --help              help for cluster:kubernetes
       --insecure          the registry has no TLS
-      --tag string        the release's tag
+      --tag string        the release's tag; by default this CLI's
 ```
 
 **Options inherited from parent commands**
@@ -150,7 +151,7 @@ Add a cluster's OpenTofu root
 
 Writes `tofu/clusters/<name>/`: the state's backend, a libvirt provider per host of the cluster, and the autark8s modules. The cluster must be in the topology.
 
-Given the modules on `ghcr.io` by `?tag=`, it reads the digest the tag names, verifies its signature with `cosign` as `autark8s update` does, and writes the sources by `?digest=`: OpenTofu then fetches only what was verified. A folder, a mirror or a `?digest=` is written as given.
+Without `--modules` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it reads the digest the tag names, verifies its signature with `cosign` as `autark8s update` does, and writes the sources by `?digest=`: OpenTofu then fetches only what was verified. A folder, a mirror or a `?digest=` is written as given.
 
 With `--dns` it also writes `dns.tf`, which creates the cluster's records at that provider from the credentials in the root's `dns.sops.yaml`; without it the root only outputs the records.
 
@@ -161,8 +162,8 @@ autark8s add cluster:tofu <name> [flags]
 **Examples**
 
 ```text
-  autark8s add cluster:tofu production --modules "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0"
-  autark8s add cluster:tofu ci --modules "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0" --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ
+  autark8s add cluster:tofu production
+  autark8s add cluster:tofu ci --modules "oci://ghcr.io/a-h-i/autark8s/tofu?tag=@AUTARK8S_TAG@" --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ
 ```
 
 **Options**
@@ -173,7 +174,7 @@ autark8s add cluster:tofu <name> [flags]
       --dns-zone string             with --dns azure-dns: the zone's name, written as the default of dns_zone_name
       --dns-zone-id string          with --dns route53: the hosted zone's ID, written as the default of dns_zone_id
   -h, --help                        help for cluster:tofu
-      --modules string              where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder
+      --modules string              where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder; by default this CLI's release, on ghcr.io
       --state-bucket string         the S3-compatible bucket that holds the state (default: state.bucket in autark8s.yaml)
       --state-endpoint string       the https URL of the bucket's S3 endpoint (default: state.endpoint)
       --state-region string         the bucket's region (default: state.region)

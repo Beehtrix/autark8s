@@ -32,7 +32,7 @@ A project is your own repository. It holds what is yours: the hosts, the cluster
 
    **Release archive**
 
-   Get the archive `autark8s-<version>-<os>-<arch>.tar.gz` from the [releases](https://github.com/a-h-i/autark8s/releases); it holds `bin/autark8s`. Put it on your `PATH`.
+   Get the archive `autark8s-<version>-<os>-<arch>.tar.gz` from [the release](https://github.com/a-h-i/autark8s/releases/tag/@AUTARK8S_TAG@), where `<version>` is the tag without its `v`; it holds `bin/autark8s`. Put it on your `PATH`.
    <!-- /tabs -->
 
 2. Make the project and install its tools:
@@ -133,18 +133,18 @@ An admin can decrypt the project's secrets and log in to its hosts.
 
    ```sh
    autark8s state set --bucket <bucket> --endpoint <https URL> --region <region>
-   autark8s add cluster:tofu <cluster> --dns route53 --dns-zone-id <zone ID> --modules "oci://ghcr.io/a-h-i/autark8s/tofu?tag=<release>"
+   autark8s add cluster:tofu <cluster> --dns route53 --dns-zone-id <zone ID>
    autark8s-tofu-state-init <cluster>
    ```
 
-   `state set` is once per project. `autark8s-tofu-state-init` makes the passphrase that encrypts the cluster's state: commit `state.sops.yaml`, because **a lost passphrase loses the state**. [OpenTofu](project/opentofu.md) has the bucket's and the DNS provider's credentials, Azure DNS, and other DNS providers.
+   `add cluster:tofu` takes the CLI's own release of the modules; `--modules` picks another. `state set` is once per project. `autark8s-tofu-state-init` makes the passphrase that encrypts the cluster's state: commit `state.sops.yaml`, because **a lost passphrase loses the state**. [OpenTofu](project/opentofu.md) has the bucket's and the DNS provider's credentials, Azure DNS, and other DNS providers.
 
 ## 5. Say what the cluster runs
 
-1. Make the cluster's Kubernetes folder, pinned to a release of the platform:
+1. Make the cluster's Kubernetes folder, pinned to the CLI's own release of the platform (`--tag` picks another):
 
    ```sh
-   autark8s add cluster:kubernetes <cluster> --artifact oci://ghcr.io/a-h-i/autark8s/kubernetes --tag <release>
+   autark8s add cluster:kubernetes <cluster>
    autark8s-render-cluster-vars <cluster>
    ```
 

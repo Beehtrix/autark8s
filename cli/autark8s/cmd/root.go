@@ -43,7 +43,7 @@ func NewWith(version string, verify func(root string) update.Verifier) *cobra.Co
 	}
 	build := buildinfo.Parse(version)
 	flags.AddProject(cmd)
-	cmd.AddCommand(initCommand(build), generateCommand(build), updateCommand(build, verify), add.Command(verify), admin.Command(), cluster.Command(), host.Command(), state.Command(), sops.Command())
+	cmd.AddCommand(initCommand(build), generateCommand(build), updateCommand(build, verify), add.Command(build, verify), admin.Command(), cluster.Command(), host.Command(), state.Command(), sops.Command())
 	return cmd
 }
 

@@ -13,17 +13,17 @@ autark8s state set --bucket <bucket> --endpoint <https URL> --region <region>
 Then, for a cluster that is in the topology:
 
 ```sh
-autark8s add cluster:tofu <cluster> --dns <route53|azure-dns> --modules "oci://ghcr.io/a-h-i/autark8s/tofu?tag=<release>"
+autark8s add cluster:tofu <cluster> --dns <route53|azure-dns>
 autark8s-tofu-state-init <cluster>
 ```
 
-| Flag                                                    | Meaning                                                                                                                                                       |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--modules`                                             | Where the platform's modules are: the `oci://` address of the module package, with `?tag=<release>` for one release (`autark8s update` moves it), or a folder |
-| `--dns route53`, `--dns-zone-id`                        | The cluster's API record goes into this Route 53 hosted zone                                                                                                  |
-| `--dns azure-dns`, `--dns-zone`, `--dns-resource-group` | The record goes into this Azure DNS zone, in this resource group                                                                                              |
-| no `--dns`                                              | The root only outputs the records, for a DNS provider you add yourself (below)                                                                                |
-| `--state-bucket`, `--state-endpoint`, `--state-region`  | This root's state goes somewhere other than the project's bucket                                                                                              |
+| Flag                                                    | Meaning                                                                                                                                                                                              |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--modules`                                             | Where the platform's modules are, by default the CLI's own release: the `oci://` address of the module package, with `?tag=@AUTARK8S_TAG@` for one release (`autark8s update` moves it), or a folder |
+| `--dns route53`, `--dns-zone-id`                        | The cluster's API record goes into this Route 53 hosted zone                                                                                                                                         |
+| `--dns azure-dns`, `--dns-zone`, `--dns-resource-group` | The record goes into this Azure DNS zone, in this resource group                                                                                                                                     |
+| no `--dns`                                              | The root only outputs the records, for a DNS provider you add yourself (below)                                                                                                                       |
+| `--state-bucket`, `--state-endpoint`, `--state-region`  | This root's state goes somewhere other than the project's bucket                                                                                                                                     |
 
 ## What a root holds
 
@@ -39,7 +39,7 @@ autark8s-tofu-state-init <cluster>
 | `dns.sops.yaml`     | The DNS provider's credentials                                                                                                                      |
 
 - **Commit `state.sops.yaml`.** State and plans are encrypted before they leave your machine, and the script refuses to replace the file: a lost passphrase loses the state. [design/secrets.md](../../design/secrets.md) says how state is encrypted.
-- **The modules on `ghcr.io` are pinned by digest.** Given `oci://ghcr.io/a-h-i/autark8s/tofu?tag=<release>`, the command reads the digest the tag names, verifies its cosign signature from the platform's release workflow, and writes each `source` as `oci://ghcr.io/a-h-i/autark8s/tofu//cluster?digest=sha256:…`. OpenTofu then fetches only what was verified, even if the tag is moved later. OpenTofu takes a `?tag=` or a `?digest=`, not both, so the `source` doesn't name the release: the project's other pins do, and `autark8s update` checks that the digest is that release's before it moves it. A mirror or a folder is written as given, and a mirror's modules are fetched by tag, unverified.
+- **The modules on `ghcr.io` are pinned by digest.** Given `oci://ghcr.io/a-h-i/autark8s/tofu?tag=@AUTARK8S_TAG@`, the command reads the digest the tag names, verifies its cosign signature from the platform's release workflow, and writes each `source` as `oci://ghcr.io/a-h-i/autark8s/tofu//cluster?digest=sha256:…`. OpenTofu then fetches only what was verified, even if the tag is moved later. OpenTofu takes a `?tag=` or a `?digest=`, not both, so the `source` doesn't name the release: the project's other pins do, and `autark8s update` checks that the digest is that release's before it moves it. A mirror or a folder is written as given, and a mirror's modules are fetched by tag, unverified.
 - **The command refuses a root that exists.** After the cluster gains a host, add that host's libvirt provider to `providers.tf` and its `cluster-host` module to `main.tf`, beside the ones there.
 
 ## The credentials
