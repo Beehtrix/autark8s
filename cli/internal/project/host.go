@@ -50,7 +50,7 @@ func CPUsUpTo(n int) []int {
 }
 
 func (h Host) validate() error {
-	if err := checkHostName(h.Name); err != nil {
+	if err := checkName(h.Name); err != nil {
 		return err
 	}
 	if len(h.CPUs) < 1 {
@@ -65,7 +65,7 @@ func (h Host) validate() error {
 	return checkIPv4(h.Address)
 }
 
-func checkHostName(name string) error {
+func checkName(name string) error {
 	if !namePattern.MatchString(name) {
 		return fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", name)
 	}

@@ -67,7 +67,7 @@ An admin can decrypt the project's secrets and log in to its hosts.
 1. Write the host's file:
 
    ```sh
-   autark8s add host host-1 --from <public IPv4> --region <region>
+   autark8s add host host-1 --address <public IPv4> --region <region> --read-hardware
    ```
 
    It reads the server over SSH as `root` and writes `topology/hosts/host-1.yaml` with its memory, its drives and every CPU shared, and no storage. Edit it to say which CPUs VMs may pin and how the drives are used. [Topology](project/topology.md) explains every field, and [describing a host](procedures/describe-a-host.md) has the steps.

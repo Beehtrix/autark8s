@@ -32,14 +32,15 @@ type VSwitch struct {
 }
 
 func (v VSwitch) validate() error {
+	if err := checkName(v.Name); err != nil {
+		return err
+	}
 	switch {
-	case !namePattern.MatchString(v.Name):
-		return fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", v.Name)
 	case v.VLAN != 0 && (v.VLAN < minVLAN || v.VLAN > maxVLAN):
 		return fmt.Errorf("vlan %d: must be %d to %d", v.VLAN, minVLAN, maxVLAN)
 	}
 	for i, c := range v.Clusters {
-		if !namePattern.MatchString(c) {
+		if checkName(c) != nil {
 			return fmt.Errorf("cluster %q is not a cluster's name", c)
 		}
 		if slices.Contains(v.Clusters[:i], c) {

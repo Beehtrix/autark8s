@@ -46,7 +46,7 @@ func PullHardware(ctx context.Context, root, name string, stderr io.Writer) (pat
 
 // hostFile is the path of the host file of host name in the project at root, and the address it gives.
 func hostFile(root, name string) (path, address string, err error) {
-	if err := checkHostName(name); err != nil {
+	if err := checkName(name); err != nil {
 		return "", "", err
 	}
 	path = topology.HostFile(root, name)
