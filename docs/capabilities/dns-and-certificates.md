@@ -60,7 +60,9 @@ autark8s-secret-skeleton --secret <namespace>/<name> <file> <key>...
 
 It prints the `sops edit` command. No value passes through your shell history or a plain file.
 
-### AWS Route 53
+<!-- tabs -->
+
+**Route 53**
 
 One IAM user per controller, each with an access key, in the keys `access_key_id` and `secret_access_key`.
 
@@ -101,13 +103,15 @@ One IAM user per controller, each with an access key, in the keys `access_key_id
   }
   ```
 
-### Azure DNS
+**Azure DNS**
 
 - **Settings:** `kubernetes/settings/azure-dns-vars.yaml` holds `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_DNS_RESOURCE_GROUP` (the resource group that holds the zones) and `AZURE_DNS_CLIENT_ID` (the service principal's application ID). Only the issuer's solver reads them.
 - **external-dns:** the Secret `external-dns/external-dns-azure`, with one key, `azure.json`. Its content is the JSON that external-dns documents for the Azure provider: `tenantId`, `subscriptionId`, `resourceGroup`, `aadClientId` and `aadClientSecret`.
 - **cert-manager:** the Secret `cert-manager/cert-manager-azure-dns`, with one key, `client_secret`: the service principal's secret.
 - **The zone:** external-dns lists the zones of the resource group and filters them by the domain filter. cert-manager looks up the zone of each name and checks that it is in the resource group. One shared zone and a zone per cluster both work, as long as the zones are in that resource group.
 - **Not checked against Azure:** the parts build and render, and the chart accepts their values, but they have not run against Azure DNS. For the roles the service principals need, read the [external-dns Azure tutorial](https://github.com/kubernetes-sigs/external-dns/blob/v0.24.0/docs/tutorials/azure.md) and [cert-manager's Azure DNS page](https://cert-manager.io/docs/configuration/acme/dns01/azuredns/).
+
+<!-- /tabs -->
 
 ## 4. Push and check
 

@@ -26,14 +26,12 @@ One commit, on `main`, not pushed until step 9: a push deploys the Kubernetes pa
 1. `topology/clusters/<cluster>.yaml`: `hosts` gains `<host>`, and a pool gains the new nodes, each with `host: <host>` and an `ip_last_octet` unused in the cluster. A data disk's `storage_pool` is a volume group from the host's host file.
 2. `autark8s-render-storage <cluster>`, when a new node has a data disk. It writes the two TopoLVM files: a new type of storage adds a class, and a new set of keys adds an lvmd.
 3. What the cluster's workloads need from the new nodes, such as a node selector or a replica count.
-4. `mise run check` and `mise run test`.
-   - Expected: `tofu-test` fails on the runs that plan the real `<cluster>` topology (`tofu/modules/{topology,cluster,cluster-host}/tests/`). They name the cluster's hosts and VMs; update them to the new shape, with a run for the new host like `observability`'s for its second host.
-   - Then both pass.
+4. `mise run check`.
 5. Commit.
 
 ## 4. The install
 
-1. [install-a-host.md](../procedures/install-a-host.md), steps 1 to 3: a system to start from, the install, and the unlock.
+1. [install-a-host.md](../procedures/install-a-host.md), steps 1 to 4: a system to start from, the install, the unlock and the comparison.
 2. **Update it:** [update-a-host.md](../procedures/update-a-host.md). The install brings only the base packages of its day, and the update's reboot costs nothing while the host runs no VMs.
 
 ## 5. The vSwitch connection
@@ -42,7 +40,7 @@ One commit, on `main`, not pushed until step 9: a push deploys the Kubernetes pa
 
 ## 6. The setup
 
-[install-a-host.md](../procedures/install-a-host.md), steps 4 and 5, the setup and the reboot. The setup builds the host's bridge for the cluster from step 3's topology, and its API proxy when the host runs a control plane. When it does, also run `autark8s-ansible host <other host> --apply` on each other host that runs one of the cluster's control planes: each lists the new host as a backup ([api-proxy.md](../../design/networking/api-proxy.md)). It needn't wait for step 5's `ready`: the bridge and its VLAN port are the host's own, and its check reads only the host.
+[install-a-host.md](../procedures/install-a-host.md), steps 5 and 6, the setup and the reboot. The setup builds the host's bridge for the cluster from step 3's topology, and its API proxy when the host runs a control plane. When it does, also run `autark8s-ansible host <other host> --apply` on each other host that runs one of the cluster's control planes: each lists the new host as a backup ([api-proxy.md](../../design/networking/api-proxy.md)). It needn't wait for step 5's `ready`: the bridge and its VLAN port are the host's own, and its check reads only the host.
 
 ## 7. The VMs
 

@@ -10,8 +10,21 @@ A rescue system is a Linux a hosting provider boots on your server from its netw
 
 ## Booting one
 
-- **At Hetzner:** `autark8s-robot host rescue <host> --reset --confirm <host>`. It boots the rescue system with the admins' SSH keys. The reset stops whatever runs on the host.
-- **Elsewhere:** the provider's panel or API, with your SSH key for root. Without a rescue system, a Linux booted from the network does the same job.
+<!-- tabs -->
+
+**At Hetzner**
+
+```sh
+autark8s-robot host rescue <host> --reset --confirm <host>
+```
+
+It boots the rescue system with the admins' SSH keys. The reset stops whatever runs on the host.
+
+**Elsewhere**
+
+The provider's panel or API, with your SSH key for root. Without a rescue system, a Linux booted from the network does the same job.
+
+<!-- /tabs -->
 
 ## Its host key
 

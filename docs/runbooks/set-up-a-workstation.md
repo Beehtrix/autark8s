@@ -3,7 +3,7 @@
 - **The goal:** a person can work on the project's repository from their machine, with the access their role needs.
 - **Triggered by:** a new person, or a new machine.
 
-The project is already your team's own, made as [the quickstart](../quickstart.md) says. The first admin made their age key there; this page is for everyone after.
+The project is already your team's own, made as [the quickstart](../quickstart.md) says. The first admin made their age key there, and takes steps 2, 3 and 5 from here; the whole page is for everyone after.
 
 What you set up depends on your role. `autark8s-doctor <role>` checks a machine for one, and each role includes the ones before it:
 
@@ -22,25 +22,47 @@ Ask an admin for access to your team's project repository, and clone it.
 
 ## 2. The root step (admin)
 
-You run this yourself, because the scripts never call `sudo`. OpenTofu builds the VMs' config ISOs with `xorriso`.
+OpenTofu builds the VMs' config ISOs with `xorriso`.
+
+<!-- tabs -->
+
+**Linux**
+
+You run this yourself, because the scripts never call `sudo`:
 
 ```sh
 sudo dnf install -y xorriso
 ```
 
-On macOS, Homebrew's needs no root:
+**macOS**
+
+Homebrew's needs no root:
 
 ```sh
 brew install xorriso
 ```
 
+<!-- /tabs -->
+
 ## 3. The tools
 
-On macOS, install bash 5 with [Homebrew](https://brew.sh); macOS's own `/bin/bash` is 3.2, and the scripts refuse it. Homebrew's shell setup (`brew shellenv`) puts it first on `PATH`:
+The scripts need bash 5 or later.
+
+<!-- tabs -->
+
+**Linux**
+
+A current distribution's bash is 5 or later; `bash --version` says.
+
+**macOS**
+
+Install bash 5 with [Homebrew](https://brew.sh); macOS's own `/bin/bash` is 3.2, and the scripts refuse it. Homebrew's shell setup (`brew shellenv`) puts it first on `PATH`:
 
 ```sh
 brew install bash
 ```
+
+<!-- /tabs -->
 
 Install [mise](https://mise.jdx.dev/installing-mise.html). It installs per user, without root. Then:
 
@@ -50,6 +72,12 @@ mise install --locked
 ```
 
 `--locked` installs only what `mise.lock` records, and checks each download against its checksum. [Quickstart](../quickstart.md#1-start-a-project) says what else the pinned tools give you.
+
+An admin who runs the host playbooks also installs the Ansible collections they use, pinned in `ansible/requirements.yml`:
+
+```sh
+mise run ansible-deps
+```
 
 ## 4. Your age key (admin, person)
 
@@ -67,18 +95,27 @@ mise install --locked
 
 The scripts keep decrypted files under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`, and refuse unless that folder is in memory.
 
-- **Linux** needs nothing. `/run/user/<uid>` is a tmpfs of your own, which systemd removes when your last session ends. Nothing reaches the disk as long as swap is in memory or encrypted: Fedora's default zram swap is in memory.
-- **macOS** has no tmpfs, so make a RAM disk, without root:
+<!-- tabs -->
 
-  ```sh
-  autark8s-ramdisk
-  export XDG_RUNTIME_DIR=/Volumes/autark8s-runtime
-  ```
+**Linux**
 
-  - Put the `export` in your shell's profile.
-  - The disk lasts until a reboot, not until you log out: run `autark8s-ramdisk` again after each reboot.
-  - Remove it, with everything on it, when you're done: `diskutil eject /Volumes/autark8s-runtime`.
-  - Its pages can reach swap, which macOS always encrypts on disk.
+Nothing to do. `/run/user/<uid>` is a tmpfs of your own, which systemd removes when your last session ends. Nothing reaches the disk as long as swap is in memory or encrypted: Fedora's default zram swap is in memory.
+
+**macOS**
+
+macOS has no tmpfs, so make a RAM disk, without root:
+
+```sh
+autark8s-ramdisk
+export XDG_RUNTIME_DIR=/Volumes/autark8s-runtime
+```
+
+- Put the `export` in your shell's profile.
+- The disk lasts until a reboot, not until you log out: run `autark8s-ramdisk` again after each reboot.
+- Remove it, with everything on it, when you're done: `diskutil eject /Volumes/autark8s-runtime`.
+- Its pages can reach swap, which macOS always encrypts on disk.
+
+<!-- /tabs -->
 
 ## 6. The check
 
@@ -107,7 +144,7 @@ On macOS, make the RAM disk (step 5) before `autark8s-doctor admin`. Run the one
   - Your role is the one your provider's groups give you: `admin` is cluster-admin and `developer` reads ([sign-in and roles](../../design/sign-in-and-roles.md)).
   - It works only once the clusters name a provider. Until then, only admins reach a cluster.
 
-- **Hosts (admin):** for the people who run the hardware. Hetzner Robot access, and your SSH public key under `admins` in `autark8s.yaml`.
+- **Hosts (admin):** for the people who run the hardware. At Hetzner, Robot access; and your SSH public key under `admins` in `autark8s.yaml`.
 
 ## Day to day
 

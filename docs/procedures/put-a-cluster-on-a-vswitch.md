@@ -28,10 +28,7 @@ clusters:
   <cluster>: { addresses: [{ ip: "<address>", prefix: 32 }] }
 ```
 
-Check it: `autark8s-check --only topology-schema`. For a cluster already in the repo, run `mise run check` and `mise run test` too.
-
-- Expected: `tofu-test` fails on the runs that plan the real `<cluster>` topology (`tofu/modules/{topology,cluster,cluster-host}/tests/`): they name its old bridge, such as `br-local-<id>`. Update them to `br-vlan<vlan>`.
-- Then both pass.
+Check it: `autark8s-check --only topology-schema`. For a cluster already in the repo, run `mise run check` too.
 
 For a cluster with public addresses, run `autark8s-render-cluster-vars <cluster>` and commit its `lb-pools.yaml`: the `cluster-vars` check fails while it is out of date.
 

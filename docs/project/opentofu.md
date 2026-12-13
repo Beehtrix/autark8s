@@ -54,7 +54,7 @@ autark8s-secret-skeleton tofu/clusters/<cluster>/dns.sops.yaml access_key_id sec
 - **`backend.sops.yaml`:** skip it if your store needs no keys from the wrapper.
 - **`dns.sops.yaml`, with Route 53:** the access key of an IAM user that may change the zone. It needs `route53:ChangeResourceRecordSets`, `route53:ListResourceRecordSets` and `route53:GetHostedZone` on the zone, and `route53:GetChange`. The state bucket's keys are never used for DNS.
 - **`dns.sops.yaml`, with Azure DNS:** a service principal's `tenant_id`, `subscription_id`, `client_id` and `client_secret`.
-- **The API's name** is the cluster's `api_hostname` in its topology file, by [convention](../../design/ingress.md#5-names) `k8s.<cluster>.<zone>`. The zone must already exist.
+- **The API's name** is the cluster's `api_hostname` in its topology file, by [convention](../../design/ingress.md#5-names) `k8s.<cluster>.<DNS_DOMAIN>`, in a zone that must already exist.
 
 ## Running a root
 
