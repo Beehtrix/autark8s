@@ -146,3 +146,12 @@ Tried once on a test laptop (Fedora 45 Server, SELinux enforcing, firewalld, lin
 - **Gaps seen in the dev platform:**
   - A user's systemd session lacks the group `autark8s-dev` until a fresh login, so the engine was started through `sg`.
   - The console is serial only, and the candidate's installer and installed kernel print nothing there.
+
+## The stalled boot upstream (2026-12-13)
+
+The boot stall of [issue 334](https://github.com/a-h-i/autark8s/issues/334) is a QEMU defect, open upstream as [qemu-project/qemu#4581](https://gitlab.com/qemu-project/qemu/-/issues/4581). It is in every release since v10.2.0 and in `master` at v11.2.0-rc4.
+
+- **Cause, traced:** a vCPU thread that polls the main loop's context, as OVMF's writes to its variables make it do, queues the main loop's wakeup poll again and does not submit it. The main loop sleeps and nothing can wake it.
+- **Who is hit:** KVM with OVMF and an NVMe or IDE drive. virtio-blk, SeaBIOS and TCG are not.
+- **The engine's workaround stays** until a fixed QEMU is what distributions ship: the VM's unit cannot set up io_uring.
+- **QEMU's rules for contributions:** issue comments, commit messages and cover letters are written by a person; a small fix made with an AI tool carries an `AI-used-for:` line.
