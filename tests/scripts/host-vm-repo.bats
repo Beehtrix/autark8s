@@ -3,8 +3,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for the host VM tests' package repository (tests/host-vm/repo.sh), with a stub tree: its build-tools
-# image makes numbered keys and refuses what $STATE/refuse lists, and its publish signs with the key it is given.
+# Tests for the host VM tests' package repository (tests/host-vm/repo.sh), with a stub tree: its build-tools image makes
+# numbered keys, and its publish signs with the key it is given and refuses, as selinux/verify-repo does, a key or a
+# signing that $STATE/refuse lists.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -16,34 +17,30 @@ setup() {
   printf '#!/bin/sh\n' >"$STATE/bin/make"
   chmod +x "$STATE/bin/make"
   PATH=$STATE/bin:$PATH
-  # The image: a key is "key <n>"; the check refuses a key, or a repository's signing, named in $STATE/refuse.
+  # The image: a key is "key <n>".
   cat >"$tree/images/alma-build-tools/run" <<'STUB'
 #!/usr/bin/env bash
-if [[ $2 == -c && $3 == *quick-generate-key* ]]; then
-  n=$(($(cat "$STATE/keys" 2>/dev/null || echo 0) + 1))
-  echo "$n" >"$STATE/keys"
-  printf -- '-----BEGIN PGP PUBLIC KEY BLOCK-----\nkey %s\n-----END PGP PUBLIC KEY BLOCK-----\n' "$n"
-  printf -- '-----BEGIN PGP PRIVATE KEY BLOCK-----\nkey %s\n-----END PGP PRIVATE KEY BLOCK-----\n' "$n"
-  exit 0
-fi
-key=$(sed -n 2p <<<"$REPO_PUBLIC_KEY")
-if grep -qxF "$key" "$STATE/refuse"; then
-  echo "rpm refuses $key" >&2
-  exit 1
-fi
-[[ -n ${5:-} ]] || exit 0
-signing="signing $(cat "$STATE/signings")"
-if grep -qxF "$signing" "$STATE/refuse"; then
-  echo "dnf refuses $signing" >&2
-  exit 1
-fi
+n=$(($(cat "$STATE/keys" 2>/dev/null || echo 0) + 1))
+echo "$n" >"$STATE/keys"
+printf -- '-----BEGIN PGP PUBLIC KEY BLOCK-----\nkey %s\n-----END PGP PUBLIC KEY BLOCK-----\n' "$n"
+printf -- '-----BEGIN PGP PRIVATE KEY BLOCK-----\nkey %s\n-----END PGP PRIVATE KEY BLOCK-----\n' "$n"
 STUB
   cat >"$tree/selinux/publish" <<'STUB'
 #!/usr/bin/env bash
+[[ $PUBLISH_KEY == selinux/build/run-key.pub && -f $PUBLISH_KEY ]] || { echo "no key to verify against" >&2; exit 1; }
 n=$(($(cat "$STATE/signings" 2>/dev/null || echo 0) + 1))
 echo "$n" >"$STATE/signings"
+key=$(sed -n 2p <<<"$RPM_SIGNING_KEY")
+if grep -qxF "$key" "$STATE/refuse"; then
+  echo "verify-repo: tree: rpm refuses the key $key" >&2
+  exit 1
+fi
+if grep -qxF "signing $n" "$STATE/refuse"; then
+  echo "verify-repo: tree: dnf refuses the metadata" >&2
+  exit 1
+fi
 mkdir -p "$PUBLISH_TARGET/almalinux/10/x86_64/repodata"
-sed -n 2p <<<"$RPM_SIGNING_KEY" >"$PUBLISH_TARGET/almalinux/10/x86_64/repodata/repomd.xml.asc"
+echo "$key" >"$PUBLISH_TARGET/almalinux/10/x86_64/repodata/repomd.xml.asc"
 STUB
   chmod +x "$tree/images/alma-build-tools/run" "$tree/selinux/publish"
 }
@@ -93,8 +90,8 @@ signed_with() {
   printf 'key %s\n' 1 2 3 4 5 >"$STATE/refuse"
   build
   [ "$status" -eq 1 ]
-  [[ "$output" == *"died: rpm refused five keys in a row"* ]]
-  [ ! -e "$STATE/signings" ]
+  [[ "$output" == *"died: rpm or dnf refused the signed packages of the tree head five times in a row"* ]]
+  [[ $(cat "$STATE/keys") == 5 ]]
 }
 
 @test "five refused signings in a row stop the run" {

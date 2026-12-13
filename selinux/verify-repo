@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Check, in a build-tools image, that a signed repo tree is one a host accepts: rpm takes KEY and
+# every package's signature, and dnf (gpgcheck=1, repo_gpgcheck=1) takes the metadata's.
+# selinux/publish runs it after selinux/sign-repo. Usage: selinux/verify-repo TREE KEY
+#
+# KEY is the public key a host trusts. rpm and dnf work in a throwaway database and cache, never in
+# TREE. Exits 1 with a line starting `verify-repo:` that names TREE and what was refused.
+set -euo pipefail
+[[ $# -eq 2 ]] || {
+  echo "usage: selinux/verify-repo TREE KEY" >&2
+  exit 2
+}
+tree=$(realpath "$1")
+key=$(realpath "$2")
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+refused() { # WHAT
+  echo "verify-repo: $tree: $1: $(tr '\n' ' ' <"$work/out")" >&2
+  exit 1
+}
+
+rpmkeys --dbpath "$work/db" --import "$key" >"$work/out" 2>&1 || refused "rpm refuses the key"
+mapfile -t rpms < <(find "$tree" -name '*.rpm' | sort)
+[[ ${#rpms[@]} -gt 0 ]] || {
+  echo "verify-repo: $tree: no packages" >&2
+  exit 1
+}
+rpmkeys --dbpath "$work/db" --checksig "${rpms[@]}" >"$work/out" 2>&1 || refused "rpm refuses a package's signature"
+dnf --quiet --assumeyes --setopt=reposdir=/dev/null --setopt=cachedir="$work/cache" --setopt=logdir="$work/log" \
+  --repofrompath="check,file://$tree" --repo=check \
+  --setopt=check.gpgcheck=1 --setopt=check.repo_gpgcheck=1 --setopt=check.gpgkey="file://$key" \
+  makecache >"$work/out" 2>&1 || refused "dnf refuses the metadata"
+echo "$tree: rpm and dnf accept the key and the signatures"

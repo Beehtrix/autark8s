@@ -144,13 +144,13 @@ run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') 
 # shfmt -f keeps the shell files of the list: by extension, or by shebang for a script with none.
 [tasks.format-shell]
 description = "Format shell scripts and Bats tests with shfmt"
-sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "selinux/check-rules", "selinux/delta", "selinux/test-rpm", "selinux/publish", "selinux/sign-repo", "packaging/test-host-rpm", "images/bsd-userland/suite.sh", "!@gitignore"]
+sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "selinux/check-rules", "selinux/delta", "selinux/test-rpm", "selinux/publish", "selinux/sign-repo", "selinux/verify-repo", "packaging/test-host-rpm", "images/bsd-userland/suite.sh", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shfmt -w"
 
 # `mise run lint-shell`: shellcheck on the same shell files, only when one changed since its last run.
 [tasks.lint-shell]
 description = "Lint shell scripts and Bats tests with shellcheck"
-sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "selinux/check-rules", "selinux/delta", "selinux/test-rpm", "selinux/publish", "selinux/sign-repo", "packaging/test-host-rpm", "images/bsd-userland/suite.sh", "!@gitignore"]
+sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "selinux/check-rules", "selinux/delta", "selinux/test-rpm", "selinux/publish", "selinux/sign-repo", "selinux/verify-repo", "packaging/test-host-rpm", "images/bsd-userland/suite.sh", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shellcheck"
 
 [tasks.format-python]
