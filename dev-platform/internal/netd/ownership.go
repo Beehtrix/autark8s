@@ -5,6 +5,7 @@
 package netd
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
@@ -18,8 +19,10 @@ const (
 	missing ownership = iota
 	// leftover: one the daemon began and never marked.
 	leftover
-	// mine: the daemon's, and the caller's to act on: their own, a VLAN interface on the bridge, or any for root.
+	// mine: the daemon's, and the caller's own, or a VLAN interface on the bridge.
 	mine
+	// asRoot: the daemon's and another user's, with root as the caller.
+	asRoot
 	// othersOwn: the daemon's, and another user's.
 	othersOwn
 	// foreign: not the daemon's.
@@ -44,8 +47,7 @@ func classifyLink(links []Link, link Link, kind, bridge string, uid uint32) owne
 	var marked bool
 	switch kind {
 	case protocol.KindBridge:
-		owner, marked = protocol.NetworkOwner(link.Alias)
-		marked = marked && link.Kind == kind && link.VLANFiltering
+		owner, marked = protocol.MarkedNetwork(stateOf(links, link))
 	case protocol.KindTap:
 		owner, marked = protocol.UplinkOwner(link.Alias)
 		marked = marked && link.Kind == kind && (link.Master == "" || link.Master == bridge)
@@ -55,19 +57,25 @@ func classifyLink(links []Link, link Link, kind, bridge string, uid uint32) owne
 	switch {
 	case !marked:
 		return foreign
-	case owner != uid && uid != 0: // root acts for every user
-		return othersOwn
+	case owner == uid:
+		return mine
+	case uid == 0:
+		return asRoot
 	}
-	return mine
+	return othersOwn
+}
+
+// stateOf is what the kernel shows of a link, with whether another link is its port.
+func stateOf(links []Link, link Link) protocol.LinkState {
+	return protocol.LinkState{
+		Kind: link.Kind, Alias: link.Alias, Master: link.Master, IPv4: len(link.Addresses) != 0, VLANFiltering: link.VLANFiltering,
+		Ports: slices.ContainsFunc(links, func(other Link) bool { return other.Master == link.Name }),
+	}
 }
 
 // isLeftover says whether the daemon began a link and never marked it: its kind, on its bridge, with nothing on it.
 func isLeftover(links []Link, link Link, kind, bridge string) bool {
-	state := protocol.LinkState{
-		Kind: link.Kind, Alias: link.Alias, Master: link.Master, IPv4: len(link.Addresses) != 0,
-		Ports: slices.ContainsFunc(links, func(other Link) bool { return other.Master == link.Name }),
-	}
-	return protocol.IsLeftover(state, kind) && (kind != protocol.KindVLAN || link.Parent == bridge)
+	return protocol.IsLeftover(stateOf(links, link), kind) && (kind != protocol.KindVLAN || link.Parent == bridge)
 }
 
 func isOwnVSwitch(link Link, bridge string) bool {
@@ -97,6 +105,18 @@ func refuseNetwork(is ownership, bridge string, network int) *protocol.Error {
 		return fail(protocol.CodeRefused, "network %d belongs to another user", network)
 	}
 	return fail(protocol.CodeRefused, "the interface %s was not made by this daemon", bridge)
+}
+
+// absent is the refusal of a request for something that is not there, which a removal counts as done.
+type absent struct{ refusal *protocol.Error }
+
+func (a absent) Error() string { return a.refusal.Error() }
+
+func (a absent) Unwrap() error { return a.refusal }
+
+func isAbsent(err error) bool {
+	var gone absent
+	return errors.As(err, &gone)
 }
 
 func notMadeHere(name string) *protocol.Error {

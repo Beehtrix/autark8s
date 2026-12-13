@@ -90,7 +90,7 @@ func owner(alias, prefix string) (uint32, bool) {
 	return uint32(uid), marked && err == nil && formatUID(uint32(uid)) == digits
 }
 
-// LinkState is what the kernel shows of an interface that says whether the network daemon began it.
+// LinkState is what the kernel shows of an interface that says whether the network daemon began or marked it.
 type LinkState struct {
 	Kind  string
 	Alias string
@@ -100,6 +100,14 @@ type LinkState struct {
 	IPv4 bool
 	// Ports says whether other interfaces are its ports.
 	Ports bool
+	// VLANFiltering says whether a bridge is VLAN-aware.
+	VLANFiltering bool
+}
+
+// MarkedNetwork reads the owner of a network's bridge, and whether the network daemon marked it: a VLAN-aware bridge whose alias names a uid.
+func MarkedNetwork(link LinkState) (uint32, bool) {
+	uid, marked := NetworkOwner(link.Alias)
+	return uid, marked && link.Kind == KindBridge && link.VLANFiltering
 }
 
 // IsLeftover says whether the network daemon began an interface of a kind and never marked it: of that kind, with no alias, not a port, no IPv4 address and no ports.

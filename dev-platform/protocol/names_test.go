@@ -74,6 +74,23 @@ func TestVLANGlobMatchesTheVLANInterfacesOfItsBridgeOnly(t *testing.T) {
 	}
 }
 
+func TestMarkedNetworkHoldsOnlyAVLANAwareBridgeWhoseAliasNamesAUID(t *testing.T) {
+	marked := LinkState{Kind: KindBridge, Alias: NetworkAlias(1000), VLANFiltering: true}
+	if uid, ok := MarkedNetwork(marked); !ok || uid != 1000 {
+		t.Errorf("MarkedNetwork(%+v) = %d, %v", marked, uid, ok)
+	}
+	for _, link := range []LinkState{
+		{Kind: KindBridge, Alias: NetworkAlias(1000)},
+		{Kind: KindTap, Alias: NetworkAlias(1000), VLANFiltering: true},
+		{Kind: KindBridge, Alias: UplinkAlias(1000), VLANFiltering: true},
+		{Kind: KindBridge, VLANFiltering: true},
+	} {
+		if _, ok := MarkedNetwork(link); ok {
+			t.Errorf("%+v is marked", link)
+		}
+	}
+}
+
 func TestIsLeftoverHoldsOnlyAnUnmarkedLinkOfItsKindWithNothingOnIt(t *testing.T) {
 	begun := LinkState{Kind: KindBridge}
 	if !IsLeftover(begun, KindBridge) {

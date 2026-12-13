@@ -17,6 +17,8 @@ func TestSysfsReadsWhoseNetworkABridgeIs(t *testing.T) {
 		"a8s1": "autark8s-dev network uid=1000\n",
 		"a8s2": "autark8s-dev network uid=10000\n",
 		"a8s3": "\n",
+		"a8s8": "autark8s-dev network uid=1000\n",
+		"a8s9": "autark8s-dev network uid=1000\n",
 	}
 	for name, alias := range links {
 		if err := os.Mkdir(filepath.Join(root, name), 0o755); err != nil {
@@ -34,6 +36,14 @@ func TestSysfsReadsWhoseNetworkABridgeIs(t *testing.T) {
 	if err := os.Symlink("../br0", filepath.Join(root, "a8s7", "master")); err != nil {
 		t.Fatal(err)
 	}
+	for name, filtering := range map[string]string{"a8s1": "1\n", "a8s2": "1\n", "a8s8": "0\n"} { // a8s9 is no bridge
+		if err := os.MkdirAll(filepath.Join(root, name, "bridge"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name, "bridge", "vlan_filtering"), []byte(filtering), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, name := range []string{"a8s4", "a8s5", "a8s6", "a8s7"} {
 		if err := os.WriteFile(filepath.Join(root, name, "ifalias"), []byte("\n"), 0o644); err != nil {
 			t.Fatal(err)
@@ -41,7 +51,7 @@ func TestSysfsReadsWhoseNetworkABridgeIs(t *testing.T) {
 	}
 	ipv4 := func(name string) (bool, error) { return name == "a8s6", nil }
 	sysfs := Sysfs{Root: root, UID: 1000, IPv4: ipv4}
-	want := map[int]Bridge{0: BridgeMissing, 1: BridgeMine, 2: BridgeOther, 3: BridgeOther, 4: BridgeLeftover, 5: BridgeOther, 6: BridgeOther, 7: BridgeOther}
+	want := map[int]Bridge{0: BridgeMissing, 1: BridgeMine, 2: BridgeOther, 3: BridgeOther, 4: BridgeLeftover, 5: BridgeOther, 6: BridgeOther, 7: BridgeOther, 8: BridgeOther, 9: BridgeOther}
 	for network, want := range want {
 		if got, err := sysfs.Bridge(network); err != nil || got != want {
 			t.Errorf("network %d: %v, %v; want %v", network, got, err, want)

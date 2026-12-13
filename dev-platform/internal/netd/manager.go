@@ -80,12 +80,13 @@ func (m *Manager) CreateNetwork(ctx context.Context, network int, uid uint32, sp
 	if err := m.keepsRedirect(ctx, network, removed); err != nil {
 		return none, err
 	}
-	if is != mine {
+	made := is == mine || is == asRoot
+	if !made {
 		if err := m.sys.DeleteDNSRedirect(ctx, dnsTable(network)); err != nil {
 			return none, err
 		}
 	}
-	if err := m.present(ctx, is == mine, name, "", func() error { return m.sys.AddBridge(ctx, name, protocol.NetworkAlias(uid)) }); err != nil {
+	if err := m.present(ctx, made, name, "", func() error { return m.sys.AddBridge(ctx, name, protocol.NetworkAlias(uid)) }); err != nil {
 		return none, err
 	}
 	if err := m.applyGateways(ctx, network, name, added, removed); err != nil {
@@ -114,11 +115,10 @@ func (m *Manager) CreateUplink(ctx context.Context, network, host int, uid uint3
 	}
 	name := protocol.TapName(network, host)
 	uplink := protocol.Uplink{Network: network, Host: host, Name: name, UID: uid}
-	tap, is := classify(links, name, protocol.KindTap, bridge.Name, uid)
-	switch is {
+	switch _, is := classify(links, name, protocol.KindTap, bridge.Name, uid); is {
 	case foreign:
 		return none, notMadeHere(name)
-	case othersOwn:
+	case othersOwn, asRoot:
 		return none, othersUplink(name)
 	case leftover:
 		if _, err := m.startOver(ctx, name); err != nil {
@@ -127,9 +127,6 @@ func (m *Manager) CreateUplink(ctx context.Context, network, host int, uid uint3
 		fallthrough
 	case missing:
 		return uplink, m.sys.AddTap(ctx, name, protocol.UplinkAlias(uid), uid, bridge.Name)
-	}
-	if owner, _ := protocol.UplinkOwner(tap.Alias); owner != uid { // the tap is the caller's, root's too
-		return none, othersUplink(name)
 	}
 	return uplink, m.sys.BringUp(ctx, name, bridge.Name)
 }
@@ -180,12 +177,9 @@ func (m *Manager) CreateVSwitch(ctx context.Context, network, vlan int, uid uint
 func (m *Manager) Attach(ctx context.Context, network, vlan, host int, uid uint32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	tap, gone, err := m.attachment(ctx, network, vlan, host, uid)
-	switch {
-	case err != nil:
+	tap, err := m.attachment(ctx, network, vlan, host, uid)
+	if err != nil {
 		return err
-	case gone != nil:
-		return gone
 	}
 	return m.sys.AddPortVLAN(ctx, tap, vlan)
 }
@@ -194,8 +188,11 @@ func (m *Manager) Attach(ctx context.Context, network, vlan, host int, uid uint3
 func (m *Manager) Detach(ctx context.Context, network, vlan, host int, uid uint32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	tap, gone, err := m.attachment(ctx, network, vlan, host, uid)
-	if err != nil || gone != nil {
+	tap, err := m.attachment(ctx, network, vlan, host, uid)
+	if isAbsent(err) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	return m.sys.DeletePortVLAN(ctx, tap, vlan)
@@ -451,49 +448,43 @@ func (m *Manager) network(ctx context.Context, network int, uid uint32) (links [
 	return links, bridge, true, nil
 }
 
-// ownNetwork is network, with a network that is not there refused as not found.
+// ownNetwork is network, with a network that is not there refused as absent.
 func (m *Manager) ownNetwork(ctx context.Context, network int, uid uint32) ([]Link, Link, error) {
 	links, bridge, present, err := m.network(ctx, network, uid)
 	if err == nil && !present {
-		err = fail(protocol.CodeNotFound, "network %d does not exist", network)
+		err = absent{fail(protocol.CodeNotFound, "network %d does not exist", network)}
 	}
 	return links, bridge, err
 }
 
-// attachment finds the tap a vSwitch's VLAN goes on, on uid's network; gone names what is not there or no port.
-func (m *Manager) attachment(ctx context.Context, network, vlan, host int, uid uint32) (tap string, gone, err error) {
+// attachment finds the tap a vSwitch's VLAN goes on, on uid's network; any of the three not there, or a tap that is no port, is absent.
+func (m *Manager) attachment(ctx context.Context, network, vlan, host int, uid uint32) (string, error) {
 	if err := checkVLAN(vlan); err != nil {
-		return "", nil, err
+		return "", err
 	}
 	if err := checkHostID(host); err != nil {
-		return "", nil, err
+		return "", err
 	}
-	links, bridge, present, err := m.network(ctx, network, uid)
-	switch {
-	case err != nil:
-		return "", nil, err
-	case !present:
-		return "", fail(protocol.CodeNotFound, "network %d does not exist", network), nil
-	}
-	if err := m.secure(ctx, network, nil); err != nil {
-		return "", nil, err
+	links, bridge, err := m.securedNetwork(ctx, network, uid)
+	if err != nil {
+		return "", err
 	}
 	noVSwitch := fail(protocol.CodeNotFound, "network %d has no vSwitch %d", network, vlan)
 	switch _, is := classify(links, protocol.VLANName(network, vlan), protocol.KindVLAN, bridge.Name, uid); is {
 	case foreign:
-		return "", nil, noVSwitch
+		return "", noVSwitch
 	case missing, leftover:
-		return "", noVSwitch, nil
+		return "", absent{noVSwitch}
 	}
 	noUplink := fail(protocol.CodeNotFound, "network %d has no uplink for host %d", network, host)
 	link, is := classify(links, protocol.TapName(network, host), protocol.KindTap, bridge.Name, uid)
 	switch {
 	case is == foreign:
-		return "", nil, noUplink
+		return "", noUplink
 	case is == missing || is == leftover || link.Master != bridge.Name:
-		return "", noUplink, nil
+		return "", absent{noUplink}
 	}
-	return link.Name, nil, nil
+	return link.Name, nil
 }
 
 // startOver deletes a link the daemon began and never marked, so that it is made again.
@@ -666,5 +657,5 @@ func isNetworkPart(links []Link, link Link, bridge string) bool {
 		return false
 	}
 	is := classifyLink(links, link, kind, bridge, 0)
-	return is == leftover || is == mine
+	return is == leftover || is == mine || is == asRoot
 }

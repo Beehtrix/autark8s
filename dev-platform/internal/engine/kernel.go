@@ -37,7 +37,7 @@ type Kernel interface {
 	Link(name string) (bool, error)
 }
 
-// Sysfs reads the networks from /sys/class/net, by the name and alias the network daemon gives a network's bridge.
+// Sysfs reads the networks from /sys/class/net, by the name, alias and VLAN filtering the network daemon gives a network's bridge.
 type Sysfs struct {
 	Root string
 	UID  uint32
@@ -54,19 +54,19 @@ func NewSysfs() Sysfs {
 func (s Sysfs) Bridge(network int) (Bridge, error) {
 	link := filepath.Join(s.Root, protocol.BridgeName(network))
 	raw, err := os.ReadFile(filepath.Join(link, "ifalias"))
-	alias := strings.TrimSpace(string(raw))
-	owner, marked := protocol.NetworkOwner(alias)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return BridgeMissing, nil
 	case err != nil:
 		return BridgeMissing, err
-	case marked && owner == s.UID:
+	}
+	state := linkState(link, strings.TrimSpace(string(raw)))
+	if owner, marked := protocol.MarkedNetwork(state); marked && owner == s.UID {
 		return BridgeMine, nil
 	}
-	leftover, err := s.isLeftover(link, alias)
+	leftover, err := s.isLeftover(link, state)
 	switch {
-	case err != nil && !exists(link): // gone between the reads
+	case !exists(link): // gone between the reads
 		return BridgeMissing, nil
 	case leftover:
 		return BridgeLeftover, err
@@ -74,14 +74,21 @@ func (s Sysfs) Bridge(network int) (Bridge, error) {
 	return BridgeOther, err
 }
 
-// isLeftover says whether a bridge is one the network daemon began and never marked.
-func (s Sysfs) isLeftover(link, alias string) (bool, error) {
+// linkState is what sysfs shows of a link, but its addresses.
+func linkState(link, alias string) protocol.LinkState {
 	state := protocol.LinkState{
 		Alias: alias, Master: readlinkBase(filepath.Join(link, "master")), Ports: !isEmptyDir(filepath.Join(link, "brif")),
 	}
 	if isDir(filepath.Join(link, "bridge")) {
 		state.Kind = protocol.KindBridge
 	}
+	filtering, err := os.ReadFile(filepath.Join(link, "bridge", "vlan_filtering"))
+	state.VLANFiltering = err == nil && strings.TrimSpace(string(filtering)) == "1"
+	return state
+}
+
+// isLeftover says whether a bridge is one the network daemon began and never marked.
+func (s Sysfs) isLeftover(link string, state protocol.LinkState) (bool, error) {
 	if !protocol.IsLeftover(state, protocol.KindBridge) {
 		return false, nil
 	}
