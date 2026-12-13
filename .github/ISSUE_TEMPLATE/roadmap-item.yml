@@ -1,0 +1,35 @@
+name: Propose a roadmap item
+description: An outcome autark8s should work toward.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The maintainers settle the milestone and the project fields.
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: The outcome, and who it is for.
+    validations:
+      required: true
+  - type: dropdown
+    id: initiative
+    attributes:
+      label: Initiative
+      description: The [vision page](https://autark8s.org/vision/) describes each one.
+      options:
+        - Any machine
+        - Sovereign
+        - Trust
+        - Install, not fork
+    validations:
+      required: true
+  - type: input
+    id: design
+    attributes:
+      label: Design
+      description: A plan folder under `design/plans/`, or "none yet".
+      value: none yet
+    validations:
+      required: true

@@ -50,6 +50,17 @@ For example:
 docs(cli): give every command an example
 ```
 
+The pull request description serves two readers and becomes the body of the squash commit. Its first lines are the commit's point for `git log`. The sections below carry what review needs: runs, results and comparisons. All of it lands in history, so leave out secrets and links to private sessions.
+
+The first lines hold:
+
+- **What changed and why,** in plain text.
+- **`Adopter impact:`** says whether an adopter must act or sees different behaviour. A breaking change also has its line in `docs/releases/next.md`.
+- **`Proven live:`** says whether a real cluster or host ran the change, or only tests and checks.
+- **`Closes #<n>`** names the issue the change finishes.
+- **Below them,** `## Checks and runs` lists the commands run and their results, and `## Before and after` holds comparisons, output or screenshots. Delete a section with nothing in it.
+- **A backport** is the `backport/vX.Y` label on the pull request ([release flow](docs/contributing/release-flow.md#8-backporting-a-fix)), not a line in the description.
+
 ## How work is planned
 
 Each question has one home:
@@ -65,6 +76,23 @@ Each question has one home:
 - **The project's fields:** `Status` moves Idea, Shaping, Ready, In progress, In review, Done. `Initiative` groups the items under the vision page's four initiatives.
 - **Shipped** on the vision page comes from the issue: an item has shipped when its issue is closed as completed. Close a dropped one as not planned.
 - **A plan's README** links the issue that tracks it.
+
+### Issues
+
+Through the web UI, an issue starts from one of three forms:
+
+- **Report a problem:** something does not work as the docs say.
+- **Suggest an improvement:** a run needed something the docs or tools did not have.
+- **Propose a roadmap item:** an outcome to work toward. The maintainers settle its milestone and project fields.
+
+Maintainers and agents file with `gh issue create --body-file`, and the forms do not bind them. The body has one of two shapes:
+
+- **A problem** has four sections and states the problem only, not a solution:
+  - `What happens today`, with `file:line`
+  - `Why it matters`
+  - `What must keep holding`
+  - `Open questions`
+- **A roadmap item** is shaped like [#133](https://github.com/a-h-i/autark8s/issues/133): a sentence for the outcome, then `Why`, `Initiative` and `Design`, then the decisions.
 
 ### Area labels
 

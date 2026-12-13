@@ -1,0 +1,46 @@
+name: Suggest an improvement
+description: A run needed something the docs or tools did not have.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: doing
+    attributes:
+      label: What you were doing
+      description: The goal, and the steps you took.
+    validations:
+      required: true
+  - type: textarea
+    id: missing
+    attributes:
+      label: What was missing or got in the way
+    validations:
+      required: true
+  - type: textarea
+    id: help
+    attributes:
+      label: What would have helped
+      description: A suggestion, if you have one.
+    validations:
+      required: false
+  - type: input
+    id: release
+    attributes:
+      label: autark8s release
+      description: Run `autark8s --version`, or read the pin in your project's `mise.toml`.
+      placeholder: v0.1.0
+    validations:
+      required: false
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part
+      description: Which part does it touch?
+      options:
+        - Hosts
+        - Clusters
+        - The CLI and tools
+        - Docs
+        - The dev platform
+        - Not sure
+    validations:
+      required: false

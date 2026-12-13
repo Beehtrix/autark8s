@@ -1,0 +1,53 @@
+name: Report a problem
+description: Something does not work, or does not work as the docs say.
+labels: [bug]
+body:
+  - type: input
+    id: release
+    attributes:
+      label: autark8s release
+      description: Run `autark8s --version`, or read the pin in your project's `mise.toml`.
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part
+      description: Which part does it touch?
+      options:
+        - Hosts
+        - Clusters
+        - The CLI and tools
+        - Docs
+        - The dev platform
+        - Not sure
+    validations:
+      required: false
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The commands you ran, or the steps you took.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Remove secrets first. This is shown as shell output.
+      render: shell
+    validations:
+      required: false
