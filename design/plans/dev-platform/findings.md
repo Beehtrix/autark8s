@@ -155,3 +155,12 @@ The boot stall of [issue 334](https://github.com/a-h-i/autark8s/issues/334) is a
 - **Who is hit:** KVM with OVMF and an NVMe or IDE drive. virtio-blk, SeaBIOS and TCG are not.
 - **The engine's workaround stays** until a fixed QEMU is what distributions ship: the VM's unit cannot set up io_uring.
 - **QEMU's rules for contributions:** issue comments, commit messages and cover letters are written by a person; a small fix made with an AI tool carries an `AI-used-for:` line.
+
+## A fourth release candidate on a server (2026-12-13)
+
+rc.4 on one server, as rc.2 before it. Logs are on the test laptop, in `.planning/rc4-host-trial/`.
+
+- **Reading a server's hardware works:** `autark8s add host --read-hardware` and `autark8s host pull` name both NVMe drives by the serials the engine sets (`nvme-<model>_<serial>`), and leave the seed's CD-ROM out. After the install only `memory_mib` changes.
+- **The serial console arguments work,** when given as JSON. In the `key=value` form Ansible splits the value at the space, and the installed system gets `console=tty0` only.
+- **Those commands use the user's own SSH configuration.** A project has no setting for it, so a trial keeps its own `HOME` and wrappers to stay out of `~/.ssh`.
+- **Gaps of the dev platform, unchanged:** the user's systemd manager does not get the new group until the next login; a server lives only as long as the user's session without lingering.
