@@ -240,6 +240,13 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 - **Known gaps in the tests:** findings.md, "Known gaps of the root daemon".
 - **Rejected:** checking everything that passes through the workstation (2026-12-10), which with `br_netfilter` loaded also caught traffic between the VMs of one network: for the reasons above.
 
+### A namespace that holds a cluster takes a documentation range
+
+- **Decided (Ahmed):** the network daemon keeps accepting private ranges, and dev-platform/README.md says that a namespace that will hold a cluster takes a documentation range. Nothing refuses or warns. (2026-12-13, #413)
+- **Why:** a host's firewall keeps a cluster's nodes off private addresses, and that rule stays (findings.md, "A cluster on two dev platform hosts"). The three documentation ranges are enough: most workstations cannot hold several namespaces at once, and one namespace holds several clusters and their VMs.
+- **Comes back when:** someone needs more namespaces with clusters at once than the documentation ranges hold.
+- **Rejected for now:** adding the benchmarking range `198.18.0.0/15` to the allowed ranges (the lead's proposal), and refusing private ranges.
+
 ### IPv4 only
 
 - **Decided (Ahmed):** the dev platform stays IPv4 only. The workstation drops the IPv6 it would route out of a network; IPv6 to the workstation itself stays. (2026-12-11; the drop confirmed from the lead's brief on #211, 2026-12-10; IPv4 only on the lead's recommendation, 2026-12-13)
