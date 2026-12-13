@@ -446,3 +446,10 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 
 - **Decided (Ahmed, on the lead's recommendation):** the dev platform stays IPv4 only, and the root daemon keeps dropping the IPv6 a network forwards. Supporting IPv6 was weighed against that and not taken: autark8s configures no IPv6 on hosts or clusters, so nothing would use it.
 - **Revisit when:** autark8s gains IPv6 for hosts or clusters.
+
+## 2026-12-13: the names of the services step
+
+- **Decided (Ahmed, on the lead's proposal, [issue 377](https://github.com/a-h-i/autark8s/issues/377)):**
+  - Services: `autark8s-dev service start|stop|ls|rm|show <service> --namespace <ns>`, one set of verbs for every service, not a command per service.
+  - Zones: `autark8s-dev zone add|rm|ls <name> --namespace <ns>`.
+  - The engine generates a namespace's TSIG key. `service show dns` prints it.
