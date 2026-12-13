@@ -23,16 +23,17 @@ The notes tell an adopter what a release changes for them. They are not a histor
 - **A change gets a line when** an adopter must do something to take the release, or their project, hosts or clusters behave differently once they have.
 - **A change gets no line when** an adopter would never meet it: tests, fixtures and CI, a refactor, the wording of a page, what a failure prints, a fix to something no release has shipped, the tooling of this repository.
 - **In doubt, ask what the adopter would do with the line.** If the answer is nothing, leave it out.
+- **A sponsor's thanks is the one exception.** A sponsor whose tier promises a thanks in the notes gets a line under `## Notes` of the next release.
 
 The line goes into `docs/releases/next.md` in the same change, under one of five headings:
 
-| Heading       | What goes under it                                                             |
-| ------------- | ------------------------------------------------------------------------------ |
-| `## Breaking` | Something the adopter must do before or after the upgrade, with the step       |
-| `## Added`    | A component, command, setting or check they can now use                        |
-| `## Changed`  | A default, a behaviour or a check's rule they will meet, different from before |
-| `## Fixed`    | A fault of a published release that they could have hit, and what happens now  |
-| `## Notes`    | Anything else about the release the adopter should know                        |
+| Heading       | What goes under it                                                              |
+| ------------- | ------------------------------------------------------------------------------- |
+| `## Breaking` | Something the adopter must do before or after the upgrade, with the step        |
+| `## Added`    | A component, command, setting or check they can now use                         |
+| `## Changed`  | A default, a behaviour or a check's rule they will meet, different from before  |
+| `## Fixed`    | A fault of a published release that they could have hit, and what happens now   |
+| `## Notes`    | Anything else about the release the adopter should know, and a sponsor's thanks |
 
 A line says what changes for the adopter and what to do about it, in their terms: the command, the setting, the file in their project. It does not say how the change was made.
 
