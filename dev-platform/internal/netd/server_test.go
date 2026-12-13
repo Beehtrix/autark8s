@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -231,5 +232,35 @@ func TestTheDaemonReadsABodyUpToItsLimit(t *testing.T) {
 		if response.StatusCode != want {
 			t.Errorf("a body of %d bytes: HTTP %d %s, want %d", size, response.StatusCode, answer, want)
 		}
+	}
+}
+
+func TestTheDNSRedirectRequestsOverTheSocket(t *testing.T) {
+	me := uint32(os.Getuid())
+	sys, m := networkOf(t, me+1)
+	_, err := m.CreateNetwork(context.Background(), 1, me, networkSpec("203.0.113.1/24"))
+	must(t, err)
+	client := protocol.NewNetClient(serving(t, sys, time.Minute))
+	ctx := context.Background()
+
+	redirect, err := client.RedirectDNS(ctx, 1, protocol.DNSRedirectSpec{To: netip.MustParseAddrPort("203.0.113.1:10053")})
+	must(t, err)
+	if want := (protocol.DNSRedirect{Network: 1, To: netip.MustParseAddrPort("203.0.113.1:10053")}); redirect != want {
+		t.Errorf("answered %+v, want %+v", redirect, want)
+	}
+	if sys.redirects["autark8s_dev_1_dns"].to != redirect.To {
+		t.Errorf("the redirects are %v", sys.redirects)
+	}
+	must(t, client.RemoveDNSRedirect(ctx, 1))
+	if _, left := sys.redirects["autark8s_dev_1_dns"]; left {
+		t.Errorf("the redirect is left: %v", sys.redirects)
+	}
+
+	_, err = client.RedirectDNS(ctx, 0, protocol.DNSRedirectSpec{To: netip.MustParseAddrPort("198.51.100.1:10053")})
+	wantError(t, err, protocol.CodeRefused, "network 0 belongs to another user")
+	sys.redirects["autark8s_dev_0_dns"] = fakeRedirect{bridge: "a8s0", to: netip.MustParseAddrPort("198.51.100.1:10053")}
+	wantError(t, client.RemoveDNSRedirect(ctx, 0), protocol.CodeRefused, "network 0 belongs to another user")
+	if _, kept := sys.redirects["autark8s_dev_0_dns"]; !kept {
+		t.Error("another user's redirect was removed")
 	}
 }

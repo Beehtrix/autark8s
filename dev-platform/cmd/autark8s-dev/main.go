@@ -26,7 +26,7 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-var usage = "Usage: autark8s-dev namespace|server|vswitch <command>\n\n" +
+var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone <command>\n\n" +
 	"Namespaces:\n" +
 	"  namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]\n" +
 	"      record a namespace and make its network\n" +
@@ -66,7 +66,23 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch <command>\n\n" +
 	"  vswitch detach <id> <server id> [--json]\n" +
 	"      detach a server from the vSwitch\n" +
 	"  vswitch rm <id> [--json]\n" +
-	"      detach the vSwitch's servers and remove it\n"
+	"      detach the vSwitch's servers and remove it\n\n" +
+	"Services (a namespace's DNS service is made, started again and removed with it):\n" +
+	"  service ls [--namespace <name>] [--json]\n" +
+	"      list every namespace's services, or one namespace's, without their keys\n" +
+	"  service show dns --namespace <name> [--json]\n" +
+	"      show a namespace's DNS service in full: its address, zones and TSIG key, secret included\n" +
+	"  service stop dns --namespace <name> [--json]\n" +
+	"      stop a namespace's DNS service\n" +
+	"  service start dns --namespace <name> [--json]\n" +
+	"      start a namespace's DNS service again, making its network first when it is missing\n\n" +
+	"Zones:\n" +
+	"  zone add <name> --namespace <name> [--json]\n" +
+	"      add a zone, a name ending in .internal, to a namespace's DNS service; the workstation resolves it there\n" +
+	"  zone ls --namespace <name> [--json]\n" +
+	"      list a namespace's zones\n" +
+	"  zone rm <name> --namespace <name> [--json]\n" +
+	"      remove a zone and every record in it\n"
 
 // vlanRange is the VLAN IDs a vSwitch may have, in words.
 var vlanRange = fmt.Sprintf("%d to %d", protocol.MinVLAN, protocol.MaxVLAN)
@@ -111,7 +127,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage)
 		return 0
 	}
-	if len(args) < 2 || (args[0] != "namespace" && args[0] != "server" && args[0] != "vswitch") {
+	if len(args) < 2 || !slices.Contains([]string{"namespace", "server", "vswitch", "service", "zone"}, args[0]) {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
@@ -126,6 +142,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		send = namespaceCommand(command, flags)
 	case "server":
 		send = serverCommand(command, flags)
+	case "service":
+		send = serviceCommand(command, flags)
+	case "zone":
+		send = zoneCommand(command, flags)
 	default:
 		send = vswitchCommand(command, flags)
 	}
@@ -228,7 +248,7 @@ func serverCommand(command string, flags *flag.FlagSet) request {
 		flags.StringVar(&spec.MAC, "mac", "", "the uplink's MAC address; a locally administered one is made when left out")
 		flags.Var(&address, "address", "the server's address, in one of its namespace's ranges")
 		flags.Var(&keys, "ssh-key", "a public key file whose keys root accepts; repeat for more")
-		flags.Var(&resolver, "resolver", "the DNS server the server uses (default 1.1.1.1)")
+		flags.Var(&resolver, "resolver", "the DNS server the server uses (default: its namespace's DNS service, on the first gateway)")
 	case "ls":
 		flags.StringVar(&namespace, "namespace", "", "list only this namespace's servers")
 	}
@@ -319,6 +339,63 @@ func vswitchCommand(command string, flags *flag.FlagSet) request {
 		default:
 			return nil, errUsage
 		}
+	}
+}
+
+// serviceCommand declares a service command's flags, and returns what sends its request.
+func serviceCommand(command string, flags *flag.FlagSet) request {
+	var namespace string
+	flags.StringVar(&namespace, "namespace", "", "the namespace the service is in")
+	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
+		shown := func(s protocol.Service, err error) (reply, error) {
+			return func(w io.Writer, asJSON bool) error { return showService(w, asJSON, s) }, err
+		}
+		if command == "ls" && len(names) == 0 {
+			services, err := client.Services(ctx, namespace)
+			return func(w io.Writer, asJSON bool) error {
+				return showServices(w, asJSON, protocol.ServiceList{Services: services}, services)
+			}, err
+		}
+		if len(names) != 1 || !slices.Contains([]string{"show", "start", "stop", "rm"}, command) {
+			return nil, errUsage
+		}
+		if namespace == "" {
+			return nil, wrongUse("service %s needs --namespace", command)
+		}
+		kind := protocol.ServiceKind(names[0])
+		switch command {
+		case "show":
+			return shown(client.Service(ctx, namespace, kind))
+		case "start":
+			return shown(client.StartService(ctx, namespace, kind))
+		case "stop":
+			return shown(client.StopService(ctx, namespace, kind))
+		default:
+			return nil, client.RemoveService(ctx, namespace, kind)
+		}
+	}
+}
+
+// zoneCommand declares a zone command's flags, and returns what sends its request.
+func zoneCommand(command string, flags *flag.FlagSet) request {
+	var namespace string
+	flags.StringVar(&namespace, "namespace", "", "the namespace whose DNS service holds the zone")
+	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
+		var zones []string
+		var err error
+		switch {
+		case namespace == "" && slices.Contains([]string{"add", "ls", "rm"}, command):
+			return nil, wrongUse("zone %s needs --namespace", command)
+		case command == "ls" && len(names) == 0:
+			zones, err = client.Zones(ctx, namespace)
+		case command == "add" && len(names) == 1:
+			zones, err = client.AddZone(ctx, namespace, names[0])
+		case command == "rm" && len(names) == 1:
+			zones, err = client.RemoveZone(ctx, namespace, names[0])
+		default:
+			return nil, errUsage
+		}
+		return func(w io.Writer, asJSON bool) error { return showZones(w, asJSON, zones) }, err
 	}
 }
 
@@ -555,6 +632,62 @@ func showServer(w io.Writer, asJSON bool, s protocol.Server) error {
 	row("Files", "%s", s.Files)
 	row("Console", "%s", filepath.Join(s.Files, "console.log"))
 	return table.Flush()
+}
+
+// showServices writes the answer as JSON, or the services as a table.
+func showServices(w io.Writer, asJSON bool, answer any, services []protocol.Service) error {
+	if asJSON {
+		return printJSON(w, answer)
+	}
+	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(table, "NAMESPACE\tSERVICE\tSTATUS\tADDRESS\tZONES")
+	for _, s := range services {
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", s.Namespace, s.Kind, s.State, s.Address, orNone(strings.Join(s.Zones, ",")))
+	}
+	return table.Flush()
+}
+
+// showService writes a service as JSON, or in full for a person, its key's secret included.
+func showService(w io.Writer, asJSON bool, s protocol.Service) error {
+	if asJSON {
+		return printJSON(w, s)
+	}
+	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	row := func(field, format string, args ...any) {
+		fmt.Fprintf(table, "%s:\t"+format+"\n", append([]any{field}, args...)...)
+	}
+	row("Namespace", "%s", s.Namespace)
+	row("Service", "%s", s.Kind)
+	row("Status", "%s", s.State)
+	row("Address", "%s", s.Address)
+	row("Zones", "%s", orNone(strings.Join(s.Zones, ", ")))
+	if s.Key != nil {
+		row("Key name", "%s", s.Key.Name)
+		row("Algorithm", "%s", s.Key.Algorithm)
+		if s.Key.Secret != "" {
+			row("Secret", "%s", s.Key.Secret)
+		}
+	}
+	row("Image", "%s", s.Image)
+	row("Unit", "%s", s.Unit)
+	row("Files", "%s", s.Files)
+	return table.Flush()
+}
+
+// showZones writes the zones as JSON, or one to a line.
+func showZones(w io.Writer, asJSON bool, zones []string) error {
+	if zones == nil {
+		zones = []string{}
+	}
+	if asJSON {
+		return printJSON(w, protocol.ZoneList{Zones: zones})
+	}
+	for _, zone := range zones {
+		if _, err := fmt.Fprintln(w, zone); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // showVSwitches writes the answer as JSON, or the vSwitches as a table.

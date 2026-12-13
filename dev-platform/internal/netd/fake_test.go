@@ -27,7 +27,9 @@ type fakeSystem struct {
 	guarded     map[string]string
 	docker      map[string]bool
 	routing     map[string]DomainRouting
-	up          map[string]bool
+	// redirects are the DNS redirect tables: their bridge and where they send DNS.
+	redirects map[string]fakeRedirect
+	up        map[string]bool
 	// noResolved makes systemd-resolved not answer.
 	noResolved bool
 	// before runs ahead of each change, named by its method; an error stops the change.
@@ -35,10 +37,15 @@ type fakeSystem struct {
 }
 
 // state renders everything the fake holds, to compare before and after a request.
+type fakeRedirect struct {
+	bridge string
+	to     netip.AddrPort
+}
+
 func (f *fakeSystem) state() string {
 	links, _ := f.Links(context.Background())
-	return fmt.Sprintf("links %+v\nroutes %+v\nport VLANs %v\nbridge VLANs %v\nforwarding %v\nfirewall %q\nbinding %+v\nmasquerade %v\nguarded %v\ndocker %v\nrouting %+v\nup %v",
-		links, f.routes, f.portVLANs, f.bridgeVLANs, f.forwarding, f.firewall, f.binding, f.masquerade, f.guarded, f.docker, f.routing, f.up)
+	return fmt.Sprintf("links %+v\nroutes %+v\nport VLANs %v\nbridge VLANs %v\nforwarding %v\nfirewall %q\nbinding %+v\nmasquerade %v\nguarded %v\ndocker %v\nrouting %+v\nredirects %v\nup %v",
+		links, f.routes, f.portVLANs, f.bridgeVLANs, f.forwarding, f.firewall, f.binding, f.masquerade, f.guarded, f.docker, f.routing, f.redirects, f.up)
 }
 
 func (f *fakeSystem) step(ctx context.Context, change string) error {
@@ -60,6 +67,7 @@ func newFakeSystem() *fakeSystem {
 		guarded:     map[string]string{},
 		docker:      map[string]bool{},
 		routing:     map[string]DomainRouting{},
+		redirects:   map[string]fakeRedirect{},
 		up:          map[string]bool{},
 	}
 }
@@ -213,6 +221,26 @@ func (f *fakeSystem) DeleteNetworkRules(ctx context.Context, table string) error
 	delete(f.masquerade, table)
 	delete(f.guarded, table)
 	return nil
+}
+
+func (f *fakeSystem) SetDNSRedirect(ctx context.Context, table, bridge string, to netip.AddrPort) error {
+	if err := f.step(ctx, "SetDNSRedirect"); err != nil {
+		return err
+	}
+	f.redirects[table] = fakeRedirect{bridge: bridge, to: to}
+	return nil
+}
+
+func (f *fakeSystem) DeleteDNSRedirect(ctx context.Context, table string) error {
+	if err := f.step(ctx, "DeleteDNSRedirect"); err != nil {
+		return err
+	}
+	delete(f.redirects, table)
+	return nil
+}
+
+func (f *fakeSystem) DNSRedirect(_ context.Context, table string) (netip.AddrPort, error) {
+	return f.redirects[table].to, nil
 }
 
 func (f *fakeSystem) AllowDockerForward(ctx context.Context, bridge string) error {

@@ -120,24 +120,31 @@ var requests = map[string]request{
 		return err
 	}},
 	"remove domain": {call: func(m *Manager, uid uint32) error { return m.RemoveDomain(ownershipCtx, 0, "dev.internal", uid) }},
+	"redirect DNS": {call: func(m *Manager, uid uint32) error {
+		_, err := m.RedirectDNS(ownershipCtx, 0, uid, redirectSpec("198.51.100.1:10053"))
+		return err
+	}},
+	"remove DNS redirect": {call: func(m *Manager, uid uint32) error { return m.RemoveDNSRedirect(ownershipCtx, 0, uid) }},
 }
 
 // TestEachRequestAnswersByWhatTheNetworkIsToItsCaller holds each request's answer for each kind of bridge it finds.
 func TestEachRequestAnswersByWhatTheNetworkIsToItsCaller(t *testing.T) {
 	// The answers in the order of networkSituations: missing, leftover, mine, another user's, not the daemon's, root.
 	answers := map[string][6]answer{
-		"create network": {ok, ok, ok, othersNetwork, foreignBridge, ok},
-		"remove network": {ok, ok, ok, othersNetwork, foreignBridge, ok},
-		"create uplink":  {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
-		"remove uplink":  {ok, ok, ok, othersNetwork, foreignBridge, ok},
-		"create vSwitch": {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
-		"remove vSwitch": {ok, ok, ok, othersNetwork, foreignBridge, ok},
-		"attach host 9":  {noNetwork, noNetwork, noUplink, othersNetwork, foreignBridge, noUplink},
-		"detach host 9":  {ok, ok, ok, othersNetwork, foreignBridge, ok},
-		"attach host 1":  {noNetwork, noNetwork, noVSwitch, othersNetwork, foreignBridge, noVSwitch},
-		"detach host 1":  {ok, ok, ok, othersNetwork, foreignBridge, ok},
-		"route domain":   {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
-		"remove domain":  {ok, ok, ok, othersNetwork, foreignBridge, ok},
+		"create network":      {ok, ok, ok, othersNetwork, foreignBridge, ok},
+		"remove network":      {ok, ok, ok, othersNetwork, foreignBridge, ok},
+		"create uplink":       {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
+		"remove uplink":       {ok, ok, ok, othersNetwork, foreignBridge, ok},
+		"create vSwitch":      {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
+		"remove vSwitch":      {ok, ok, ok, othersNetwork, foreignBridge, ok},
+		"attach host 9":       {noNetwork, noNetwork, noUplink, othersNetwork, foreignBridge, noUplink},
+		"detach host 9":       {ok, ok, ok, othersNetwork, foreignBridge, ok},
+		"attach host 1":       {noNetwork, noNetwork, noVSwitch, othersNetwork, foreignBridge, noVSwitch},
+		"detach host 1":       {ok, ok, ok, othersNetwork, foreignBridge, ok},
+		"route domain":        {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
+		"remove domain":       {ok, ok, ok, othersNetwork, foreignBridge, ok},
+		"redirect DNS":        {noNetwork, noNetwork, ok, othersNetwork, foreignBridge, ok},
+		"remove DNS redirect": {ok, ok, ok, othersNetwork, foreignBridge, ok},
 	}
 	for name, want := range answers {
 		for i, s := range networkSituations {

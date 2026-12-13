@@ -36,6 +36,9 @@
 # - TCP and UDP a host sends from port 1000 to network 8 (203.0.113.1/24) arrive masqueraded, from port 1024 or above,
 #   at a tap of network 8 that this script answers on as the user
 # - a name under `dev.internal` resolves on the workstation, through a DNS server run as the user
+# - DNS a host sends to the gateway's port 53 is redirected, after the request twice, to the user's DNS server on its
+#   high port, and answered; DNS to the vSwitch's gateway is not redirected; the redirect is gone after its DELETE,
+#   is there again after a PUT, stays when the network is PUT again, and is gone with the network
 # - a host reaches a second DNS server, run as root on the gateway's port 999, which only the zone trusted opens; the
 #   result says when the default zone would have let it through anyway
 # - the same after a firewalld reload, a firewalld restart and a Docker restart, with no request repeated
@@ -364,12 +367,13 @@ resolves() {
   resolvectl query --legend=no --cache=no "$1" | grep -F "$2"
 }
 
-# host_asks_resolver <n> <port>: host n asks a DNS server on the gateway for h1.dev.internal, and gets host 1's address.
+# host_asks_resolver <n> <port> [address]: host n asks a DNS server on the gateway, or the address, for
+# h1.dev.internal, and gets host 1's address.
 host_asks_resolver() {
   local query='\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x02h1\x03dev\x08internal\x00\x00\x01\x00\x01'
   local address
   address=$(host_address 1 | awk -F. '{ printf "%02x%02x%02x%02x", $1, $2, $3, $4 }')
-  host_ssh "$(host_address "$1")" "exec 3<>/dev/udp/$gateway/$2 && printf '$query' >&3 && timeout 3 dd bs=512 count=1 status=none <&3 | od -An -tx1 | tr -d ' \n'" \
+  host_ssh "$(host_address "$1")" "exec 3<>/dev/udp/${3:-$gateway}/$2 && printf '$query' >&3 && timeout 3 dd bs=512 count=1 status=none <&3 | od -An -tx1 | tr -d ' \n'" \
     | grep -F "$address"
 }
 
@@ -459,6 +463,7 @@ network_left() {
     ip -brief link show
     sudo nft list table ip "autark8s_dev_$1" 2>/dev/null
     sudo nft list table ip6 "autark8s_dev_$1" 2>/dev/null
+    sudo nft list table ip "autark8s_dev_$1_dns" 2>/dev/null
     sudo iptables -w -S DOCKER-USER 2>/dev/null
     a8s_bindings 2>/dev/null | grep -v ":$wildcard\$"
   )
@@ -478,6 +483,7 @@ show_leftovers() {
   done
   echo "      sudo nft delete table ip autark8s_dev_$1"
   echo "      sudo nft delete table ip6 autark8s_dev_$1"
+  echo "      sudo nft delete table ip autark8s_dev_$1_dns"
   for name in "$bridge" "$bridge.+"; do
     echo "      sudo iptables -w -D DOCKER-USER -i $name -j ACCEPT"
     echo "      sudo iptables -w -D DOCKER-USER -o $name -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
@@ -673,6 +679,21 @@ if $firewalld; then
 else
   findings+=("whether reaching port $probe_port proves the zone trusted: not tried, firewalld does not run")
 fi
+
+say "the network's DNS redirected to $USER's DNS server on $gateway:$resolver_port"
+for _ in 1 2; do
+  request 200 "redirect DNS" PUT "/v1/networks/$network/dns-redirect" "{\"to\":\"$gateway:$resolver_port\"}"
+done
+check "host 2 asks the gateway's port 53 and $USER's server answers" host_asks_resolver 2 53
+check_not "DNS to the vSwitch's gateway $vswitch_gateway is not redirected" host_asks_resolver 2 53 "$vswitch_gateway"
+for _ in 1 2; do
+  request 204 "remove the DNS redirect" DELETE "/v1/networks/$network/dns-redirect"
+done
+check_not "after its removal, DNS to the gateway is not redirected" host_asks_resolver 2 53
+check_not "its table is gone" sudo nft list table ip "autark8s_dev_${network}_dns"
+request 200 "redirect DNS again" PUT "/v1/networks/$network/dns-redirect" "{\"to\":\"$gateway:$resolver_port\"}"
+request 200 "create network again" PUT "/v1/networks/$network" "{\"gateways\":[\"$gateway/24\"]}"
+check "the network PUT again, DNS to the gateway is still redirected" host_asks_resolver 2 53
 
 say "what the bridge switches between the hosts"
 host_ssh "$(host_address 1)" "ip address add 10.244.1.1/32 dev lo; ip route add 10.244.2.1/32 via $(host_address 2)"
@@ -950,6 +971,7 @@ done
 check_not "no interface of the network is left" bash -c "ip -brief link show | grep '^$bridge'"
 check_not "no NAT table is left" sudo nft list table ip "autark8s_dev_$network"
 check_not "no IPv6 table is left" sudo nft list table ip6 "autark8s_dev_$network"
+check_not "no DNS redirect table is left" sudo nft list table ip "autark8s_dev_${network}_dns"
 check_not "no rule in Docker's chain is left" bash -c "sudo iptables -w -S DOCKER-USER | grep -F -- '$bridge'"
 check_not "no domain is left routed" bash -c "resolvectl domain | grep -F -- '$domain'"
 check_not "nothing of network $network is left" network_left "$network"

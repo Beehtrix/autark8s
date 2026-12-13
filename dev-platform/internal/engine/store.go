@@ -81,6 +81,18 @@ var migrations = []string{
 		server  TEXT NOT NULL REFERENCES servers (id) ON DELETE CASCADE,
 		PRIMARY KEY (vswitch, server)
 	) STRICT;`,
+	`CREATE TABLE services (
+		namespace   TEXT NOT NULL REFERENCES namespaces (name),
+		kind        TEXT NOT NULL CHECK (kind IN ('dns')),
+		tsig_secret TEXT NOT NULL,
+		PRIMARY KEY (namespace, kind)
+	) STRICT;
+	CREATE TABLE zones (
+		zone      TEXT PRIMARY KEY,
+		namespace TEXT NOT NULL,
+		kind      TEXT NOT NULL CHECK (kind = 'dns'),
+		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
+	) STRICT;`,
 }
 
 // Store is the engine's record, in one SQLite file, open to one engine at a time.
@@ -574,4 +586,92 @@ func (r reader) attachedTo(ctx context.Context, server string) ([]string, error)
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
+}
+
+// serviceRecord is a namespace's service as the store holds it.
+type serviceRecord struct {
+	Namespace string
+	Kind      protocol.ServiceKind
+	// Secret is the DNS service's TSIG secret.
+	Secret string
+	Zones  []string
+}
+
+// services reads every service, or one namespace's when it is named, by namespace and kind, each with its zones.
+func (r reader) services(ctx context.Context, namespace string) ([]serviceRecord, error) {
+	rows, err := r.q.QueryContext(ctx, `SELECT s.namespace, s.kind, s.tsig_secret, z.zone
+		FROM services s LEFT JOIN zones z ON z.namespace = s.namespace AND z.kind = s.kind
+		WHERE ? = '' OR s.namespace = ? ORDER BY s.namespace, s.kind, z.zone`, namespace, namespace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var records []serviceRecord
+	for rows.Next() {
+		var s serviceRecord
+		var zone sql.NullString
+		if err := rows.Scan(&s.Namespace, &s.Kind, &s.Secret, &zone); err != nil {
+			return nil, err
+		}
+		if n := len(records); n == 0 || records[n-1].Namespace != s.Namespace || records[n-1].Kind != s.Kind {
+			records = append(records, s)
+		}
+		if zone.Valid {
+			last := &records[len(records)-1]
+			last.Zones = append(last.Zones, zone.String)
+		}
+	}
+	return records, rows.Err()
+}
+
+// service reads a namespace's service of a kind.
+func (r reader) service(ctx context.Context, namespace string, kind protocol.ServiceKind) (serviceRecord, bool, error) {
+	records, err := r.services(ctx, namespace)
+	if err != nil {
+		return serviceRecord{}, false, err
+	}
+	for _, s := range records {
+		if s.Kind == kind {
+			return s, true, nil
+		}
+	}
+	return serviceRecord{}, false, nil
+}
+
+// zoneOwners reads every zone with the namespace whose service holds it.
+func (r reader) zoneOwners(ctx context.Context) (map[string]string, error) {
+	rows, err := r.q.QueryContext(ctx, "SELECT zone, namespace FROM zones")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	owners := map[string]string{}
+	for rows.Next() {
+		var zone, namespace string
+		if err := rows.Scan(&zone, &namespace); err != nil {
+			return nil, err
+		}
+		owners[zone] = namespace
+	}
+	return owners, rows.Err()
+}
+
+func (t storeTx) insertService(ctx context.Context, s serviceRecord) error {
+	_, err := t.tx.ExecContext(ctx, "INSERT INTO services (namespace, kind, tsig_secret) VALUES (?, ?, ?)", s.Namespace, string(s.Kind), s.Secret)
+	return err
+}
+
+func (t storeTx) removeService(ctx context.Context, namespace string, kind protocol.ServiceKind) error {
+	_, err := t.tx.ExecContext(ctx, "DELETE FROM services WHERE namespace = ? AND kind = ?", namespace, string(kind))
+	return err
+}
+
+func (t storeTx) insertZone(ctx context.Context, namespace, zone string) error {
+	_, err := t.tx.ExecContext(ctx, "INSERT INTO zones (zone, namespace, kind) VALUES (?, ?, ?)", zone, namespace, string(protocol.ServiceDNS))
+	return err
+}
+
+func (t storeTx) removeZone(ctx context.Context, namespace, zone string) error {
+	_, err := t.tx.ExecContext(ctx, "DELETE FROM zones WHERE zone = ? AND namespace = ?", zone, namespace)
+	return err
 }

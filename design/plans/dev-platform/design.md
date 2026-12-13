@@ -22,13 +22,13 @@ The dev platform works through one engine interface. The local engine is its fir
 
 What the engine holds:
 
-| Thing     | What it is                                                                                                         | What is done to it                                                |
-| --------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| Namespace | One environment, apart from every other: its network, servers, vSwitches and services                              | Create, list, remove; add and remove an address range or a domain |
-| Server    | A local VM that stands in for a provider's dedicated server: hardware, base OS and addresses in, a provider ID out | Create, list, stop, start, force-reboot, remove                   |
-| vSwitch   | A provider's virtual switch: a VLAN and the public subnets the provider routes to it in, a provider ID out         | Create, list, remove; attach and detach a server                  |
-| Service   | A stand-in for an outside party (section 7), of one namespace: a provider ID, an endpoint and credentials out      | Create, list, stop, start, remove                                 |
-| CA root   | The one root certificate every namespace's ACME server issues under, so a workstation trusts it once               | Read                                                              |
+| Thing     | What it is                                                                                                                      | What is done to it                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Namespace | One environment, apart from every other: its network, servers, vSwitches and services                                           | Create, list, remove; add and remove an address range or a domain         |
+| Server    | A local VM that stands in for a provider's dedicated server: hardware, base OS and addresses in, a provider ID out              | Create, list, stop, start, force-reboot, remove                           |
+| vSwitch   | A provider's virtual switch: a VLAN and the public subnets the provider routes to it in, a provider ID out                      | Create, list, remove; attach and detach a server                          |
+| Service   | A stand-in for an outside party (section 7), of one namespace, named by its namespace and kind: an endpoint and credentials out | List, stop, start; the DNS service is made and removed with its namespace |
+| CA root   | The one root certificate every namespace's ACME server issues under, so a workstation trusts it once                            | Read                                                                      |
 
 - **Things live as Docker's containers do.** A server or a service exists until it is removed or pruned, and a listing shows what exists.
 - **A namespace's ranges and domains come and go over its life.** They are not declared at once.
@@ -83,6 +83,8 @@ Tried on one workstation: [findings.md](findings.md).
 | Attach, detach         | Adds or removes a vSwitch's VLAN on a host's tap                          | Only its own taps and vSwitches                                     |
 | Route a domain         | Sends one domain's names to the local DNS server                          | Only `.internal` domains; only a resolver address on its own bridge |
 | Remove a domain        | Stops sending one domain's names to the local DNS server                  | Only `.internal` domains; only on its own bridge                    |
+| Redirect DNS           | Sends DNS on the gateway's port 53, from the network, to the DNS service  | Only to an address of its own bridge, on a port of 1024 or above    |
+| Remove the redirect    | Stops redirecting the network's DNS                                       | Only on its own bridge                                              |
 | Remove a host's uplink | The tap, detached from every vSwitch first                                | Only its own taps; not while a VM holds the tap open                |
 | Remove a vSwitch       | The VLAN interface, its gateways and every host's attachment to it        | Only its own vSwitches                                              |
 | Change the ranges      | A repeated create sets a network's or a vSwitch's gateways to its list    | Each added range as above; not the gateway of the domains' resolver |
@@ -148,6 +150,8 @@ Creating a project's servers on the dev platform is ordering its hardware: the s
 
 - **A service is a rootless Podman container** on the host's network, run as a unit of the user's systemd session, with its image pinned by digest.
 - **The DNS service is the namespace's resolver.** It is BIND, on a high port of the gateway address; the root daemon redirects DNS arriving on that address from the namespace's network to it. It answers the namespace's `.internal` zones and forwards every other name to the workstation's resolvers.
+- **Every namespace has its DNS service,** made, started and removed with it, and a new server's resolver is its namespace's gateway. A server resolves only its own namespace's `.internal` names: the service answers the rest of `internal` itself, so namespaces stay apart and no query loops back through the workstation.
+- **A zone belongs to one namespace,** and the workstation resolves it through systemd-resolved. Records change only through TSIG dynamic updates, with the namespace's key.
 
 ## 8. The pieces (proposed, not decided)
 

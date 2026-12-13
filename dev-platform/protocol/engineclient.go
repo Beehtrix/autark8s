@@ -140,3 +140,55 @@ func (c *EngineClient) Detach(ctx context.Context, vswitch, server string) (Prov
 	var out ProviderVSwitch
 	return out, c.socket.do(ctx, http.MethodDelete, AttachedServerPath(vswitch, server), nil, &out)
 }
+
+// StartService starts a namespace's service of a kind, making its network first when it is missing; one that runs reads
+// its configuration again.
+func (c *EngineClient) StartService(ctx context.Context, namespace string, kind ServiceKind) (Service, error) {
+	var out Service
+	return out, c.socket.do(ctx, http.MethodPost, ServiceStartPath(namespace, kind), nil, &out)
+}
+
+// StopService stops a namespace's service of a kind, and keeps its record and files.
+func (c *EngineClient) StopService(ctx context.Context, namespace string, kind ServiceKind) (Service, error) {
+	var out Service
+	return out, c.socket.do(ctx, http.MethodPost, ServiceStopPath(namespace, kind), nil, &out)
+}
+
+// Services lists every service, or with a namespace named, that namespace's, without secrets.
+func (c *EngineClient) Services(ctx context.Context, namespace string) ([]Service, error) {
+	var out ServiceList
+	path := ServicesPath
+	if namespace != "" {
+		path += "?namespace=" + url.QueryEscape(namespace)
+	}
+	return out.Services, c.socket.do(ctx, http.MethodGet, path, nil, &out)
+}
+
+// Service reads one service in full, with its secrets.
+func (c *EngineClient) Service(ctx context.Context, namespace string, kind ServiceKind) (Service, error) {
+	var out Service
+	return out, c.socket.do(ctx, http.MethodGet, ServicePath(namespace, kind), nil, &out)
+}
+
+// RemoveService asks to remove a service; the DNS service is refused, since it goes with its namespace.
+func (c *EngineClient) RemoveService(ctx context.Context, namespace string, kind ServiceKind) error {
+	return c.socket.do(ctx, http.MethodDelete, ServicePath(namespace, kind), nil, nil)
+}
+
+// AddZone adds a zone to a namespace's DNS service, and answers the namespace's zones.
+func (c *EngineClient) AddZone(ctx context.Context, namespace, zone string) ([]string, error) {
+	var out ZoneList
+	return out.Zones, c.socket.do(ctx, http.MethodPut, ZonePath(namespace, zone), nil, &out)
+}
+
+// RemoveZone removes a zone and its records from a namespace's DNS service, and answers the namespace's zones.
+func (c *EngineClient) RemoveZone(ctx context.Context, namespace, zone string) ([]string, error) {
+	var out ZoneList
+	return out.Zones, c.socket.do(ctx, http.MethodDelete, ZonePath(namespace, zone), nil, &out)
+}
+
+// Zones lists a namespace's zones.
+func (c *EngineClient) Zones(ctx context.Context, namespace string) ([]string, error) {
+	var out ZoneList
+	return out.Zones, c.socket.do(ctx, http.MethodGet, ZonesPath(namespace), nil, &out)
+}

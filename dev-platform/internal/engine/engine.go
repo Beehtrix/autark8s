@@ -30,13 +30,15 @@ type Engine struct {
 	memoryMiB, cpus int
 	files           serverFiles
 	vms             vms
+	services        ServiceHost
 	// copying names the servers whose image a request is copying without the lock: no other request copies it, and no
 	// new server takes its ID.
 	copying map[string]bool
 }
 
-// New returns an engine on a record, the network daemon's client, the kernel's networks and what runs servers.
-func New(store *Store, client *protocol.NetClient, kernel Kernel, serverHost ServerHost) *Engine {
+// New returns an engine on a record, the network daemon's client, the kernel's networks, and what runs servers and
+// services.
+func New(store *Store, client *protocol.NetClient, kernel Kernel, serverHost ServerHost, serviceHost ServiceHost) *Engine {
 	files := serverFiles{dir: serverHost.Dir, runtime: serverHost.Runtime}
 	return &Engine{
 		store:     store,
@@ -49,6 +51,7 @@ func New(store *Store, client *protocol.NetClient, kernel Kernel, serverHost Ser
 		files:     files,
 		vms:       vms{machines: serverHost.Machines, files: files, firmware: serverHost.Firmware, stopLimit: serverHost.StopLimit},
 		copying:   map[string]bool{},
+		services:  serviceHost,
 	}
 }
 
@@ -86,8 +89,9 @@ func checkGateways(gateways []netip.Prefix) error {
 	return nil
 }
 
-// Create records a namespace and makes its network. A namespace already recorded with every gateway named is finished
-// instead.
+// Create records a namespace, makes its network and starts its DNS service. A namespace already recorded with every
+// gateway named is finished instead. The service's image is pulled first, without the lock; a new namespace whose
+// service does not start is removed again.
 func (e *Engine) Create(ctx context.Context, name string, spec protocol.NamespaceSpec) (protocol.Namespace, error) {
 	if err := checkName(name); err != nil {
 		return protocol.Namespace{}, err
@@ -95,9 +99,13 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 	if err := checkGateways(spec.Gateways); err != nil {
 		return protocol.Namespace{}, err
 	}
+	if err := e.pullImage(ctx); err != nil {
+		return protocol.Namespace{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var ns namespaceRecord
+	inserted := false
 	err := e.store.inTx(ctx, func(tx storeTx) error {
 		records, err := tx.namespaces(ctx)
 		if err != nil {
@@ -123,17 +131,38 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 			return err
 		}
 		ns = namespaceRecord{Name: name, Network: network, Gateways: spec.Gateways, State: protocol.NamespaceCreating}
+		inserted = true
 		return tx.insertNamespace(ctx, ns)
 	})
 	if err != nil {
 		return protocol.Namespace{}, err
 	}
-	return e.makeNetwork(ctx, ns)
+	made, err := e.makeNetwork(ctx, ns)
+	var notStarted *serviceNotStarted
+	if !inserted || !errors.As(err, &notStarted) {
+		return made, err
+	}
+	if _, found, readErr := e.store.namespace(ctx, name); readErr != nil || !found {
+		return protocol.Namespace{}, errors.Join(err, readErr)
+	}
+	if undoErr := e.removeNamespace(ctx, name); undoErr != nil {
+		return protocol.Namespace{}, errors.Join(err, undoErr)
+	}
+	return protocol.Namespace{}, reworded(err, func(message string) string {
+		return fmt.Sprintf("%s. Namespace %s was not created, and nothing of it is left", message, name)
+	})
 }
 
-// MakeNetwork makes a recorded namespace's network and its created vSwitches again, as after a restart of the
-// workstation; it finishes a namespace still being created. A vSwitch the network daemon refuses leaves the others made.
+// MakeNetwork makes a recorded namespace's network, its DNS service and its created vSwitches again, as after a
+// restart of the workstation; it finishes a namespace still being created. A vSwitch the network daemon refuses leaves
+// the others made.
 func (e *Engine) MakeNetwork(ctx context.Context, name string) (protocol.Namespace, error) {
+	if err := checkName(name); err != nil {
+		return protocol.Namespace{}, err
+	}
+	if err := e.pullImage(ctx); err != nil {
+		return protocol.Namespace{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	ns, err := e.recorded(ctx, name)
@@ -173,14 +202,18 @@ func (e *Engine) List(ctx context.Context) ([]protocol.Namespace, error) {
 	return out, nil
 }
 
-// Remove removes a namespace's servers, its vSwitches, its network, then its record. A namespace that is not
-// recorded is already removed.
+// Remove removes a namespace's services, its servers, its vSwitches, its network, then its record. A namespace that is
+// not recorded is already removed.
 func (e *Engine) Remove(ctx context.Context, name string) error {
 	if err := checkName(name); err != nil {
 		return err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.removeNamespace(ctx, name)
+}
+
+func (e *Engine) removeNamespace(ctx context.Context, name string) error {
 	ns, found, err := e.store.namespace(ctx, name)
 	if err != nil || !found {
 		return err
@@ -212,15 +245,23 @@ func (e *Engine) Remove(ctx context.Context, name string) error {
 			})
 		}
 	}
+	if err := e.removeServices(ctx, name); err != nil {
+		return err
+	}
 	return e.store.inTx(ctx, func(tx storeTx) error { return tx.removeNamespace(ctx, name) })
 }
 
-// makeNetwork asks the network daemon for a namespace's network, and records it as created.
+// makeNetwork asks the network daemon for a namespace's network, records it as created, and brings its DNS service in
+// line with it, restarted when the network was not there before.
 // A number another user's network holds is given up for the next free one. A namespace never created is forgotten when
 // the daemon refused it and made nothing. A network made for a namespace removed meanwhile is removed.
 func (e *Engine) makeNetwork(ctx context.Context, ns namespaceRecord) (protocol.Namespace, error) {
 	for {
-		_, err := e.networks.CreateNetwork(ctx, ns.Network, protocol.NetworkSpec{Gateways: ns.Gateways})
+		before, err := e.kernel.Bridge(ns.Network)
+		if err != nil {
+			return protocol.Namespace{}, err
+		}
+		_, err = e.networks.CreateNetwork(ctx, ns.Network, protocol.NetworkSpec{Gateways: ns.Gateways})
 		bridge, kernelErr := e.kernel.Bridge(ns.Network)
 		if kernelErr != nil {
 			return protocol.Namespace{}, errors.Join(err, kernelErr)
@@ -236,6 +277,9 @@ func (e *Engine) makeNetwork(ctx context.Context, ns namespaceRecord) (protocol.
 			}
 			if err != nil {
 				return protocol.Namespace{}, err
+			}
+			if err := e.serviceUp(ctx, ns, before != BridgeMine); err != nil {
+				return protocol.Namespace{}, &serviceNotStarted{err}
 			}
 			return e.view(ns)
 		case bridge == BridgeOther:
@@ -262,6 +306,12 @@ func (e *Engine) makeNetwork(ctx context.Context, ns namespaceRecord) (protocol.
 		}
 	}
 }
+
+// serviceNotStarted: a namespace's network was made, and its DNS service was not brought up.
+type serviceNotStarted struct{ err error }
+
+func (s *serviceNotStarted) Error() string { return s.err.Error() }
+func (s *serviceNotStarted) Unwrap() error { return s.err }
 
 // freeNetwork picks the lowest network number that no namespace holds and that the kernel has no interface for.
 func (e *Engine) freeNetwork(records []namespaceRecord) (int, error) {

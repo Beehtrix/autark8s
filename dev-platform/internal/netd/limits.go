@@ -33,6 +33,8 @@ const interfaceWildcard = protocol.InterfacePrefix + "+"
 
 func natTable(network int) string { return fmt.Sprintf("autark8s_dev_%d", network) }
 
+func dnsTable(network int) string { return natTable(network) + "_dns" }
+
 func fail(code protocol.ErrorCode, format string, args ...any) *protocol.Error {
 	return &protocol.Error{Code: code, Message: fmt.Sprintf(format, args...)}
 }

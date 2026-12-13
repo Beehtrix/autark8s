@@ -367,3 +367,28 @@ table ip6 autark8s_dev_7 {
 		t.Errorf("nft read:\n%s\nwant:\n%s", stdin, want)
 	}
 }
+
+func TestSetDNSRedirectRendersARedirectOfTheGatewaysPort53(t *testing.T) {
+	var stdin string
+	exec := func(_ context.Context, script, _ string, _ ...string) (string, error) {
+		stdin = script
+		return "", nil
+	}
+	err := (&Linux{Exec: exec}).SetDNSRedirect(context.Background(), "autark8s_dev_7_dns", protocol.BridgeName(7), netip.MustParseAddrPort("198.51.100.1:10053"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `table ip autark8s_dev_7_dns
+delete table ip autark8s_dev_7_dns
+table ip autark8s_dev_7_dns {
+	chain prerouting {
+		type nat hook prerouting priority dstnat - 1; policy accept;
+		iifname "a8s7" ip daddr 198.51.100.1 meta l4proto { tcp, udp } th dport 53 counter dnat to 198.51.100.1:10053
+		iifname "a8s7.*" ip daddr 198.51.100.1 meta l4proto { tcp, udp } th dport 53 counter dnat to 198.51.100.1:10053
+	}
+}
+`
+	if stdin != want {
+		t.Errorf("nft read:\n%s\nwant:\n%s", stdin, want)
+	}
+}

@@ -7,7 +7,10 @@ package engine
 import (
 	"context"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"reflect"
+	"syscall"
 	"testing"
 	"time"
 
@@ -178,5 +181,39 @@ func TestATransactionWhoseBodyPanicsLeavesTheStoreUsable(t *testing.T) {
 	err := store.inTx(read, func(tx storeTx) error { return tx.removeNamespace(read, "empty") })
 	if _, found, _ := store.namespace(read, "empty"); err != nil || found {
 		t.Fatalf("a transaction after the panic: %v, still found %v", err, found)
+	}
+}
+
+func TestTheRecordIsTheUsersAloneWhateverTheUmask(t *testing.T) {
+	old := syscall.Umask(0)
+	defer syscall.Umask(old)
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "state")
+	store, err := OpenStore(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.inTx(ctx, func(tx storeTx) error {
+		if err := tx.insertNamespace(ctx, namespaceRecord{Name: "dev", Network: 0, Gateways: []netip.Prefix{netip.MustParsePrefix("198.51.100.1/24")}, State: protocol.NamespaceCreated}); err != nil {
+			return err
+		}
+		return tx.insertService(ctx, serviceRecord{Namespace: "dev", Kind: protocol.ServiceDNS, Secret: "c2VjcmV0"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for path, mode := range map[string]os.FileMode{
+		dir:                                 os.ModeDir | 0o700,
+		filepath.Join(dir, "engine.db"):     0o600,
+		filepath.Join(dir, "engine.db-wal"): 0o600,
+		filepath.Join(dir, "engine.db-shm"): 0o600,
+		filepath.Join(dir, "engine.lock"):   0o600,
+	} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+		} else if info.Mode() != mode {
+			t.Errorf("%s has mode %v, want %v", path, info.Mode(), mode)
+		}
 	}
 }
