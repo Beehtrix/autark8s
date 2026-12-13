@@ -102,7 +102,7 @@ Compare the installed host with its host file:
 autark8s host pull <host>
 ```
 
-It prints each line of the `hardware` block it changed. `memory_mib` changes by a few MiB when the new kernel counts the memory differently from the system the host file was read from; a changed drive means the host file named the wrong one. Commit the host file. At Hetzner, `autark8s-robot host verify <host>` compares without writing, and leaves `memory_mib` out.
+It prints each line of the `hardware` block it changed. `memory_mib` changes by a few MiB when the new kernel counts the memory differently from the system the host file was read from; a changed drive means the host file named the wrong one. When the server's CPUs differ from `cpus.exclusive` and `cpus.shared`, it names the CPUs that differ and exits non-zero: move them into or out of the pools yourself. Commit the host file. At Hetzner, `autark8s-robot host verify <host>` compares without writing, and leaves `memory_mib` out.
 
 ## 4. The setup
 

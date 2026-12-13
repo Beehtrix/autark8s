@@ -32,9 +32,11 @@ var macPattern = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
 
 // Host is what a host's starter file is written from. The starter gives every CPU to the VMs.
 type Host struct {
-	Name     string
-	Region   string
-	Address  string
+	Name    string
+	Region  string
+	Address string
+	// CPUs are the server's CPU numbers, counting threads.
+	CPUs     []int
 	Hardware Hardware
 }
 
@@ -48,10 +50,10 @@ func CPUsUpTo(n int) []int {
 }
 
 func (h Host) validate() error {
-	switch {
-	case !namePattern.MatchString(h.Name):
-		return fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", h.Name)
-	case len(h.Hardware.CPUs) < 1:
+	if err := checkHostName(h.Name); err != nil {
+		return err
+	}
+	if len(h.CPUs) < 1 {
 		return errors.New("cpus must be 1 or more")
 	}
 	if err := checkRegion(h.Region); err != nil {
@@ -61,6 +63,13 @@ func (h Host) validate() error {
 		return err
 	}
 	return checkIPv4(h.Address)
+}
+
+func checkHostName(name string) error {
+	if !namePattern.MatchString(name) {
+		return fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", name)
+	}
+	return nil
 }
 
 func (hw Hardware) validate() error {

@@ -260,7 +260,7 @@ echo '== cpus'; lscpu -p=CPU,CORE
 echo '== drives'; lsblk -dbJ -e 1,7,11 -o NAME,SIZE,ROTA,MODEL,TYPE,TRAN
 echo '== by-id'
 for l in /dev/disk/by-id/*; do
-  case ${l##*/} in *-part*|wwn-*|scsi-*|dm-*|md-*|lvm-*|nvme-eui.*|nvme-nvme.*|*_[0-9]) continue ;; esac
+  case ${l##*/} in *-part*|dm-*|md-*|lvm-*|nvme-eui.*|nvme-nvme.*|*_[0-9]) continue ;; esac
   printf '%s %s\n' "${l##*/}" "$(basename "$(readlink -f "$l")")"
 done
 echo '== route'; ip -j route show default
@@ -285,10 +285,12 @@ hardware_block() {
   [[ -n $drives ]] || die "no drives in the probe's output"
   printf 'hardware:\n  memory_mib: %s\n  uplink:\n    mac: "%s"\n  drives:\n' "$memory_mib" "$mac"
   awk -F'\t' '
-    NR == FNR { split($0, f, " "); if (!(f[2] in id)) id[f[2]] = f[1]; next }
+    function rank(l) { return l ~ /^wwn-/ ? 1 : l ~ /^scsi-/ ? 2 : 0 }
+    NR == FNR { split($0, f, " "); if (!(f[2] in id) || rank(f[1]) < rank(id[f[2]])) id[f[2]] = f[1]; next }
+    !($1 in id) { printf "disk %s has no link in /dev/disk/by-id to name it by\n", $1 > "/dev/stderr"; exit 1 }
     {
       type = ($4 == "nvme" ? "nvme" : ($3 == "true" ? "hdd" : "ssd"))
-      printf "%s\t%d\t%s\t%s\n", ($1 in id ? id[$1] : $1), int($2 / 1073741824), type, $5
+      printf "%s\t%d\t%s\t%s\n", id[$1], int($2 / 1073741824), type, $5
     }' <(section by-id "$1") <(printf '%s\n' "$drives") | sort \
     | awk -F'\t' '{ printf "    - id: %s\n      capacity_gib: %s\n      type: %s\n      model: \"%s\"\n", $1, $2, $3, $4 }'
 }

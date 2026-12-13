@@ -36,11 +36,11 @@ func hostCommand() *cobra.Command {
 			host.Name = args[0]
 			if from != "" {
 				host.Address = from
-				if host.Hardware, err = project.ReadHardware(cmd.Context(), from, cmd.ErrOrStderr()); err != nil {
+				if host.Hardware, host.CPUs, err = project.ReadHardware(cmd.Context(), from, cmd.ErrOrStderr()); err != nil {
 					return err
 				}
 			} else {
-				host.Hardware.CPUs = project.CPUsUpTo(cpus)
+				host.CPUs = project.CPUsUpTo(cpus)
 			}
 			path, err := project.AddHost(root, host)
 			if err != nil {

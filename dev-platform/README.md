@@ -398,7 +398,7 @@ The Go tests run the daemon against a workstation in memory, and its `ip`, `brid
 dev-platform/tests/net-live/run
 ```
 
-Run it as yourself. It calls `sudo` to install the daemon, to reload and restart firewalld and to restart Docker, which stops the containers that run. It makes a network with two host VMs and a vSwitch, checks what a project needs from it, removes one thing at a time and checks the rest still works, and removes everything, the daemon included. Its header lists the checks.
+Run it as yourself. It calls `sudo` to install the daemon, to reload and restart firewalld and to restart Docker, which stops the containers that run. It makes a network with two host VMs and a vSwitch, checks what a project needs from it, removes one thing at a time and checks the rest still works, and removes everything, the daemon included. Its header lists the checks. Its result lists each check it did not try, with why, such as the IPv6 probe on a workstation that does not forward IPv6.
 
 To leave out the firewalld reload and restart and the Docker restart, and keep your containers running, set `NET_LIVE_SKIP_RESTARTS=1`:
 

@@ -29,8 +29,10 @@
 #   probe completes an SSH key exchange, so data crosses both ways; the host not attached does not reach the vSwitch
 #   address on its own VLAN interface, which its tap does not carry; a probe whose SSH or route fails fails its check
 # - found, not checked: whether data crosses to the vSwitch address without source routing, the reply switched back
-# - a packet a host sends with a source address outside the network's ranges is dropped, and so is IPv6 it sends
-#   through the workstation
+# - a packet a host sends with a source address outside the network's ranges is dropped, and IPv6 it sends through
+#   the workstation is dropped by the network's IPv6 table: the workstation routes the probe's source prefix to the
+#   bridge while it runs, so a strict reverse-path filter, firewalld's included, does not drop it first; tried only
+#   when the workstation forwards IPv6 and has an IPv6 default route
 # - TCP and UDP a host sends from port 1000 to network 8 (203.0.113.1/24) arrive masqueraded, from port 1024 or above,
 #   at a tap of network 8 that this script answers on as the user
 # - a name under `dev.internal` resolves on the workstation, through a DNS server run as the user
@@ -49,7 +51,7 @@
 #
 # It stops, and cleans up, as soon as the daemon does not answer a request or a host VM is not reached. It reloads
 # and restarts firewalld and restarts Docker only when every check before them passed. A request that fails is
-# followed by what the daemon's units logged for it.
+# followed by what the daemon's units logged for it. A check that is not tried is listed in the result, with why.
 #
 # `--br-netfilter` loads the kernel module br_netfilter, which hands what bridges switch to the IPv4 and IPv6
 # firewall rules, as Kubernetes tools do, and unloads it at the end if it was not loaded before. While it is loaded,
@@ -95,6 +97,8 @@ key=$state/id_ed25519
 passed=0 failed=0
 findings=()
 loaded_br_netfilter=false
+# probe_route is the IPv6 prefix the workstation routes to the bridge for the IPv6 probe, while it is routed.
+probe_route=
 pids=() probe='' root_network=''
 
 # shellcheck source=dev-platform/tests/lib/netd.sh
@@ -509,6 +513,7 @@ stop_processes() {
 cleanup() {
   stop_processes
   if [[ -n $probe ]]; then sudo kill "$probe" 2>/dev/null; fi
+  if [[ -n $probe_route ]]; then sudo ip -6 route del "$probe_route" dev "$bridge" 2>/dev/null; fi
   # rmmod, not modprobe -r: that also unloads the bridge module, which deletes every bridge, Docker's included.
   if $loaded_br_netfilter; then sudo rmmod br_netfilter; fi
   if $installed; then
@@ -615,6 +620,8 @@ ip -brief address show | grep "^$bridge" | sed 's/^/      /'
 if $firewalld; then
   check "after creation the interfaces are in the zone by the wildcard alone" zoned_by_wildcard
   sed 's/^/      /' "$state/last.log"
+else
+  findings+=("the interfaces in the zone by the wildcard alone: not tried, firewalld does not run")
 fi
 gate "the requests"
 
@@ -663,6 +670,8 @@ if $firewalld; then
   else
     findings+=("the default zone $(sudo firewall-cmd --get-default-zone) does not open $probe_port/udp: reaching it proves the zone trusted")
   fi
+else
+  findings+=("whether reaching port $probe_port proves the zone trusted: not tried, firewalld does not run")
 fi
 
 say "what the bridge switches between the hosts"
@@ -717,12 +726,20 @@ before=$(dropped ip)
 host_ssh "$(host_address 1)" "ip address add 203.0.113.9/32 dev lo; curl -s -m 3 --interface 203.0.113.9 -o /dev/null http://1.1.1.1/; ip address del 203.0.113.9/32 dev lo"
 check "a packet from host 1 with a source outside the network's ranges is dropped" test "$(dropped ip)" -gt "$before"
 bridge_ipv6=$(ip -6 -o address show dev "$bridge" scope link | awk '{ sub(/\/.*/, "", $4); print $4; exit }')
-if [[ $(sysctl -n net.ipv6.conf.all.forwarding) != 1 || -z $(ip -6 route show default) || -z $bridge_ipv6 ]]; then
-  say "IPv6 through the workstation: not tried, it forwards or routes none"
+if [[ $(sysctl -n net.ipv6.conf.all.forwarding) != 1 ]]; then
+  findings+=("IPv6 that host 1 sends through the workstation: not tried, the workstation does not forward IPv6")
+elif [[ -z $(ip -6 route show default) ]]; then
+  findings+=("IPv6 that host 1 sends through the workstation: not tried, the workstation has no IPv6 default route")
+elif [[ -z $bridge_ipv6 ]]; then
+  findings+=("IPv6 that host 1 sends through the workstation: not tried, the bridge has no IPv6 link-local address")
 else
+  # The route back to the probe's source lets the packet past a strict reverse-path filter, firewalld's included.
+  probe_route=2001:db8:a8::/64
+  sudo ip -6 route add "$probe_route" dev "$bridge"
   before=$(dropped ip6)
   host_ssh "$(host_address 1)" "dev=\$(ip -o -4 route show default | awk '{ print \$5; exit }'); ip -6 address add 2001:db8:a8::1/64 dev \$dev nodad; ip -6 route add default via $bridge_ipv6 dev \$dev; curl -s -m 3 -o /dev/null 'http://[2606:4700:4700::1111]/'; ip -6 route del default via $bridge_ipv6 dev \$dev; ip -6 address del 2001:db8:a8::1/64 dev \$dev"
   check "IPv6 that host 1 sends through the workstation is dropped" test "$(dropped ip6)" -gt "$before"
+  sudo ip -6 route del "$probe_route" dev "$bridge" && probe_route=
 fi
 check "host 1 still reaches the internet by name" host_ssh "$(host_address 1)" "curl -sS -m 20 -o /dev/null https://deb.debian.org/"
 
@@ -945,6 +962,7 @@ check_not "they made nothing of network $network" network_left "$network"
 say "removing the daemon"
 if $keep; then
   say "skipped: --keep"
+  findings+=("removing the daemon and restoring firewalld's zones: not tried, --keep")
 elif network_left "$far" || network_left "$network"; then
   fail "the daemon stays installed: a network is left, which the cleanup shows"
 else
@@ -954,6 +972,8 @@ else
     check "firewalld's zones hold the a8s interfaces they held before, at runtime ($(a8s_bindings | paste -sd ' '))" \
       test "$(a8s_bindings | sort)" = "$zones_before"
     check "and permanently ($(a8s_bindings --permanent | paste -sd ' '))" test "$(a8s_bindings --permanent | sort)" = "$zones_before_permanent"
+  else
+    findings+=("firewalld's zones restored after removal: not tried, firewalld does not run")
   fi
 fi
 

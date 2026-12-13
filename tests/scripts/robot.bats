@@ -300,6 +300,28 @@ EOF
   "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only topology-schema
 }
 
+@test "host probe names a disk by its wwn- link, else its scsi- link, when it has no other" {
+  sed_i 's/^ata-EXAMPLE_HDD_2TB_S0000001 sda$/scsi-35000c500a0000001 sda\nwwn-0x5000c500a0000001 sda/; s/^ata-EXAMPLE_HDD_2TB_S0000002 sdb$/scsi-35000c500a0000002 sdb/' "$STUB_SSH_OUTPUT"
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9
+  [ "$status" -eq 0 ]
+  [ "$(yq -o json -I0 '[.hardware.drives[].id]' <<<"$output")" = '["nvme-EXAMPLE_NVME_512GB_S0000001","scsi-35000c500a0000002","wwn-0x5000c500a0000001"]' ]
+}
+
+@test "host probe prefers a link other than wwn- and scsi- when a disk has one" {
+  sed_i 's/^ata-EXAMPLE_HDD_2TB_S0000001 sda$/wwn-0x5000c500a0000001 sda\nscsi-35000c500a0000001 sda\nata-EXAMPLE_HDD_2TB_S0000001 sda/' "$STUB_SSH_OUTPUT"
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9
+  [ "$status" -eq 0 ]
+  [ "$(yq '.hardware.drives[0].id' <<<"$output")" = ata-EXAMPLE_HDD_2TB_S0000001 ]
+}
+
+@test "host probe fails naming a disk that has no link, and writes nothing" {
+  sed_i '/^ata-EXAMPLE_HDD_2TB_S0000002 sdb$/d' "$STUB_SSH_OUTPUT"
+  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9 --write
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"disk sdb has no link in /dev/disk/by-id"* ]]
+  [ ! -e "$fx/topology/hosts/host-9.yaml" ]
+}
+
 @test "host probe trusts the rescue system's host key for its own connection only" {
   run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9
   [ "$status" -eq 0 ]

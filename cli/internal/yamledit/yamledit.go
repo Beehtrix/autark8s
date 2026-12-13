@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -130,4 +131,39 @@ func ensure(m *yaml.Node, key string, kind yaml.Kind, what string) (*yaml.Node, 
 	v := &yaml.Node{Kind: kind}
 	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: key}, v)
 	return v, nil
+}
+
+// EndOfMapping returns the byte offset of the end of the last line a block mapping holds, and the column
+// its keys start at. It fails for a mapping written in flow style or ending in a multi-line value.
+func EndOfMapping(doc []byte, m *yaml.Node) (offset, indent int, err error) {
+	if m.Kind != yaml.MappingNode || m.Style&yaml.FlowStyle != 0 || len(m.Content) == 0 {
+		return 0, 0, fmt.Errorf("line %d: expected a block mapping", m.Line)
+	}
+	last := lastNode(m)
+	if last.Kind != yaml.ScalarNode || last.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 || strings.Contains(last.Value, "\n") || last.Style&yaml.FlowStyle != 0 {
+		return 0, 0, fmt.Errorf("line %d: the mapping ends in a value that is not one line", last.Line)
+	}
+	offset = 0
+	for line := 1; line <= last.Line; line++ {
+		i := bytes.IndexByte(doc[offset:], '\n')
+		if i < 0 {
+			if line != last.Line {
+				return 0, 0, fmt.Errorf("line %d is not in the file", last.Line)
+			}
+			return len(doc), m.Content[0].Column - 1, nil
+		}
+		if line == last.Line {
+			return offset + i, m.Content[0].Column - 1, nil
+		}
+		offset += i + 1
+	}
+	return offset, m.Content[0].Column - 1, nil
+}
+
+// lastNode returns the last node of n in the file: the deepest last child.
+func lastNode(n *yaml.Node) *yaml.Node {
+	for len(n.Content) > 0 {
+		n = n.Content[len(n.Content)-1]
+	}
+	return n
 }

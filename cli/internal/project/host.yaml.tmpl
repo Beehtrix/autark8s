@@ -9,7 +9,7 @@ preallocate_memory: true
 # exclusive: CPUs a VM can have to itself. shared: the CPUs every other VM runs on.
 cpus:
   exclusive: []
-  shared: [{{ range $i, $cpu := .Hardware.CPUs }}{{ if $i }}, {{ end }}{{ $cpu }}{{ end }}]
+  shared: [{{ range $i, $cpu := .CPUs }}{{ if $i }}, {{ end }}{{ $cpu }}{{ end }}]
 {{ template "hardware" .Hardware }}
 {{- define "hardware" }}hardware:
   memory_mib: {{ .MemoryMiB }}
