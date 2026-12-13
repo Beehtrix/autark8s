@@ -30,107 +30,107 @@ var DefaultLimits = serve.Limits{Idle: 30 * time.Second, Read: 15 * time.Second,
 // NewHandler serves the engine's requests. Each runs to its end or its timeout, whether or not the caller stays.
 func NewHandler(e *Engine) http.Handler {
 	routes := serve.NewRoutes(DefaultLimits, serve.RouteOptions{Body: 256 << 10, Source: protocol.SourceEngine})
-	routes.Handle("GET /v1/version", requestTimeout, func(*http.Request) (any, error) {
+	routes.Handle("GET /v1/version", func(*http.Request) (any, error) {
 		return protocol.Version{Protocol: protocol.ProtocolVersion, Engine: build()}, nil
 	})
-	routes.Handle("/", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("/", func(r *http.Request) (any, error) {
 		return nil, fail(protocol.CodeNotFound, "the engine has no request %s %s: it may be older than this client (GET %s says its version)",
 			r.Method, r.URL.Path, protocol.VersionPath)
 	})
-	routes.Handle("GET /v1/namespaces", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("GET /v1/namespaces", func(r *http.Request) (any, error) {
 		namespaces, err := e.List(r.Context())
 		return protocol.NamespaceList{Namespaces: namespaces}, err
 	})
-	routes.Handle("GET /v1/namespaces/{name}", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("GET /v1/namespaces/{name}", func(r *http.Request) (any, error) {
 		return e.Get(r.Context(), r.PathValue("name"))
 	})
-	routes.Handle("PUT /v1/namespaces/{name}", pullTimeout, func(r *http.Request) (any, error) {
+	routes.HandleWithin("PUT /v1/namespaces/{name}", pullTimeout, func(r *http.Request) (any, error) {
 		var spec protocol.NamespaceSpec
 		if err := routes.ReadBody(r, &spec); err != nil {
 			return nil, err
 		}
 		return e.Create(r.Context(), r.PathValue("name"), spec)
 	})
-	routes.Handle("DELETE /v1/namespaces/{name}", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("DELETE /v1/namespaces/{name}", func(r *http.Request) (any, error) {
 		return nil, e.Remove(r.Context(), r.PathValue("name"))
 	})
-	routes.Handle("PUT /v1/namespaces/{name}/network", pullTimeout, func(r *http.Request) (any, error) {
+	routes.HandleWithin("PUT /v1/namespaces/{name}/network", pullTimeout, func(r *http.Request) (any, error) {
 		return e.MakeNetwork(r.Context(), r.PathValue("name"))
 	})
-	routes.Handle("GET /v1/servers", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("GET /v1/servers", func(r *http.Request) (any, error) {
 		servers, err := e.Servers(r.Context(), r.URL.Query().Get("namespace"))
 		return protocol.ServerList{Servers: servers}, err
 	})
-	routes.Handle("POST /v1/servers", copyTimeout, func(r *http.Request) (any, error) {
+	routes.HandleWithin("POST /v1/servers", copyTimeout, func(r *http.Request) (any, error) {
 		var spec protocol.ServerSpec
 		if err := routes.ReadBody(r, &spec); err != nil {
 			return nil, err
 		}
 		return e.CreateServer(r.Context(), spec)
 	})
-	routes.Handle("GET /v1/servers/{id}", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("GET /v1/servers/{id}", func(r *http.Request) (any, error) {
 		return e.Server(r.Context(), r.PathValue("id"))
 	})
-	routes.Handle("DELETE /v1/servers/{id}", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("DELETE /v1/servers/{id}", func(r *http.Request) (any, error) {
 		return nil, e.RemoveServer(r.Context(), r.PathValue("id"))
 	})
-	routes.Handle("POST /v1/servers/{id}/start", copyTimeout, func(r *http.Request) (any, error) {
+	routes.HandleWithin("POST /v1/servers/{id}/start", copyTimeout, func(r *http.Request) (any, error) {
 		return e.StartServer(r.Context(), r.PathValue("id"))
 	})
-	routes.Handle("POST /v1/servers/{id}/stop", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("POST /v1/servers/{id}/stop", func(r *http.Request) (any, error) {
 		return e.StopServer(r.Context(), r.PathValue("id"))
 	})
-	routes.Handle("POST /v1/servers/{id}/reset", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("POST /v1/servers/{id}/reset", func(r *http.Request) (any, error) {
 		return e.ResetServer(r.Context(), r.PathValue("id"))
 	})
-	routes.Handle("GET /v1/vswitches", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("GET /v1/vswitches", func(r *http.Request) (any, error) {
 		switches, err := e.VSwitches(r.Context(), r.URL.Query().Get("namespace"))
 		return protocol.ProviderVSwitchList{VSwitches: switches}, err
 	})
-	routes.Handle("POST /v1/vswitches", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("POST /v1/vswitches", func(r *http.Request) (any, error) {
 		var spec protocol.ProviderVSwitchSpec
 		if err := routes.ReadBody(r, &spec); err != nil {
 			return nil, err
 		}
 		return e.CreateVSwitch(r.Context(), spec)
 	})
-	routes.Handle("GET /v1/vswitches/{id}", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("GET /v1/vswitches/{id}", func(r *http.Request) (any, error) {
 		return e.VSwitch(r.Context(), r.PathValue("id"))
 	})
-	routes.Handle("DELETE /v1/vswitches/{id}", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("DELETE /v1/vswitches/{id}", func(r *http.Request) (any, error) {
 		return nil, e.RemoveVSwitch(r.Context(), r.PathValue("id"))
 	})
-	routes.Handle("PUT /v1/vswitches/{id}/servers/{server}", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("PUT /v1/vswitches/{id}/servers/{server}", func(r *http.Request) (any, error) {
 		return e.Attach(r.Context(), r.PathValue("id"), r.PathValue("server"))
 	})
-	routes.Handle("DELETE /v1/vswitches/{id}/servers/{server}", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("DELETE /v1/vswitches/{id}/servers/{server}", func(r *http.Request) (any, error) {
 		return e.Detach(r.Context(), r.PathValue("id"), r.PathValue("server"))
 	})
-	routes.Handle("GET /v1/services", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("GET /v1/services", func(r *http.Request) (any, error) {
 		services, err := e.Services(r.Context(), r.URL.Query().Get("namespace"))
 		return protocol.ServiceList{Services: services}, err
 	})
-	routes.Handle("GET /v1/namespaces/{name}/services/{kind}", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("GET /v1/namespaces/{name}/services/{kind}", func(r *http.Request) (any, error) {
 		return e.Service(r.Context(), r.PathValue("name"), protocol.ServiceKind(r.PathValue("kind")))
 	})
-	routes.Handle("POST /v1/namespaces/{name}/services/{kind}/start", pullTimeout, func(r *http.Request) (any, error) {
+	routes.HandleWithin("POST /v1/namespaces/{name}/services/{kind}/start", pullTimeout, func(r *http.Request) (any, error) {
 		return e.StartService(r.Context(), r.PathValue("name"), protocol.ServiceKind(r.PathValue("kind")))
 	})
-	routes.Handle("POST /v1/namespaces/{name}/services/{kind}/stop", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("POST /v1/namespaces/{name}/services/{kind}/stop", func(r *http.Request) (any, error) {
 		return e.StopService(r.Context(), r.PathValue("name"), protocol.ServiceKind(r.PathValue("kind")))
 	})
-	routes.Handle("DELETE /v1/namespaces/{name}/services/{kind}", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("DELETE /v1/namespaces/{name}/services/{kind}", func(r *http.Request) (any, error) {
 		return nil, e.RemoveService(r.Context(), r.PathValue("name"), protocol.ServiceKind(r.PathValue("kind")))
 	})
-	routes.Handle("GET /v1/namespaces/{name}/zones", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("GET /v1/namespaces/{name}/zones", func(r *http.Request) (any, error) {
 		zones, err := e.Zones(r.Context(), r.PathValue("name"))
 		return protocol.ZoneList{Zones: zones}, err
 	})
-	routes.Handle("PUT /v1/namespaces/{name}/zones/{zone}", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("PUT /v1/namespaces/{name}/zones/{zone}", func(r *http.Request) (any, error) {
 		zones, err := e.AddZone(r.Context(), r.PathValue("name"), r.PathValue("zone"))
 		return protocol.ZoneList{Zones: zones}, err
 	})
-	routes.Handle("DELETE /v1/namespaces/{name}/zones/{zone}", requestTimeout, func(r *http.Request) (any, error) {
+	routes.Handle("DELETE /v1/namespaces/{name}/zones/{zone}", func(r *http.Request) (any, error) {
 		zones, err := e.RemoveZone(r.Context(), r.PathValue("name"), r.PathValue("zone"))
 		return protocol.ZoneList{Zones: zones}, err
 	})

@@ -7,12 +7,13 @@ package engine
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-func TestADetachTheNetworkDaemonFindsNothingOfItsOwnForIsDetached(t *testing.T) {
+func TestADetachTheNetworkDaemonRefusesFailsAndLeavesTheServerAttached(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	v := w.mustVSwitch("dev", "", 4000, "192.0.2.1/25")
@@ -21,12 +22,12 @@ func TestADetachTheNetworkDaemonFindsNothingOfItsOwnForIsDetached(t *testing.T) 
 		t.Fatal(err)
 	}
 	w.netd.detachFailure = &protocol.Error{Code: protocol.CodeNotFound, Message: "network 0 has no vSwitch 4000"}
-	detached, err := w.client.Detach(context.Background(), v.ID, s.ID)
-	if err != nil || len(detached.Servers) != 0 {
-		t.Fatalf("detach: %+v, %v", detached, err)
+	_, err := w.client.Detach(context.Background(), v.ID, s.ID)
+	if code(err) != protocol.CodeNotFound || source(err) != protocol.SourceNetd || !strings.Contains(err.Error(), "has no vSwitch 4000") {
+		t.Fatalf("detach: %v", err)
 	}
-	if shown := w.showServer(s.ID); len(shown.VSwitches) != 0 {
-		t.Fatalf("the server still shows %v", shown.VSwitches)
+	if shown := w.showServer(s.ID); len(shown.VSwitches) != 1 {
+		t.Fatalf("the server shows %v", shown.VSwitches)
 	}
 }
 

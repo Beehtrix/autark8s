@@ -33,7 +33,7 @@ func NewHandler(m *Manager) http.Handler {
 		return fmt.Sprintf(" uid=%d", uid)
 	}})
 	handle := func(pattern string, request func(r *http.Request, uid uint32) (any, error)) {
-		routes.Handle(pattern, requestTimeout, func(r *http.Request) (any, error) {
+		routes.Handle(pattern, func(r *http.Request) (any, error) {
 			uid, known := r.Context().Value(peerUID{}).(uint32)
 			if !known {
 				return nil, fail(protocol.CodeRefused, "the caller's user is not known")

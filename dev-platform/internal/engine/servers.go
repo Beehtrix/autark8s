@@ -159,9 +159,7 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 		return protocol.Server{}, err
 	}
 	if !found {
-		e.mu.Unlock()
-		imageErr := e.firstRead(ctx, spec)
-		e.mu.Lock()
+		imageErr := e.unlocked(func() error { return e.firstRead(ctx, spec) })
 		if err := ctx.Err(); err != nil {
 			return protocol.Server{}, requestEnded(spec.Image, err)
 		}
@@ -194,17 +192,8 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 			return protocol.Server{}, err
 		}
 	}
-	claimed, err := e.claimCopy(r)
-	if err != nil {
+	if r, err = e.withDrive(ctx, r); err != nil {
 		return protocol.Server{}, err
-	}
-	if claimed {
-		e.mu.Unlock()
-		copyErr := e.copyDrive(ctx, r.ID, r.Spec.Image, r.Spec.Drives[0].CapacityGiB)
-		e.mu.Lock()
-		if r, err = e.afterCopy(ctx, r.ID, copyErr); err != nil {
-			return protocol.Server{}, err
-		}
 	}
 	if err := e.prepare(ctx, &r); err != nil {
 		return protocol.Server{}, err
@@ -264,6 +253,25 @@ func (e *Engine) prepare(ctx context.Context, r *serverRecord) error {
 	return nil
 }
 
+// withDrive copies the image onto a server's first drive when its creation still lacks it, releasing the lock during
+// the copy; called with e.mu held, it returns with e.mu held and the record read again.
+func (e *Engine) withDrive(ctx context.Context, r serverRecord) (serverRecord, error) {
+	claimed, err := e.claimCopy(r)
+	if err != nil || !claimed {
+		return r, err
+	}
+	defer delete(e.copying, r.ID)
+	copyErr := e.unlocked(func() error { return e.copyDrive(ctx, r.ID, r.Spec.Image, r.Spec.Drives[0].CapacityGiB) })
+	return e.afterCopy(ctx, r.ID, copyErr)
+}
+
+// unlocked runs f without e.mu, which it is called with and returns with, even when f panics.
+func (e *Engine) unlocked(f func() error) error {
+	e.mu.Unlock()
+	defer e.mu.Lock()
+	return f()
+}
+
 // claimCopy claims the copy of the image onto a server's first drive for this request, when its creation still lacks
 // that drive, and refuses a server whose copy another request holds.
 func (e *Engine) claimCopy(r serverRecord) (bool, error) {
@@ -280,11 +288,10 @@ func (e *Engine) claimCopy(r serverRecord) (bool, error) {
 	return true, nil
 }
 
-// afterCopy gives up a server's copy claim and reads its record again, answering the copy's error when it is still
+// afterCopy reads a server's record again after its copy, answering the copy's error when it is still
 // recorded. A server removed meanwhile loses the folder its copy may have made again. It runs on when the request's
 // time has ended or its caller has gone.
 func (e *Engine) afterCopy(ctx context.Context, id string, copyErr error) (serverRecord, error) {
-	delete(e.copying, id)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), afterCopyTimeout)
 	defer cancel()
 	r, found, err := e.store.server(ctx, id)
@@ -601,17 +608,8 @@ func (e *Engine) StartServer(ctx context.Context, id string) (protocol.Server, e
 	if err != nil {
 		return protocol.Server{}, err
 	}
-	claimed, err := e.claimCopy(r)
-	if err != nil {
+	if r, err = e.withDrive(ctx, r); err != nil {
 		return protocol.Server{}, err
-	}
-	if claimed {
-		e.mu.Unlock()
-		copyErr := e.copyDrive(ctx, r.ID, r.Spec.Image, r.Spec.Drives[0].CapacityGiB)
-		e.mu.Lock()
-		if r, err = e.afterCopy(ctx, r.ID, copyErr); err != nil {
-			return protocol.Server{}, err
-		}
 	}
 	if err := e.prepare(ctx, &r); err != nil {
 		return protocol.Server{}, err

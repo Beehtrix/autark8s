@@ -35,9 +35,9 @@ func failure(t *testing.T, recorder *httptest.ResponseRecorder) *protocol.Error 
 }
 
 func TestARouteAnswersItsValueOrNoContent(t *testing.T) {
-	routes := NewRoutes(Limits{Read: time.Second}, RouteOptions{Body: 1 << 10})
-	routes.Handle("GET /value", time.Minute, func(*http.Request) (any, error) { return map[string]int{"n": 1}, nil })
-	routes.Handle("DELETE /value", time.Minute, func(*http.Request) (any, error) { return nil, nil })
+	routes := NewRoutes(Limits{Read: time.Second, Work: time.Minute}, RouteOptions{Body: 1 << 10})
+	routes.Handle("GET /value", func(*http.Request) (any, error) { return map[string]int{"n": 1}, nil })
+	routes.Handle("DELETE /value", func(*http.Request) (any, error) { return nil, nil })
 
 	got := send(routes, "GET", "/value", "")
 	if got.Code != http.StatusOK || got.Header().Get("Content-Type") != "application/json" || strings.TrimSpace(got.Body.String()) != `{"n":1}` {
@@ -49,10 +49,10 @@ func TestARouteAnswersItsValueOrNoContent(t *testing.T) {
 }
 
 func TestARouteAnswersItsFailureAsTheErrorBody(t *testing.T) {
-	routes := NewRoutes(Limits{Read: time.Second}, RouteOptions{Body: 1 << 10})
+	routes := NewRoutes(Limits{Read: time.Second, Work: time.Minute}, RouteOptions{Body: 1 << 10})
 	refused := &protocol.Error{Code: protocol.CodeConflict, Message: "taken", Source: protocol.SourceNetd}
-	routes.Handle("PUT /refused", time.Minute, func(*http.Request) (any, error) { return nil, refused })
-	routes.Handle("PUT /broken", time.Minute, func(*http.Request) (any, error) { return nil, errors.New("disk full") })
+	routes.Handle("PUT /refused", func(*http.Request) (any, error) { return nil, refused })
+	routes.Handle("PUT /broken", func(*http.Request) (any, error) { return nil, errors.New("disk full") })
 
 	got := send(routes, "PUT", "/refused", "")
 	if f := failure(t, got); got.Code != http.StatusConflict || *f != *refused {
@@ -65,8 +65,8 @@ func TestARouteAnswersItsFailureAsTheErrorBody(t *testing.T) {
 }
 
 func TestReadBodyRefusesWhatTheValueDoesNotHold(t *testing.T) {
-	routes := NewRoutes(Limits{Read: time.Second}, RouteOptions{Body: 32, Source: protocol.SourceEngine})
-	routes.Handle("PUT /spec", time.Minute, func(r *http.Request) (any, error) {
+	routes := NewRoutes(Limits{Read: time.Second, Work: time.Minute}, RouteOptions{Body: 32, Source: protocol.SourceEngine})
+	routes.Handle("PUT /spec", func(r *http.Request) (any, error) {
 		var spec struct {
 			Name string `json:"name"`
 		}
@@ -89,8 +89,8 @@ func TestReadBodyRefusesWhatTheValueDoesNotHold(t *testing.T) {
 	}
 }
 
-func TestEachRouteWorksWithinItsOwnTimeout(t *testing.T) {
-	routes := NewRoutes(Limits{Read: time.Second}, RouteOptions{Body: 1 << 10})
+func TestARouteWorksWithinItsOwnTimeoutOrElseWithinLimitsWork(t *testing.T) {
+	routes := NewRoutes(Limits{Read: time.Second, Work: 2 * time.Minute}, RouteOptions{Body: 1 << 10})
 	left := func(r *http.Request) (any, error) {
 		deadline, ok := r.Context().Deadline()
 		if !ok {
@@ -98,9 +98,9 @@ func TestEachRouteWorksWithinItsOwnTimeout(t *testing.T) {
 		}
 		return time.Until(deadline).Round(time.Minute).String(), nil
 	}
-	routes.Handle("POST /things", 30*time.Minute, left)
-	routes.Handle("POST /things/{id}/start", time.Minute, left)
-	for path, want := range map[string]string{"/things": `"30m0s"`, "/things/x/start": `"1m0s"`} {
+	routes.HandleWithin("POST /things", 30*time.Minute, left)
+	routes.Handle("POST /things/{id}/start", left)
+	for path, want := range map[string]string{"/things": `"30m0s"`, "/things/x/start": `"2m0s"`} {
 		if got := send(routes, "POST", path, ""); strings.TrimSpace(got.Body.String()) != want {
 			t.Errorf("%s works for %s, want %s", path, got.Body, want)
 		}
@@ -111,8 +111,8 @@ func TestARequestIsLoggedOnOneLineWithItsCaller(t *testing.T) {
 	var logged bytes.Buffer
 	log.SetOutput(&logged)
 	defer log.SetOutput(os.Stderr)
-	routes := NewRoutes(Limits{Read: time.Second}, RouteOptions{Body: 1 << 10, Caller: func(*http.Request) string { return " uid=7" }})
-	routes.Handle("PUT /refused", time.Minute, func(*http.Request) (any, error) {
+	routes := NewRoutes(Limits{Read: time.Second, Work: time.Minute}, RouteOptions{Body: 1 << 10, Caller: func(*http.Request) string { return " uid=7" }})
+	routes.Handle("PUT /refused", func(*http.Request) (any, error) {
 		return nil, &protocol.Error{Code: protocol.CodeRefused, Message: "not yours"}
 	})
 	send(routes, "PUT", "/refused", "")

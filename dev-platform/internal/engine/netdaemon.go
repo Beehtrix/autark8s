@@ -23,7 +23,7 @@ type Networks interface {
 	CreateVSwitch(ctx context.Context, network, vlan int, spec protocol.VSwitchSpec) (protocol.VSwitch, error)
 	RemoveVSwitch(ctx context.Context, network, vlan int) error
 	Attach(ctx context.Context, network, vlan, host int) error
-	// Detach removes a vSwitch's VLAN from a host's uplink; an attachment already gone is removed.
+	// Detach removes a vSwitch's VLAN from a host's uplink.
 	Detach(ctx context.Context, network, vlan, host int) error
 	RouteDomain(ctx context.Context, network int, domain string, resolver netip.AddrPort) error
 	// RemoveDomain stops routing a domain; one not routed, or a network gone, is done.
@@ -67,13 +67,8 @@ func (n netd) Attach(ctx context.Context, network, vlan, host int) error {
 	return fromNetworkDaemon(n.client.Attach(ctx, network, vlan, host))
 }
 
-// Detach answers success when the daemon finds no vSwitch or uplink of its own to detach.
 func (n netd) Detach(ctx context.Context, network, vlan, host int) error {
-	err := fromNetworkDaemon(n.client.Detach(ctx, network, vlan, host))
-	if errorCode(err) == protocol.CodeNotFound {
-		return nil
-	}
-	return err
+	return fromNetworkDaemon(n.client.Detach(ctx, network, vlan, host))
 }
 
 func (n netd) RouteDomain(ctx context.Context, network int, domain string, resolver netip.AddrPort) error {

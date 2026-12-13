@@ -247,8 +247,13 @@ func (f *fakeNetd) vswitchHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.mu.Unlock()
+	// detach: a detach of an attachment whose network, vSwitch or uplink is gone is done, as netd answers it.
+	detach := kind == "attachment" && r.Method == http.MethodDelete
 	n, ok := f.networks[network]
 	switch {
+	case !ok && detach:
+		w.WriteHeader(http.StatusNoContent)
+		return
 	case !ok:
 		refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d does not exist", network)})
 		return
@@ -292,15 +297,7 @@ func (f *fakeNetd) vswitchHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad host", http.StatusBadRequest)
 		return
 	}
-	if _, ok := f.vswitches[network][vlan]; !ok {
-		refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d has no vSwitch %d", network, vlan)})
-		return
-	}
-	if !f.uplinks[network][host] {
-		refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d has no uplink for host %d", network, host)})
-		return
-	}
-	if r.Method == http.MethodDelete {
+	if detach {
 		if e := f.detachFailure; e != nil {
 			f.detachFailure = nil
 			refuse(e)
@@ -308,6 +305,14 @@ func (f *fakeNetd) vswitchHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(f.attached[network][vlan], host)
 		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if _, ok := f.vswitches[network][vlan]; !ok {
+		refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d has no vSwitch %d", network, vlan)})
+		return
+	}
+	if !f.uplinks[network][host] {
+		refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d has no uplink for host %d", network, host)})
 		return
 	}
 	if e := f.attachFailure; e != nil {

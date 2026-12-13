@@ -134,9 +134,9 @@ func TestAConnectionOverTheLimitIsClosed(t *testing.T) {
 }
 
 func TestARequestWhoseBodyNeverComesIsCutOff(t *testing.T) {
-	limits := Limits{Idle: time.Minute, Read: 200 * time.Millisecond}
+	limits := Limits{Idle: time.Minute, Read: 200 * time.Millisecond, Work: time.Minute}
 	routes := NewRoutes(limits, RouteOptions{Body: 1 << 10})
-	routes.Handle("PUT /thing", time.Minute, func(r *http.Request) (any, error) {
+	routes.Handle("PUT /thing", func(r *http.Request) (any, error) {
 		var into struct{}
 		return nil, routes.ReadBody(r, &into)
 	})
@@ -159,7 +159,7 @@ func TestARequestWhoseBodyNeverComesIsCutOff(t *testing.T) {
 func TestARouteThatWorksPastTheServersWriteTimeoutIsAnswered(t *testing.T) {
 	limits := Limits{Idle: time.Minute, Read: 100 * time.Millisecond, Work: 100 * time.Millisecond}
 	routes := NewRoutes(limits, RouteOptions{Body: 1 << 10})
-	routes.Handle("POST /copy", 5*time.Second, func(*http.Request) (any, error) {
+	routes.HandleWithin("POST /copy", 5*time.Second, func(*http.Request) (any, error) {
 		time.Sleep(600 * time.Millisecond)
 		return "copied", nil
 	})

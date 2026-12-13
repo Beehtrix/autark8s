@@ -31,16 +31,24 @@ type RouteOptions struct {
 type Routes struct {
 	mux     *http.ServeMux
 	send    time.Duration
+	work    time.Duration
 	options RouteOptions
 }
 
-// NewRoutes returns routes with no route yet, whose answers a caller has limits.Read to take once their work ends.
+// NewRoutes returns routes with no route yet, working within limits.Work unless a route sets its own timeout, whose
+// answers a caller has limits.Read to take once their work ends.
 func NewRoutes(limits Limits, options RouteOptions) *Routes {
-	return &Routes{mux: http.NewServeMux(), send: limits.Read, options: options}
+	return &Routes{mux: http.NewServeMux(), send: limits.Read, work: limits.Work, options: options}
 }
 
-// Handle routes a pattern to a request working for at most timeout, answering its value as JSON or its error's body.
-func (rt *Routes) Handle(pattern string, timeout time.Duration, request func(r *http.Request) (any, error)) {
+// Handle routes a pattern to a request working for at most the routes' Limits.Work.
+func (rt *Routes) Handle(pattern string, request func(r *http.Request) (any, error)) {
+	rt.HandleWithin(pattern, rt.work, request)
+}
+
+// HandleWithin routes a pattern to a request working for at most timeout, answering its value as JSON or its error's
+// body.
+func (rt *Routes) HandleWithin(pattern string, timeout time.Duration, request func(r *http.Request) (any, error)) {
 	rt.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
 		defer cancel()

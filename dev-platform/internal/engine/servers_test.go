@@ -450,6 +450,33 @@ func TestACreateWhoseServerIsMadeWhileItReadsItsImageAnswersThatServer(t *testin
 	}
 }
 
+func TestAPanicWhileTheLockIsReleasedLeavesTheEngineAnsweringTheNextRequest(t *testing.T) {
+	for name, during := range map[string]func(w *world, spec protocol.ServerSpec, path string) bool{
+		"the first read": func(_ *world, spec protocol.ServerSpec, path string) bool { return path == spec.Image },
+		"the copy": func(w *world, _ protocol.ServerSpec, path string) bool {
+			return strings.HasPrefix(path, w.serverHost.Dir)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.mustCreate("dev", "198.51.100.1/24")
+			spec := w.spec("dev", "web", "198.51.100.10")
+			w.images.reading = func(path string) {
+				if during(w, spec, path) {
+					w.images.reading = nil
+					panic("the image could not be read")
+				}
+			}
+			if _, err := w.client.CreateServer(context.Background(), spec); err == nil {
+				t.Fatal("the create whose read panicked answered success")
+			}
+			if s := w.mustServer(spec); s.State != protocol.ServerCreated {
+				t.Fatalf("the create after the panic: %+v", s)
+			}
+		})
+	}
+}
+
 func TestARepeatedCreateAnswersTheServer(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
