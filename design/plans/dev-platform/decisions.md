@@ -436,3 +436,13 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 - **Decided (Ahmed):** one of the services is an OCI registry, which serves the platform to Flux. Closes Q15.
 - **Decided (Ahmed):** the `rfc2136` DNS variant, the issuer's ACME server and CA bundle as settings, and trust for a private CA are additions to autark8s, not parts of the dev platform. They are tracked as the platform's own issues.
 - **Not decided:** which software the registry is, and whether it also mirrors the public registries.
+
+## 2026-12-13: three unpushed commits were redone once
+
+- **Decided (Ahmed, on the lead's recommendation):** on #370 a worker redid three local commits that had never been pushed, because one of them held a test without its code and the pre-push hook tests every commit. The final tree is the same.
+- **Scope:** this one case. The rule stays: commits are not rewritten, unpushed ones included, and a hook is not skipped.
+
+## 2026-12-13: IPv6 stays out
+
+- **Decided (Ahmed, on the lead's recommendation):** the dev platform stays IPv4 only, and the root daemon keeps dropping the IPv6 a network forwards. Supporting IPv6 was weighed against that and not taken: autark8s configures no IPv6 on hosts or clusters, so nothing would use it.
+- **Revisit when:** autark8s gains IPv6 for hosts or clusters.
