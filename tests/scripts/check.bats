@@ -2020,19 +2020,6 @@ web_docs_alert() {
   }
 }
 
-@test "web-docs fails for a route or a was: that is releases or under it" {
-  web_docs_tree
-  yq -i '.sections[1].route = "releases"' "$fx/web-docs/nav.yaml"
-  run autark8s_check --root "$fx" --only web-docs
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"reserved for the generated releases"* ]]
-  web_docs_tree
-  yq -i '.sections[1].pages[0].was = ["releases/v0-1"]' "$fx/web-docs/nav.yaml"
-  run autark8s_check --root "$fx" --only web-docs
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"was: releases/v0-1"*"reserved"* ]]
-}
-
 @test "web-docs fails for a section with an index and no route" {
   web_docs_tree
   yq -i 'del(.sections[1].route)' "$fx/web-docs/nav.yaml"

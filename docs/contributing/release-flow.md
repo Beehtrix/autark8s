@@ -147,7 +147,8 @@ Each `*.asc` file in `.github/release-signing-keys/` is the public key of one pe
 The website builds its docs from published full releases only: one set per minor line, from the line's newest patch. The newest line is `latest`. A candidate never reaches it, and neither does `main`: a docs change shows on the website with the first release that holds it.
 
 - **A patch to an older line rebuilds that line's docs.** With v1.0.2 out, v0.0.5 replaces the v0.0 docs with v0.0.5's; `latest` stays v1.0.2.
-- **Each set is built from its own tag:** its pages, its release notes and its `@AUTARK8S_TAG@`.
+- **Each set is built from its own tag:** its pages and its `@AUTARK8S_TAG@`.
+- **The releases page is not part of a set.** It lists every published full release and links each to its GitHub release.
 - **The `website` job starts the rebuild,** and the website also rebuilds once a day, so a release whose job failed still reaches it.
 
 ### A dry run

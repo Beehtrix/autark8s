@@ -11,7 +11,7 @@ The `web-docs` check keeps it true. It runs with `autark8s-check`, and it fails 
 - Pages are Markdown files under `docs/` and `design/`.
 - A page that exists only on the website goes under `web-docs/`. It follows the same rules as a page in `docs/`.
 - A page's default label is its first `#` heading.
-- Releases are not in `nav.yaml`. The site generates them from `docs/releases/` and puts them last.
+- The release notes in `docs/releases/` are not pages: `nav.yaml` excludes them. Each is its GitHub release's description, and the website's releases page links to those.
 
 ## `nav.yaml`
 
@@ -70,7 +70,6 @@ exclude:
 - A section's or group's `index` takes the route of its parent.
 - A file appears once. Two pages cannot share a route.
 - A `was:` cannot be the route of a live page, and cannot be on two pages.
-- `releases` and every route under it are reserved for the generated releases. No page route or `was:` may be one.
 
 ## The check
 
@@ -81,7 +80,6 @@ exclude:
 - a page or an index listed in `nav.yaml` does not exist;
 - a file is listed twice, or two pages have the same route;
 - a `was:` is the route of a live page or is on two pages;
-- a route or a `was:` is `releases` or under it;
 - the top-level `index` is not a listed page.
 
 When you add a doc, add it to `nav.yaml`, or add a pattern to `exclude`. A folder listed with a `glob` needs nothing.

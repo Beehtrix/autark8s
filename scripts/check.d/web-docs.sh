@@ -11,7 +11,7 @@
 # - Entries resolve in file order: a glob adds the matches not listed before it,
 #   and a file listed twice fails. No two pages share a route.
 # - No `was:` is a live route, and none is on two pages.
-# - `releases` and routes under it are reserved; a glob never takes an excluded file.
+# - A glob never takes an excluded file.
 # - The top-level `index` is a listed page or section index.
 # - Every runbook_url under kubernetes/ is https://autark8s.org/docs/latest/<route>/, a route of a page
 #   or index; scripts/publish-oci gives a release its own docs in place of dev.
@@ -99,10 +99,6 @@ check_web_docs() {
     return 1
   }
   _web_docs_add() {
-    if [[ $1 == releases || $1 == releases/* ]]; then
-      echo "web-docs/nav.yaml: route $1 of $2 is reserved for the generated releases"
-      bad=1
-    fi
     if [[ -n ${routes[$1]:-} ]]; then
       echo "web-docs/nav.yaml: route $1 is used by ${routes[$1]} and $2"
       bad=1
@@ -141,10 +137,6 @@ check_web_docs() {
   for i in "${_wd_was[@]}"; do
     route=${i%%$'\t'*}
     file=${i#*$'\t'}
-    if [[ $file == releases || $file == releases/* ]]; then
-      echo "web-docs/nav.yaml: was: $file, of route $route, is reserved for the generated releases"
-      bad=1
-    fi
     if [[ -n ${routes[$file]:-} ]]; then
       echo "web-docs/nav.yaml: was: $file, of route $route, is the route of ${routes[$file]}"
       bad=1
