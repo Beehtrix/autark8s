@@ -32,7 +32,7 @@ A project is your own repository. It holds what is yours: the hosts, the cluster
 
    **Release archive**
 
-   Get the archive `autark8s-<version>-<os>-<arch>.tar.gz` from the [releases](https://github.com/a-h-i/autark8s/releases); it holds `bin/autark8s`. Put it on your `PATH`.
+   Get the archive `autark8s-<version>-<os>-<arch>.tar.gz` from [the release](https://github.com/a-h-i/autark8s/releases/tag/@AUTARK8S_TAG@), where `<version>` is the tag without its `v`; it holds `bin/autark8s`. Put it on your `PATH`.
    <!-- /tabs -->
 
 2. Make the project and install its tools:
