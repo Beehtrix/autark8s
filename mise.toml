@@ -32,12 +32,15 @@ age = "1.4.0"
 # hadolint checks the images' Dockerfiles; trivy scans the built images (scripts/scan-image).
 hadolint = "2.16.1"
 trivy = "0.77.0"
+# actionlint and zizmor lint the GitHub workflows (the lint-workflows task).
+actionlint = "1.7.12"
+zizmor = "1.33.1"
 
 # `mise run check`: the static checks, each part in parallel.
 
 [tasks.check]
 description = "Run the checks in parallel"
-run = [{ tasks = ["check-platform", "check-fixture", "schema-lint", "lint-go", "lint-shell"] }]
+run = [{ tasks = ["check-platform", "check-fixture", "schema-lint", "lint-go", "lint-shell", "lint-workflows"] }]
 
 [tasks.check-platform]
 description = "Run autark8s-check on this repo"
@@ -152,6 +155,12 @@ run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shfmt -w"
 description = "Lint shell scripts and Bats tests with shellcheck"
 sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "selinux/check-rules", "selinux/delta", "selinux/test-rpm", "selinux/publish", "selinux/sign-repo", "selinux/verify-repo", "packaging/test-host-rpm", "images/bsd-userland/suite.sh", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shellcheck"
+
+# `mise run lint-workflows`: actionlint and zizmor on the GitHub workflows, only when one changed since its last run.
+[tasks.lint-workflows]
+description = "Lint the GitHub workflows (actionlint, zizmor)"
+sources = [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml"]
+run = ["actionlint .github/workflows/*.yaml", "zizmor --offline --quiet --config .github/zizmor.yml .github/"]
 
 [tasks.format-python]
 description = "Format Python with ruff"
