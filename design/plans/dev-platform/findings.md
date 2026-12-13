@@ -239,3 +239,19 @@ The network daemon, the group `autark8s-dev`, the firewalld binding of `a8s+` (p
 - A Talos or Kubernetes upgrade, a node replaced, a host rebooted under the cluster, `autark8s-ansible host --apply` again (it would remove the extra firewall rule).
 - Sign-in through an identity provider; the observability ingest (Alloy wrote to an address that does not exist).
 - The engine installed from its systemd socket unit, which needs a fresh login for the group.
+
+## Soft Serve as the Git service (2026-12-13)
+
+Tried on the test laptop: Soft Serve v0.12.4 (`docker.io/charmcli/soft-serve`, built 2026-10-23) in rootless Podman 6.2.1, and Flux 2.10.1, the version the platform pins, in a kind cluster. Logs are on the test laptop, in `.planning/dev-platform-git-service/spike/`.
+
+- **It runs as a service does.** On the host's network with only its SSH listener, by three environment switches; the image is 60.7 MB and it holds 14 to 17 MB of memory at rest. No config file is needed. Proven.
+- **A new server is open:** anyone may read, with or without a key. Two settings close it (`anon-access no-access`, `allow-keyless false`), set before a repository exists. Proven.
+- **Access is per repository:** a key is a user, and a user is a collaborator of a repository as read-only or read-write. With both settings closed, a read key clones and cannot push, a write key does both, and an unregistered key or none gets nothing. Proven.
+- **A registered key, a read key too, can make a repository** and push to the one it made. It cannot change another repository, a user or a setting. No setting stops it. Proven.
+- **It is driven over SSH with an admin key,** with no terminal: `settings`, `repo create`, `user create`, `repo collab add`, `user delete`. The first admin key comes from `SOFT_SERVE_INITIAL_ADMIN_KEYS`, on the first start only. Adding what exists fails, so a caller lists first. Proven.
+- **The host key** is ed25519, in the data folder, the same after a restart and in a new container on the same data. One placed there before the first start is used. Proven.
+- **Key types:** the platform's deploy key is ed25519 (`autark8s-tools/bin/autark8s-deploy-key-init`). Soft Serve took ed25519, RSA and ECDSA. Proven.
+- **Flux reads from it:** a GitRepository over `ssh://` on a port that is not 22, with `identity` and `known_hosts` in its Secret, was Ready. Proven.
+- **Flux pushes to it:** an ImageUpdateAutomation committed through a second GitRepository with a write key over SSH and no `provider: github`. With a read key in its place the source stayed Ready and the push failed as not authorized, with no commit. Proven.
+- **sshd with `git-shell` and an 11-line forced-command wrapper** passed the same access checks, on the workstation and not in a container. It needs an image with sshd and git.
+- **Not tried:** a cluster on a dev platform host with the Flux Operator, and Soft Serve's data across an upgrade.

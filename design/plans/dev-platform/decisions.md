@@ -98,7 +98,25 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 ### A local Git service and an OCI registry
 
-- **Decided (Ahmed):** the dev platform has a local Git service, in the first iteration, so that Flux syncs each cluster from the project's repository. (2026-12-10) Which service: Q16.
+- **Decided (Ahmed):** the dev platform has a local Git service, in the first iteration, so that Flux syncs each cluster from the project's repository. (2026-12-10)
+- **Decided (Ahmed, on the lead's recommendation):** the Git service is one per namespace, as DNS is, and it is Soft Serve. (2026-12-13; closed Q16)
+  - **Why per namespace:** the reasons under "The engine is a local provider" hold for Git too.
+  - **Why Soft Serve:** read and write access per key is built in, it is one small upstream image (60.7 MB, 14 to 17 MB of memory at rest), and Flux read from it and pushed to it in a spike (findings.md, "Soft Serve as the Git service").
+  - **Rejected:**
+    - One service shared by every namespace: it needs an access model of which namespace reads which repository.
+    - sshd with `git-shell` and a forced-command wrapper: it passed the same access checks, but needs an image of our own to build and keep current.
+    - Forgejo: heavier, with an admin user and an HTTP API to set up.
+    - Gitolite: configured by pushes to an admin repository, and its images are stale.
+- **Decided (Ahmed):** a person pushes a repository to the service as to any remote. The engine mirrors no working tree. (2026-12-13)
+  - **Why:** it is what an adopter does with their Git host, a deploy stays a commit, and the engine reads no project.
+- **Decided (Ahmed):** the service holds repositories a person adds by name, and nothing maps a namespace to one project: a project may have two namespaces set up differently. (2026-12-13)
+  - **Rejected:** one repository with a fixed name per namespace, made by the engine (the lead's proposal).
+  - **Why a repository is added, not made by a push:** Soft Serve grants access per repository, so the engine must know a repository to give the namespace's keys access to it.
+- **Decided (Ahmed, on the lead's recommendation):** a key is registered for a namespace, as read or write, and applies to every repository of that namespace. (2026-12-13)
+  - **Why:** a namespace's repositories belong together, so access per repository is bookkeeping with nothing to protect.
+- **Decided (Ahmed, on the lead's recommendation):** the service listens on port 2222 of the namespace's first gateway. (2026-12-13; part of Q10)
+  - **Why:** a user cannot bind port 22 and the workstation's own SSH server may hold it. An SSH URL carries a port, so the root daemon redirects nothing.
+- **Needs from autark8s:** a Git host that is not GitHub, for the bootstrap's host keys and for image automation's push (#429).
 - **Decided (Ahmed):** one of the services is an OCI registry, which serves the platform to Flux. (2026-12-12; closed Q15) Which software, and whether it mirrors the public registries: Q10.
 
 ## The root daemon
@@ -170,6 +188,7 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 - **A remove skips the owner check when the bridge is already missing.** Concerns: members of the group. No reason recorded; it is within the group, where one member affecting what another made is not a security finding (above).
 - **A routed domain's resolver sits on an unprivileged port,** so another local user could listen there while the owner's DNS server is down. Concerns: any local user, not only members. No reason recorded.
 - **The root daemon runs unconfined under SELinux.** Concerns: the workstation as a whole. No reason recorded.
+- **A key registered with a namespace's Git service, a read key too, can make a repository there and push to the one it made** (findings.md, "Soft Serve as the Git service"). It cannot change another repository, a key or a setting. Concerns: a namespace's own clusters, which hold read keys. Accepted (Ahmed, 2026-12-13): a namespace's clusters are its user's own.
 
 ### firewalld on Fedora only
 
@@ -295,11 +314,14 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### Names
 
-| Name                                                                        | What                                                                    | Decided                              |
-| --------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------ |
-| `autark8s-dev service start\|stop\|ls\|rm\|show <service> --namespace <ns>` | Services: one set of verbs for every service, not a command per service | Ahmed, on the lead's proposal (#377) |
-| `autark8s-dev zone add\|rm\|ls <name> --namespace <ns>`                     | Zones                                                                   | Ahmed, on the lead's proposal (#377) |
-| A service is named by its namespace and kind, with no ID                    | Addressing a service                                                    | The lead (2026-12-13)                |
+| Name                                                                                                    | What                                                                    | Decided                                    |
+| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------ |
+| `autark8s-dev service start\|stop\|ls\|rm\|show <service> --namespace <ns>`                             | Services: one set of verbs for every service, not a command per service | Ahmed, on the lead's proposal (#377)       |
+| `autark8s-dev zone add\|rm\|ls <name> --namespace <ns>`                                                 | Zones                                                                   | Ahmed, on the lead's proposal (#377)       |
+| A service is named by its namespace and kind, with no ID                                                | Addressing a service                                                    | The lead (2026-12-13)                      |
+| `git`                                                                                                   | The Git service's kind, beside `dns`                                    | Ahmed, on the lead's proposal (2026-12-13) |
+| `autark8s-dev repo add\|rm\|ls <name> --namespace <ns>`                                                 | Repositories of a namespace's Git service                               | Ahmed, on the lead's proposal (2026-12-13) |
+| `autark8s-dev git-key add\|rm\|ls <name> --namespace <ns> --key <public key file> --access read\|write` | Keys of a namespace's Git service                                       | Ahmed, on the lead's proposal (2026-12-13) |
 
 ### A service is a rootless Podman container
 

@@ -8,7 +8,7 @@
 
 **Tracked in:** [#140](https://github.com/a-h-i/autark8s/issues/140).
 
-**State:** steps 1 to 5, 7 and 8 of [design.md](design.md) section 8 are done: the root daemon with its removals, the engine with namespaces, servers, force reboot and vSwitches, services with DNS, and the cluster spike ([findings.md](findings.md), "A cluster on two dev platform hosts"). Step 6 waits until it is needed. Next: step 9, the remaining services, in the order the spike proposes. An architecture review of `dev-platform/` on `main` runs every Monday and Thursday ([decisions.md](decisions.md), "Architecture reviews").
+**State:** steps 1 to 5, 7 and 8 of [design.md](design.md) section 8 are done: the root daemon with its removals, the engine with namespaces, servers, force reboot and vSwitches, services with DNS, and the cluster spike ([findings.md](findings.md), "A cluster on two dev platform hosts"). Step 6 waits until it is needed. Next: step 9, the remaining services, in the order the spike proposes. The first, the Git service, is designed and not built ([decisions.md](decisions.md), "A local Git service and an OCI registry"). An architecture review of `dev-platform/` on `main` runs every Monday and Thursday ([decisions.md](decisions.md), "Architecture reviews").
 
 | File                         | Holds                                                      |
 | ---------------------------- | ---------------------------------------------------------- |

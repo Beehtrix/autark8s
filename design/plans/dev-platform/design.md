@@ -152,6 +152,8 @@ Creating a project's servers on the dev platform is ordering its hardware: the s
 - **The DNS service is the namespace's resolver.** It is BIND, on a high port of the gateway address; the root daemon redirects DNS arriving on that address from the namespace's network to it. It answers the namespace's `.internal` zones and forwards every other name to the workstation's resolvers.
 - **Every namespace has its DNS service,** made, started and removed with it, and a new server's resolver is its namespace's gateway. A server resolves only its own namespace's `.internal` names: the service answers the rest of `internal` itself, so namespaces stay apart and no query loops back through the workstation.
 - **A zone belongs to one namespace,** and the workstation resolves it through systemd-resolved. Records change only through TSIG dynamic updates, with the namespace's key.
+- **The Git service is Soft Serve,** over SSH only, on port 2222 of the namespace's first gateway. It holds the repositories a person adds to the namespace by name, and a person pushes to one as to any remote: `ssh://git@<gateway>:2222/<name>.git`.
+- **A Git key belongs to one namespace,** registered as read or write, and applies to every repository of that namespace: a person's own key and a cluster's image automation key write, a cluster's deploy key reads. The service's host key outlasts a restart, and `service show git` prints its `known_hosts` line.
 
 **What the OIDC stand-in must do,** from the platform's settings: the authorization code flow with PKCE; a public client for `kubectl` through kubelogin, and clients for Grafana, Radar, OpenBao and Forgejo; the claims `preferred_username`, `roles` as a list, `email` and `email_verified`; a userinfo endpoint; at least an admin, a developer and a user with no role, since a token without a group is refused.
 
@@ -166,7 +168,7 @@ Which pieces are in the first iteration is proposed, not decided (Q9). The steps
 | DNS server    | Authoritative for the project's `.internal` zones                                                                       | Yes             |
 | ACME CA       | Issues certificates; hands out its root                                                                                 | Yes             |
 | S3 stand-in   | Buckets for state and observability                                                                                     | Yes             |
-| Git service   | Hosts the project's repository for Flux to sync from                                                                    | Yes             |
+| Git service   | Hosts the repositories Flux syncs from and image automation pushes to                                                   | Yes             |
 | OCI registry  | Serves the platform, as an OCI artifact, to Flux                                                                        | Yes             |
 | CLI           | Operates the engine                                                                                                     | Yes             |
 | Web server    | Shows the platform's state                                                                                              | Later           |
