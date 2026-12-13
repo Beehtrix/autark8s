@@ -13,7 +13,7 @@ The cluster's file says which hosts its VMs run on, and that decides what each h
 
 1. **The cluster:** `autark8s add cluster:topology <cluster> --host <host> --api-hostname k8s.<cluster>.<DNS_DOMAIN>` writes `topology/clusters/<cluster>.yaml` with the next free cluster ID, each `--host` under `hosts`, and one control plane node on the first. Edit it to add the nodes ([docs/project/topology.md](../project/topology.md)).
 2. **A host the repo doesn't know:** [describe-a-host.md](../procedures/describe-a-host.md) writes its host file.
-3. **A cluster on more than one host, or with a public address:** [put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md).
+3. **A cluster on more than one host, or with a public address,** on a [vSwitch](../concepts/networks.md): [put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md).
 4. **The generated files:**
    1. `autark8s-render-cluster-vars <cluster>` writes `cluster-vars.yaml` and `lb-pools.yaml` into `kubernetes/<cluster>/`, and `kubernetes/settings/observability-vars.yaml`, the ingest every cluster sends to.
    2. `autark8s-render-storage <cluster>`. For a cluster without data disks it writes nothing, and the rest of this step is skipped. Otherwise it writes `storage-classes.yaml` and `topolvm-nodes-patch.yaml` into `kubernetes/<cluster>/controllers/topolvm/`. A refusal names the node and the disk.
@@ -24,7 +24,7 @@ The cluster's file says which hosts its VMs run on, and that decides what each h
 
 ## 2. The cluster's secrets
 
-1. **Its keys and Talos secrets (person),** with your age key in place and `XDG_RUNTIME_DIR` in memory, in this order:
+1. **Its keys and [Talos](../concepts/talos-linux.md) secrets (person),** with your age key in place and `XDG_RUNTIME_DIR` in memory, in this order:
 
    ```
    autark8s-cluster-key-init <cluster>
@@ -34,9 +34,9 @@ The cluster's file says which hosts its VMs run on, and that decides what each h
 
    `cluster-key-init` adds the cluster's age recipient to `autark8s.yaml`, which gives the cluster its rule in `.sops.yaml`. Without the `autark8s` CLI installed it prints the `autark8s cluster add:age <cluster> <recipient>` command instead: run it. [design/secrets.md](../../design/secrets.md) says what each file holds.
 
-2. **The deploy key (person):** add the public key `deploy-key-init` printed to your GitHub repository as a read-only deploy key named `flux-<cluster>` ([the quickstart](../quickstart.md#7-hand-the-cluster-to-flux), section 7).
-3. **The state's secrets (person):** `autark8s-tofu-state-init <cluster>` writes `tofu/clusters/<cluster>/state.sops.yaml`; write `backend.sops.yaml` and `dns.sops.yaml` beside it as [the OpenTofu page](../project/opentofu.md#the-credentials) says.
-4. **Its telemetry credential (person),** for a cluster that sends its metrics and logs to the observability cluster: the Secret `alloy-ingest` in `kubernetes/<cluster>/controllers/alloy/`, with the cluster's name as the user ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest), section 6). The ingest has to know the same pair: [add-an-observability-tenant.md](add-an-observability-tenant.md) adds the cluster's tenant to the observability cluster as well.
+2. **The deploy key (person),** which [Flux](../concepts/flux-and-the-three-layers.md#the-deploy-key) reads the repository with: add the public key `deploy-key-init` printed to your GitHub repository as a read-only deploy key named `flux-<cluster>` ([the quickstart](../quickstart.md#7-hand-the-cluster-to-flux), section 7).
+3. **The [state's](../concepts/opentofu-roots-and-state.md) secrets (person):** `autark8s-tofu-state-init <cluster>` writes `tofu/clusters/<cluster>/state.sops.yaml`; write `backend.sops.yaml` and `dns.sops.yaml` beside it as [the OpenTofu page](../project/opentofu.md#the-credentials) says.
+4. **Its telemetry credential (person),** for a cluster that sends its metrics and logs to the observability cluster's [ingest](../concepts/the-observability-ingest.md): the Secret `alloy-ingest` in `kubernetes/<cluster>/controllers/alloy/`, with the cluster's name as the user ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest), section 6). The ingest has to know the same pair: [add-an-observability-tenant.md](add-an-observability-tenant.md) adds the cluster's tenant to the observability cluster as well.
 5. **The workloads' secrets (person):** each `*.sops.yaml` the cluster's overlays list gets its values with `sops edit`. List them with `find kubernetes -path '*/<cluster>/*' -name '*.sops.yaml'`.
 
 Commit and push them: Flux reads its secrets from git.

@@ -1,6 +1,6 @@
 # Talos
 
-A project's `talos/` folder: the settings the Talos machine configs are rendered from, beyond `topology/`. The module [`tofu/modules/talos-config`](../../tofu/modules/talos-config/README.md) renders one config per VM; its README lists what every node gets.
+A project's `talos/` folder: the settings the [Talos](../concepts/talos-linux.md) machine configs are rendered from, beyond `topology/`. The module [`tofu/modules/talos-config`](../../tofu/modules/talos-config/README.md) renders one config per VM; its README lists what every node gets.
 
 - `oidc.yaml`: the OpenID Connect provider every cluster's API server trusts, for signing in with your identity provider.
 - `<cluster>/patches/`: the cluster's own patches, on top of what the module renders.

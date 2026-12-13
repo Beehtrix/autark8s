@@ -86,6 +86,12 @@ sections:
       - docs/concepts/project-and-platform.md
       - docs/concepts/hosts-clusters-and-nodes.md
       - docs/concepts/secrets.md
+      - docs/concepts/talos-linux.md
+      - docs/concepts/opentofu-roots-and-state.md
+      - docs/concepts/flux-and-the-three-layers.md
+      - docs/concepts/networks.md
+      - docs/concepts/the-observability-ingest.md
+      - docs/concepts/admin-and-repo-roles.md
       - docs/concepts/encrypted-root.md
       - docs/concepts/rescue-system.md
       - docs/concepts/kexec.md

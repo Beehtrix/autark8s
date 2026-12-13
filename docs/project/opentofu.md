@@ -1,6 +1,6 @@
 # OpenTofu
 
-A project's `tofu/clusters/` holds one folder per cluster: the OpenTofu root that builds it. A root is thin. The work is in the platform's modules, which the root takes by version.
+A project's `tofu/clusters/` holds one folder per cluster: the [OpenTofu root](../concepts/opentofu-roots-and-state.md) that builds it. A root is thin. The work is in the platform's modules, which the root takes by version.
 
 ## Making a cluster's root
 
