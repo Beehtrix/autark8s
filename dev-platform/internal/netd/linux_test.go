@@ -87,7 +87,7 @@ func TestLinksReadsKindOwnerMarkAddressesAndCarrier(t *testing.T) {
 		{Name: "lo", Addresses: prefixes("127.0.0.1/8")},
 		{Name: "a8s0", Kind: "bridge", Alias: protocol.NetworkAlias(1000), VLANFiltering: true, Addresses: prefixes("198.51.100.1/24", "203.0.113.1/26")},
 		{Name: "a8s0.4000", Kind: "vlan", Parent: "a8s0", VLAN: 4000, Alias: vswitchAlias, Addresses: prefixes("192.0.2.1/29")},
-		{Name: "a8s0-h1", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(1000), Carrier: true},
+		{Name: "a8s0-h1", Kind: "tun", Master: "a8s0", Alias: protocol.UplinkAlias(1000), Carrier: true},
 		{Name: "docker0", Kind: "bridge"},
 	}
 	if !reflect.DeepEqual(links, want) {
@@ -316,5 +316,54 @@ func TestRevertDomainRoutingDropsTheLinksServersAndDomains(t *testing.T) {
 	must(t, (&Linux{Exec: script.exec}).RevertDomainRouting(context.Background(), "a8s0"))
 	if want := []string{"resolvectl revert a8s0"}; !reflect.DeepEqual(script.asked, want) {
 		t.Errorf("asked %v", script.asked)
+	}
+}
+
+func TestSetNetworkRulesRendersANetworksRuleset(t *testing.T) {
+	var stdin string
+	exec := func(_ context.Context, script, _ string, _ ...string) (string, error) {
+		stdin = script
+		return "", nil
+	}
+	sources := []netip.Prefix{netip.MustParsePrefix("192.0.2.0/29"), netip.MustParsePrefix("198.51.100.0/24")}
+	if err := (&Linux{Exec: exec}).SetNetworkRules(context.Background(), "autark8s_dev_7", protocol.BridgeName(7), sources); err != nil {
+		t.Fatal(err)
+	}
+	want := `table ip autark8s_dev_7
+delete table ip autark8s_dev_7
+table ip autark8s_dev_7 {
+	set sources {
+		type ipv4_addr
+		flags interval
+		elements = { 192.0.2.0/29, 198.51.100.0/24 }
+	}
+	chain input {
+		type filter hook input priority filter; policy accept;
+		iifname "a8s7" ip saddr != @sources counter drop
+		iifname "a8s7.*" ip saddr != @sources counter drop
+	}
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifname "a8s7" oifname != "a8s7" ip saddr != @sources counter drop
+		iifname "a8s7.*" oifname != "a8s7" ip saddr != @sources counter drop
+	}
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifname != "a8s7" ip saddr @sources ip daddr != @sources meta l4proto { tcp, udp } masquerade to :1024-65535
+		oifname != "a8s7" ip saddr @sources ip daddr != @sources masquerade
+	}
+}
+table ip6 autark8s_dev_7
+delete table ip6 autark8s_dev_7
+table ip6 autark8s_dev_7 {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifname "a8s7" oifname != "a8s7" counter drop
+		iifname "a8s7.*" oifname != "a8s7" counter drop
+	}
+}
+`
+	if stdin != want {
+		t.Errorf("nft read:\n%s\nwant:\n%s", stdin, want)
 	}
 }

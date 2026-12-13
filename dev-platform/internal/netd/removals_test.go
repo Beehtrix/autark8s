@@ -161,12 +161,12 @@ func TestRemoveUplinkRefusals(t *testing.T) {
 		},
 		{
 			name: "a marked tap of another bridge", host: 9,
-			tap:  &Link{Name: "a8s0-h9", Kind: "tun", Master: "virbr0", Alias: uplinkAlias(testUID)},
+			tap:  &Link{Name: "a8s0-h9", Kind: "tun", Master: "virbr0", Alias: protocol.UplinkAlias(testUID)},
 			code: protocol.CodeConflict, reason: "a8s0-h9 exists that this daemon did not make",
 		},
 		{
 			name: "another user's tap", host: 9,
-			tap:  &Link{Name: "a8s0-h9", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(1001)},
+			tap:  &Link{Name: "a8s0-h9", Kind: "tun", Master: "a8s0", Alias: protocol.UplinkAlias(1001)},
 			code: protocol.CodeConflict, reason: "a8s0-h9 belongs to another user",
 		},
 	}
@@ -187,7 +187,7 @@ func TestRemoveUplinkRefusals(t *testing.T) {
 
 func TestRootRemovesAnotherUsersUplink(t *testing.T) {
 	sys, m := fullNetwork(t)
-	sys.links["a8s0-h9"] = &Link{Name: "a8s0-h9", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(1001)}
+	sys.links["a8s0-h9"] = &Link{Name: "a8s0-h9", Kind: "tun", Master: "a8s0", Alias: protocol.UplinkAlias(1001)}
 	must(t, m.RemoveUplink(context.Background(), 0, 9, 0))
 	if _, kept := sys.links["a8s0-h9"]; kept {
 		t.Error("the tap is still there")
@@ -196,7 +196,7 @@ func TestRootRemovesAnotherUsersUplink(t *testing.T) {
 
 func TestRemoveUplinkRemovesAMarkedTapThatLostItsBridge(t *testing.T) {
 	sys, m := fullNetwork(t)
-	sys.links["a8s0-h9"] = &Link{Name: "a8s0-h9", Kind: "tun", Alias: uplinkAlias(testUID)}
+	sys.links["a8s0-h9"] = &Link{Name: "a8s0-h9", Kind: "tun", Alias: protocol.UplinkAlias(testUID)}
 	for range 2 {
 		must(t, m.RemoveUplink(context.Background(), 0, 9, testUID))
 	}

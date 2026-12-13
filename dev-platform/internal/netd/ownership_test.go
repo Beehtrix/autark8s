@@ -159,11 +159,11 @@ var tapSituations = []situation{
 		must(t, err)
 		return sys, m
 	}},
-	{name: "mine, no bridge's port", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: uplinkAlias(testUID)})},
-	{name: "another user's", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: uplinkAlias(otherUID), Master: "a8s0"})},
+	{name: "mine, no bridge's port", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: protocol.UplinkAlias(testUID)})},
+	{name: "another user's", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: protocol.UplinkAlias(otherUID), Master: "a8s0"})},
 	{name: "not the daemon's", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Master: "a8s0"})},
-	{name: "the daemon's, on another bridge", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: uplinkAlias(testUID), Master: "virbr0"})},
-	{name: "root on another user's", uid: 0, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: uplinkAlias(otherUID), Master: "a8s0"})},
+	{name: "the daemon's, on another bridge", uid: testUID, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: protocol.UplinkAlias(testUID), Master: "virbr0"})},
+	{name: "root on another user's", uid: 0, prepare: with(Link{Name: "a8s0-h9", Kind: "tun", Alias: protocol.UplinkAlias(otherUID), Master: "a8s0"})},
 }
 
 // TestEachRequestAnswersByWhatTheTapIsToItsCaller holds each request's answer for each kind of tap it finds.
@@ -280,5 +280,44 @@ func wantAnswer(t *testing.T, sys *fakeSystem, m *Manager, s situation, name str
 	wantError(t, err, want.code, want.reason)
 	if after := sys.state(); after != before {
 		t.Errorf("a refused request changed the system:\nbefore\n%s\nafter\n%s", before, after)
+	}
+}
+
+// TestRemoveNetworkLeavesTheNetworkWhoseNumberStartsWithItsOwn holds that network 7 takes nothing of network 77.
+func TestRemoveNetworkLeavesTheNetworkWhoseNumberStartsWithItsOwn(t *testing.T) {
+	sys := newFakeSystem()
+	m := NewManager(sys)
+	for network, ranges := range map[int][2]string{7: {"198.51.100.1/24", "192.0.2.1/29"}, 77: {"203.0.113.1/24", "192.0.2.17/29"}} {
+		_, err := m.CreateNetwork(ownershipCtx, network, testUID, networkSpec(ranges[0]))
+		must(t, err)
+		_, err = m.CreateUplink(ownershipCtx, network, 1, testUID)
+		must(t, err)
+		_, err = m.CreateVSwitch(ownershipCtx, network, 4000, testUID, vswitchSpec(ranges[1]))
+		must(t, err)
+	}
+	sys.links["a8s77-h1"].Master = "" // a tap that has lost its bridge
+	must(t, m.RemoveNetwork(ownershipCtx, 7, testUID))
+	for _, name := range []string{"a8s77", "a8s77-h1", "a8s77.4000"} {
+		if _, there := sys.links[name]; !there {
+			t.Errorf("removing network 7 removed %s", name)
+		}
+	}
+}
+
+// TestANetworksPartsAreNamedForItsNumberAlone holds which links of the daemon's kinds are a bridge's parts.
+func TestANetworksPartsAreNamedForItsNumberAlone(t *testing.T) {
+	links := []Link{
+		{Name: "a8s7-h1", Kind: "tun", Alias: protocol.UplinkAlias(testUID)},
+		{Name: "a8s7.4000", Kind: "vlan", Parent: "a8s7", Alias: vswitchAlias},
+		{Name: "a8s77-h1", Kind: "tun", Alias: protocol.UplinkAlias(testUID)},
+		{Name: "a8s77.4000", Kind: "vlan", Parent: "a8s7", Alias: vswitchAlias},
+		{Name: "a8s07-h1", Kind: "tun", Alias: protocol.UplinkAlias(testUID)},
+		{Name: "a8s7-h01", Kind: "tun", Alias: protocol.UplinkAlias(testUID)},
+	}
+	want := map[string]bool{"a8s7-h1": true, "a8s7.4000": true}
+	for _, link := range links {
+		if got := isNetworkPart(links, link, "a8s7"); got != want[link.Name] {
+			t.Errorf("%s a part of a8s7: %v, want %v", link.Name, got, want[link.Name])
+		}
 	}
 }
