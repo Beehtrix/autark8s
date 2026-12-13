@@ -9,3 +9,5 @@
 | Q14 | Which providers get a convenience like `autark8s-robot` on top of the provider-neutral flow? Redfish would cover most servers with a BMC. A question for autark8s, not for the dev platform.     | Ahmed       |
 | Q16 | Which Git service: a bare repository served over SSH or HTTPS, or a ready-made host such as Forgejo? And how does the project's repository get there: a push, or a mirror of the working tree?   | Design      |
 | Q19 | How does a project hand its private CA's root to the API server on Talos, Grafana and kubelogin? One setting, or one per consumer?                                                               | Design      |
+| Q25 | Does a workstation's administrator set the address ranges the root daemon allows?                                                                                                                | Ahmed       |
+| Q26 | Which software is the OCI registry, and does it also mirror the public registries?                                                                                                               | Ahmed       |

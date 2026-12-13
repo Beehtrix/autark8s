@@ -1,20 +1,18 @@
 # The dev platform: plan
 
-A plan, not a description of the repo: nothing here is built yet.
-
 **Goal:** end-to-end tests and development environments for autark8s on a workstation, with practically no limit on how closely they simulate a real environment. For local development and testing, not for CI.
 
 **It is also the sandbox:** the way someone evaluating autark8s tries it on a workstation, with a project of their own whose hosts are small.
 
-**Where it will live:** `dev-platform/`, a new top-level folder.
+**Where it lives:** `dev-platform/`, a top-level folder. [dev-platform/README.md](../../../dev-platform/README.md) describes what exists and how to install and run it.
 
 **Tracked in:** [#140](https://github.com/a-h-i/autark8s/issues/140).
 
-**State:** being designed. Nothing is decided beyond [decisions.md](decisions.md).
+**State:** steps 1 to 5 and 7 of [design.md](design.md) section 8 are built: the root daemon with its removals, the engine with namespaces, servers, force reboot and vSwitches, and services with DNS. Step 6 waits until it is needed. Step 8, the cluster spike, is next.
 
-| File                         | Holds                                              |
-| ---------------------------- | -------------------------------------------------- |
-| [design.md](design.md)       | The design as it stands, rewritten as it changes   |
-| [decisions.md](decisions.md) | Each decision, dated, with its reason, append-only |
-| [questions.md](questions.md) | What is still open, and who has to answer          |
-| [findings.md](findings.md)   | Facts looked up for the plan, with their sources   |
+| File                         | Holds                                                      |
+| ---------------------------- | ---------------------------------------------------------- |
+| [design.md](design.md)       | The design as it stands, rewritten as it changes           |
+| [decisions.md](decisions.md) | The decisions in force, by topic, with why and who decided |
+| [questions.md](questions.md) | What is still open, and who has to answer                  |
+| [findings.md](findings.md)   | Facts looked up or tried for the plan, with their sources  |
