@@ -101,9 +101,18 @@ func (e *Engine) serviceUp(ctx context.Context, ns namespaceRecord, restart bool
 		}
 	}
 	unit := serviceUnit(ns.Name, protocol.ServiceDNS)
-	running, err := e.serviceRuns(ctx, unit)
+	state, err := e.serviceState(ctx, unit)
 	if err != nil {
 		return err
+	}
+	running := state == protocol.ServiceRunning
+	if state == protocol.ServiceStarting {
+		// systemd is starting it again after a failure: it is used once it answers, and started afresh when it does not.
+		if running = e.services.Answers(ctx, at) == nil; !running {
+			if err := e.services.Containers.Stop(ctx, unit); err != nil {
+				return err
+			}
+		}
 	}
 	if running && restart {
 		if err := e.services.Containers.Stop(ctx, unit); err != nil {
@@ -118,7 +127,7 @@ func (e *Engine) serviceUp(ctx context.Context, ns namespaceRecord, restart bool
 		return err
 	}
 	if err := e.services.Containers.Start(ctx, unit, dnsContainer(e.services.folder(ns.Name, protocol.ServiceDNS))); err != nil {
-		return err
+		return errors.Join(err, e.services.Containers.Stop(ctx, unit))
 	}
 	if err := e.services.Answers(ctx, at); err != nil {
 		return errors.Join(reworded(err, func(message string) string {
@@ -135,20 +144,17 @@ func (e *Engine) ensureService(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	running, err := e.serviceRuns(ctx, serviceUnit(name, protocol.ServiceDNS))
-	if err != nil || running {
+	state, err := e.serviceState(ctx, serviceUnit(name, protocol.ServiceDNS))
+	if err != nil || state == protocol.ServiceRunning {
 		return err
 	}
 	return e.serviceUp(ctx, ns, false)
 }
 
-func (e *Engine) serviceRuns(ctx context.Context, unit string) (bool, error) {
+// serviceState is the state systemd shows a service's unit in; starting includes a unit systemd is starting again.
+func (e *Engine) serviceState(ctx context.Context, unit string) (protocol.ServiceState, error) {
 	states, err := e.services.Containers.States(ctx, []string{unit})
-	if err != nil {
-		return false, err
-	}
-	s := states[unit]
-	return s == protocol.ServiceRunning || s == protocol.ServiceStarting, nil
+	return states[unit], err
 }
 
 // writeDNS writes a DNS service's configuration once BIND has accepted it, and an empty file for each zone that lacks
@@ -243,14 +249,15 @@ func (e *Engine) refreshDNS(ctx context.Context, name string) error {
 	return e.applyDNS(ctx, ns, rec)
 }
 
-// applyDNS writes a DNS service's configuration and has the service read it, when it runs.
+// applyDNS writes a DNS service's configuration and has the service read it, when it runs; one systemd is starting
+// again reads it as it starts.
 func (e *Engine) applyDNS(ctx context.Context, ns namespaceRecord, rec serviceRecord) error {
 	if err := e.writeDNS(ctx, ns, rec); err != nil {
 		return err
 	}
 	unit := serviceUnit(ns.Name, rec.Kind)
-	running, err := e.serviceRuns(ctx, unit)
-	if err != nil || !running {
+	state, err := e.serviceState(ctx, unit)
+	if err != nil || state != protocol.ServiceRunning {
 		return err
 	}
 	return e.services.Containers.Reload(ctx, unit)

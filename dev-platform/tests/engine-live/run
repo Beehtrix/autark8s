@@ -85,7 +85,7 @@
 # - the service stopped, a server cannot resolve a name of its zone; started again, it resolves a record added before
 #   the stop
 # - a namespace created again under the same name has no zone and a new key
-# - named killed, systemd starts it again and it answers; its unit stopped behind the engine, a server's start starts it
+# - named killed, a server started at once resolves, and the service answers again; its unit stopped behind the engine, a server's start starts it
 # - a server of the other namespace reaches the DNS service's port and is refused; a server of its own is answered
 # - after both namespaces are removed: no DNS unit or container, no services' folder, no DNS redirect table, no domain
 #   routed in systemd-resolved; the image is kept
@@ -1212,8 +1212,12 @@ check "start it" cli service start dns --namespace "$b"
 check "it runs" dns_runs "$b"
 check "s1 resolves kept.$zb, added before the stop" server_resolves "$s1_address" "kept.$zb" 203.0.113.12
 check "service rm is refused, naming namespace rm" refused_with "namespace rm $b" service rm dns --namespace "$b"
+check "stop s2" cli server stop "$s2"
 check "named killed" podman kill --signal=KILL "autark8s-dev-dns-$b"
-check "systemd starts it again, and it answers within 20 seconds" answers_again "$dns_b"
+check "start s2 at once, while systemd starts the DNS service again" cli server start "$s2"
+check "s2 answers SSH" wait_ssh "$s2_address"
+check "s2 resolves kept.$zb" server_resolves "$s2_address" "kept.$zb" 203.0.113.12
+check "the DNS service answers" answers_again "$dns_b"
 check "s1 still resolves kept.$zb" server_resolves "$s1_address" "kept.$zb" 203.0.113.12
 check "stop s2" cli server stop "$s2"
 check "the DNS service's unit stopped behind the engine" systemctl --user stop "$(dns_unit "$b")"

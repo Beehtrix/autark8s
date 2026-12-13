@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -565,26 +566,71 @@ func TestARemovedZoneIsFinishedByRepeatingAndComesBackEmpty(t *testing.T) {
 	}
 }
 
-func TestAPullHoldsUpNoOtherRequest(t *testing.T) {
-	w := newWorld(t)
-	w.mustCreate("dev", "198.51.100.1/24")
-	delete(w.containers.images, DNSImage)
-	w.containers.pulling, w.containers.release = make(chan struct{}), make(chan struct{})
-	pulling := w.containers.pulling
-	done := make(chan error, 1)
-	go func() {
-		_, err := w.client.StartService(ctxTests, "dev", protocol.ServiceDNS)
-		done <- err
-	}()
-	<-pulling
-	ctx, cancel := within()
-	defer cancel()
-	if _, err := w.client.StopService(ctx, "dev", protocol.ServiceDNS); err != nil {
-		t.Fatalf("a change while the image is pulled: %v", err)
+func TestEveryRequestPullsAMissingImageWhileOthersGoOn(t *testing.T) {
+	type world2 struct {
+		*world
+		stopped, running protocol.Server
+		lan              protocol.ProviderVSwitch
 	}
-	close(w.containers.release)
-	if err := <-done; err != nil {
-		t.Fatalf("the start after the pull: %v", err)
+	for name, request := range map[string]func(w world2) error{
+		"namespace create": func(w world2) error {
+			_, err := w.engine.Create(ctxTests, "new", protocol.NamespaceSpec{Gateways: prefixes("192.0.2.33/28")})
+			return err
+		},
+		"namespace up": func(w world2) error { _, err := w.engine.MakeNetwork(ctxTests, "dev"); return err },
+		"server create": func(w world2) error {
+			_, err := w.engine.CreateServer(ctxTests, w.spec("dev", "db", "198.51.100.12"))
+			return err
+		},
+		"server start": func(w world2) error { _, err := w.engine.StartServer(ctxTests, w.stopped.ID); return err },
+		"server reset": func(w world2) error { _, err := w.engine.ResetServer(ctxTests, w.running.ID); return err },
+		"service start": func(w world2) error {
+			_, err := w.engine.StartService(ctxTests, "dev", protocol.ServiceDNS)
+			return err
+		},
+		"zone add": func(w world2) error { _, err := w.engine.AddZone(ctxTests, "dev", "new.internal"); return err },
+		"zone rm":  func(w world2) error { _, err := w.engine.RemoveZone(ctxTests, "dev", "dev.internal"); return err },
+		"vswitch create": func(w world2) error {
+			_, err := w.engine.CreateVSwitch(ctxTests, protocol.ProviderVSwitchSpec{
+				Namespace: "dev", Name: "wan", VLAN: 4001, Gateways: prefixes("192.0.2.17/28"),
+			})
+			return err
+		},
+		"vswitch rm": func(w world2) error { return w.engine.RemoveVSwitch(ctxTests, w.lan.ID) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := world2{world: newWorld(t)}
+			w.mustCreate("dev", "198.51.100.1/24")
+			w.mustCreate("other", "203.0.113.1/24")
+			w.running = w.mustServer(w.spec("dev", "api", "198.51.100.11"))
+			w.stopped = w.mustServer(w.spec("dev", "web", "198.51.100.10"))
+			if _, err := w.client.StopServer(ctxTests, w.stopped.ID); err != nil {
+				t.Fatal(err)
+			}
+			w.lan = w.mustVSwitch("dev", "lan", 4000, "192.0.2.1/28")
+			if _, err := w.client.AddZone(ctxTests, "dev", "dev.internal"); err != nil {
+				t.Fatal(err)
+			}
+			delete(w.containers.images, DNSImage)
+			w.containers.pulling, w.containers.release = make(chan struct{}), make(chan struct{})
+			pulling := w.containers.pulling
+			done := make(chan error, 1)
+			go func() { done <- request(w) }()
+			select {
+			case <-pulling:
+			case err := <-done:
+				t.Fatalf("answered without pulling the missing image: %v", err)
+			}
+			ctx, cancel := within()
+			defer cancel()
+			if _, err := w.client.StopService(ctx, "other", protocol.ServiceDNS); err != nil {
+				t.Errorf("another namespace's change while the image is pulled: %v", err)
+			}
+			close(w.containers.release)
+			if err := <-done; err != nil {
+				t.Fatalf("the request after the pull: %v", err)
+			}
+		})
 	}
 }
 
@@ -621,7 +667,7 @@ func TestTheConfigurationOpensNoControlChannelAndAnswersOnlyItsRanges(t *testing
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24", "192.0.2.1/28")
 	conf := w.containers.lastChecked()
-	for _, part := range []string{"controls { };", "allow-query { 198.51.100.0/24; 192.0.2.0/28; 198.51.100.1/32; };"} {
+	for _, part := range []string{"controls { };", "allow-query { 198.51.100.0/24; 192.0.2.0/28; };"} {
 		if !strings.Contains(conf, part) {
 			t.Errorf("named.conf lacks %q:\n%s", part, conf)
 		}
@@ -701,5 +747,60 @@ func TestAServiceSystemdGaveUpOnIsListedFailedAndStartsAgain(t *testing.T) {
 	}
 	if s, err := w.client.StartService(ctxTests, "dev", protocol.ServiceDNS); err != nil || s.State != protocol.ServiceRunning {
 		t.Errorf("started: %+v, %v", s, err)
+	}
+}
+
+func TestADNSServiceSystemdIsStartingAgainIsUsedOnlyOnceItAnswers(t *testing.T) {
+	for _, comesBack := range []bool{true, false} {
+		t.Run(fmt.Sprintf("it answers again %v", comesBack), func(t *testing.T) {
+			w := newWorld(t)
+			w.mustCreate("dev", "198.51.100.1/24")
+			s := w.mustServer(w.spec("dev", "web", "198.51.100.10"))
+			if _, err := w.client.StopServer(ctxTests, s.ID); err != nil {
+				t.Fatal(err)
+			}
+			w.containers.restarting(devUnit, devDNS, comesBack)
+			dnsFirst := false
+			w.machines.whenStarting = func(string) { dnsFirst = w.containers.answers(ctxTests, devDNS) == nil }
+			if _, err := w.client.StartServer(ctxTests, s.ID); err != nil {
+				t.Fatal(err)
+			}
+			if !dnsFirst {
+				t.Error("the VM started while nothing answered on the DNS service's port")
+			}
+		})
+	}
+}
+
+func TestChangesWhileSystemdStartsTheDNSServiceAgainAreReadAsItStarts(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	w.containers.restarting(devUnit, devDNS, false)
+	if _, err := w.client.AddZone(ctxTests, "dev", "dev.internal"); err != nil {
+		t.Errorf("a zone added: %v", err)
+	}
+	if _, err := w.createVSwitch("dev", "lan", 4000, "192.0.2.1/28"); err != nil {
+		t.Errorf("a vSwitch created: %v", err)
+	}
+	if conf := w.containers.lastChecked(); !strings.Contains(conf, `zone "dev.internal"`) || !strings.Contains(conf, "192.0.2.0/28;") {
+		t.Errorf("the configuration written:\n%s", conf)
+	}
+	if s, err := w.client.StartService(ctxTests, "dev", protocol.ServiceDNS); err != nil || s.State != protocol.ServiceRunning {
+		t.Errorf("started: %+v, %v", s, err)
+	}
+}
+
+func TestAFailedStartLeavesNothingStartingBehindItsError(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	if _, err := w.client.StopService(ctxTests, "dev", protocol.ServiceDNS); err != nil {
+		t.Fatal(err)
+	}
+	w.containers.startFailure = &protocol.Error{Code: protocol.CodeInternal, Message: "systemd-run could not start the unit"}
+	if _, err := w.client.StartService(ctxTests, "dev", protocol.ServiceDNS); code(err) != protocol.CodeInternal {
+		t.Fatalf("the start: %v", err)
+	}
+	if w.containers.running(devUnit) {
+		t.Error("systemd is left starting the unit behind the error")
 	}
 }
