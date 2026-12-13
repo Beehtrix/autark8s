@@ -77,7 +77,7 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 
 	// A tap as a daemon killed between marking it and joining it to the bridge leaves it.
 	tool("ip", "tuntap", "add", "dev", "a8s0-h2", "mode", "tap", "user", "0")
-	tool("ip", "link", "set", "dev", "a8s0-h2", "alias", uplinkAlias(0))
+	tool("ip", "link", "set", "dev", "a8s0-h2", "alias", protocol.UplinkAlias(0))
 
 	// Every request twice: the second finds what the first made.
 	for range 2 {
@@ -97,8 +97,8 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 	slices.SortFunc(links, func(a, b Link) int { return strings.Compare(a.Name, b.Name) })
 	want := []Link{
 		{Name: "a8s0", Kind: "bridge", Alias: protocol.NetworkAlias(0), VLANFiltering: true, Addresses: prefixes("198.51.100.1/24")},
-		{Name: "a8s0-h1", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(0)},
-		{Name: "a8s0-h2", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(0)},
+		{Name: "a8s0-h1", Kind: "tun", Master: "a8s0", Alias: protocol.UplinkAlias(0)},
+		{Name: "a8s0-h2", Kind: "tun", Master: "a8s0", Alias: protocol.UplinkAlias(0)},
 		{Name: "a8s0.4000", Kind: "vlan", Parent: "a8s0", VLAN: 4000, Alias: vswitchAlias, Addresses: prefixes("192.0.2.1/29")},
 		{Name: "lo"},
 	}

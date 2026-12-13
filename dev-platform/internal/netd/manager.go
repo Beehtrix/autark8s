@@ -61,7 +61,7 @@ func (m *Manager) CreateNetwork(ctx context.Context, network int, uid uint32, sp
 		return none, err
 	}
 	name := protocol.BridgeName(network)
-	bridge, is := classify(links, name, kindBridge, name, uid)
+	bridge, is := classify(links, name, protocol.KindBridge, name, uid)
 	switch is {
 	case othersOwn, foreign:
 		return none, refuseNetwork(is, name, network)
@@ -106,7 +106,7 @@ func (m *Manager) CreateUplink(ctx context.Context, network, host int, uid uint3
 	}
 	name := protocol.TapName(network, host)
 	uplink := protocol.Uplink{Network: network, Host: host, Name: name, UID: uid}
-	tap, is := classify(links, name, kindTap, bridge.Name, uid)
+	tap, is := classify(links, name, protocol.KindTap, bridge.Name, uid)
 	switch is {
 	case foreign:
 		return none, notMadeHere(name)
@@ -118,9 +118,9 @@ func (m *Manager) CreateUplink(ctx context.Context, network, host int, uid uint3
 		}
 		fallthrough
 	case missing:
-		return uplink, m.sys.AddTap(ctx, name, uplinkAlias(uid), uid, bridge.Name)
+		return uplink, m.sys.AddTap(ctx, name, protocol.UplinkAlias(uid), uid, bridge.Name)
 	}
-	if owner, _ := uplinkOwner(tap.Alias); owner != uid { // the tap is the caller's, root's too
+	if owner, _ := protocol.UplinkOwner(tap.Alias); owner != uid { // the tap is the caller's, root's too
 		return none, othersUplink(name)
 	}
 	return uplink, m.sys.BringUp(ctx, name, bridge.Name)
@@ -146,7 +146,7 @@ func (m *Manager) CreateVSwitch(ctx context.Context, network, vlan int, uid uint
 		return none, err
 	}
 	name := protocol.VLANName(network, vlan)
-	vswitch, is := classify(links, name, kindVLAN, bridge.Name, uid)
+	vswitch, is := classify(links, name, protocol.KindVLAN, bridge.Name, uid)
 	switch is {
 	case foreign:
 		return none, notMadeHere(name)
@@ -271,7 +271,7 @@ func (m *Manager) RemoveUplink(ctx context.Context, network, host int, uid uint3
 		return err
 	}
 	name := protocol.TapName(network, host)
-	tap, is := classify(links, name, kindTap, bridge.Name, uid)
+	tap, is := classify(links, name, protocol.KindTap, bridge.Name, uid)
 	switch is {
 	case missing:
 		return nil
@@ -308,7 +308,7 @@ func (m *Manager) RemoveVSwitch(ctx context.Context, network, vlan int, uid uint
 		return err
 	}
 	name := protocol.VLANName(network, vlan)
-	vswitch, is := classify(links, name, kindVLAN, bridge.Name, uid)
+	vswitch, is := classify(links, name, protocol.KindVLAN, bridge.Name, uid)
 	if is == foreign {
 		return notMadeHere(name)
 	}
@@ -346,7 +346,7 @@ func (m *Manager) RemoveNetwork(ctx context.Context, network int, uid uint32) er
 		return err
 	}
 	name := protocol.BridgeName(network)
-	_, is := classify(links, name, kindBridge, name, uid)
+	_, is := classify(links, name, protocol.KindBridge, name, uid)
 	if is == othersOwn || is == foreign {
 		return refuseNetwork(is, name, network)
 	}
@@ -395,7 +395,7 @@ func (m *Manager) network(ctx context.Context, network int, uid uint32) (links [
 		return nil, Link{}, false, err
 	}
 	name := protocol.BridgeName(network)
-	bridge, is := classify(links, name, kindBridge, name, uid)
+	bridge, is := classify(links, name, protocol.KindBridge, name, uid)
 	switch is {
 	case othersOwn, foreign:
 		return nil, Link{}, false, refuseNetwork(is, name, network)
@@ -433,14 +433,14 @@ func (m *Manager) attachment(ctx context.Context, network, vlan, host int, uid u
 		return "", nil, err
 	}
 	noVSwitch := fail(protocol.CodeNotFound, "network %d has no vSwitch %d", network, vlan)
-	switch _, is := classify(links, protocol.VLANName(network, vlan), kindVLAN, bridge.Name, uid); is {
+	switch _, is := classify(links, protocol.VLANName(network, vlan), protocol.KindVLAN, bridge.Name, uid); is {
 	case foreign:
 		return "", nil, noVSwitch
 	case missing, leftover:
 		return "", noVSwitch, nil
 	}
 	noUplink := fail(protocol.CodeNotFound, "network %d has no uplink for host %d", network, host)
-	link, is := classify(links, protocol.TapName(network, host), kindTap, bridge.Name, uid)
+	link, is := classify(links, protocol.TapName(network, host), protocol.KindTap, bridge.Name, uid)
 	switch {
 	case is == foreign:
 		return "", nil, noUplink

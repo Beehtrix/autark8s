@@ -8,17 +8,13 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// The aliases that mark a vSwitch or a tap as made by the daemon, and a tap's owner; only root can set one.
-const (
-	vswitchAlias      = "autark8s-dev vswitch"
-	uplinkAliasPrefix = "autark8s-dev uplink uid="
-)
+// vswitchAlias marks a VLAN interface as made by the daemon; only root can set one.
+const vswitchAlias = "autark8s-dev vswitch"
 
 // allowedRanges are the private ranges and the documentation ranges.
 var allowedRanges = []netip.Prefix{
@@ -33,25 +29,9 @@ var allowedRanges = []netip.Prefix{
 var domainLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // interfaceWildcard is firewalld's name for every interface the daemon makes.
-const interfaceWildcard = "a8s+"
+const interfaceWildcard = protocol.InterfacePrefix + "+"
 
 func natTable(network int) string { return fmt.Sprintf("autark8s_dev_%d", network) }
-
-func uplinkAlias(uid uint32) string { return uplinkAliasPrefix + strconv.FormatUint(uint64(uid), 10) }
-
-// uplinkOwner reads the user a tap's alias names.
-func uplinkOwner(alias string) (uint32, bool) {
-	digits, marked := strings.CutPrefix(alias, uplinkAliasPrefix)
-	uid, err := strconv.ParseUint(digits, 10, 32)
-	return uint32(uid), marked && err == nil && strconv.FormatUint(uid, 10) == digits
-}
-
-// isNumbered says whether a name is a prefix followed by a number, as the daemon writes one.
-func isNumbered(name, prefix string) bool {
-	digits, found := strings.CutPrefix(name, prefix)
-	number, err := strconv.Atoi(digits)
-	return found && err == nil && number >= 0 && strconv.Itoa(number) == digits
-}
 
 func fail(code protocol.ErrorCode, format string, args ...any) *protocol.Error {
 	return &protocol.Error{Code: code, Message: fmt.Sprintf(format, args...)}

@@ -328,7 +328,7 @@ func TestALinkTheDaemonBeganAndNeverMarkedIsMadeAgain(t *testing.T) {
 	sys.links["a8s0-h1"] = &Link{Name: "a8s0-h1", Kind: "tun"}
 	_, err = m.CreateUplink(ctx, 0, 1, testUID)
 	must(t, err)
-	if tap := sys.links["a8s0-h1"]; tap.Alias != uplinkAlias(testUID) || tap.Master != "a8s0" {
+	if tap := sys.links["a8s0-h1"]; tap.Alias != protocol.UplinkAlias(testUID) || tap.Master != "a8s0" {
 		t.Errorf("the tap is %+v", tap)
 	}
 
@@ -417,7 +417,7 @@ func TestCreateUplinkRefusals(t *testing.T) {
 		{
 			name: "an uplink root made on the network", network: 0, host: 5, uid: testUID,
 			prepare: func(sys *fakeSystem) {
-				sys.links["a8s0-h5"] = &Link{Name: "a8s0-h5", Kind: "tun", Master: "a8s0", Alias: uplinkAlias(0)}
+				sys.links["a8s0-h5"] = &Link{Name: "a8s0-h5", Kind: "tun", Master: "a8s0", Alias: protocol.UplinkAlias(0)}
 			},
 			code: protocol.CodeConflict, reason: "a8s0-h5 belongs to another user",
 		},
@@ -739,7 +739,7 @@ func TestARepeatedCreateFinishesALinkThatWasMarkedAndNoMore(t *testing.T) {
 	_, err := m.CreateNetwork(ctx, 0, testUID, networkSpec("198.51.100.1/24"))
 	must(t, err)
 
-	sys.links["a8s0-h1"] = &Link{Name: "a8s0-h1", Kind: "tun", Alias: uplinkAlias(testUID)}
+	sys.links["a8s0-h1"] = &Link{Name: "a8s0-h1", Kind: "tun", Alias: protocol.UplinkAlias(testUID)}
 	_, err = m.CreateUplink(ctx, 0, 1, testUID)
 	must(t, err)
 
@@ -759,10 +759,10 @@ func TestARepeatedCreateFinishesALinkThatWasMarkedAndNoMore(t *testing.T) {
 func TestAMarkedTapOfAnotherBridgeOrUserIsNotFinished(t *testing.T) {
 	ctx := context.Background()
 	sys, m := madeNetwork(t)
-	sys.links["a8s0-h5"] = &Link{Name: "a8s0-h5", Kind: "tun", Alias: uplinkAlias(testUID), Master: "virbr0"}
+	sys.links["a8s0-h5"] = &Link{Name: "a8s0-h5", Kind: "tun", Alias: protocol.UplinkAlias(testUID), Master: "virbr0"}
 	_, err := m.CreateUplink(ctx, 0, 5, testUID)
 	wantError(t, err, protocol.CodeConflict, "a8s0-h5 exists that this daemon did not make")
-	sys.links["a8s0-h6"] = &Link{Name: "a8s0-h6", Kind: "tun", Alias: uplinkAlias(1001)}
+	sys.links["a8s0-h6"] = &Link{Name: "a8s0-h6", Kind: "tun", Alias: protocol.UplinkAlias(1001)}
 	_, err = m.CreateUplink(ctx, 0, 6, testUID)
 	wantError(t, err, protocol.CodeConflict, "a8s0-h6 belongs to another user")
 	if sys.links["a8s0-h5"].Master != "virbr0" || sys.links["a8s0-h6"].Master != "" {

@@ -337,12 +337,12 @@ table ip %[1]s {
 	chain input {
 		type filter hook input priority filter; policy accept;
 		iifname "%[2]s" ip saddr != @sources counter drop
-		iifname "%[2]s.*" ip saddr != @sources counter drop
+		iifname "%[4]s" ip saddr != @sources counter drop
 	}
 	chain forward {
 		type filter hook forward priority filter; policy accept;
 		iifname "%[2]s" oifname != "%[2]s" ip saddr != @sources counter drop
-		iifname "%[2]s.*" oifname != "%[2]s" ip saddr != @sources counter drop
+		iifname "%[4]s" oifname != "%[2]s" ip saddr != @sources counter drop
 	}
 	chain postrouting {
 		type nat hook postrouting priority srcnat; policy accept;
@@ -356,10 +356,10 @@ table ip6 %[1]s {
 	chain forward {
 		type filter hook forward priority filter; policy accept;
 		iifname "%[2]s" oifname != "%[2]s" counter drop
-		iifname "%[2]s.*" oifname != "%[2]s" counter drop
+		iifname "%[4]s" oifname != "%[2]s" counter drop
 	}
 }
-`, table, bridge, elements)
+`, table, bridge, elements, protocol.VLANGlob(bridge))
 	_, err := l.Exec(ctx, script, "nft", "-f", "-")
 	return err
 }

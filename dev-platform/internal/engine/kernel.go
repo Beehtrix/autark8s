@@ -7,8 +7,10 @@ package engine
 import (
 	"errors"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
@@ -39,11 +41,13 @@ type Kernel interface {
 type Sysfs struct {
 	Root string
 	UID  uint32
+	// IPv4 says whether an interface holds an IPv4 address.
+	IPv4 func(name string) (bool, error)
 }
 
 // NewSysfs reads the networks of the user running the engine.
 func NewSysfs() Sysfs {
-	return Sysfs{Root: "/sys/class/net", UID: uint32(os.Getuid())}
+	return Sysfs{Root: "/sys/class/net", UID: uint32(os.Getuid()), IPv4: holdsIPv4}
 }
 
 // Bridge reads a network's bridge and the owner its alias names.
@@ -59,11 +63,31 @@ func (s Sysfs) Bridge(network int) (Bridge, error) {
 		return BridgeMissing, err
 	case marked && owner == s.UID:
 		return BridgeMine, nil
-	case alias == "" && isDir(filepath.Join(link, "bridge")) && isEmptyDir(filepath.Join(link, "brif")):
-		return BridgeLeftover, nil
-	default:
-		return BridgeOther, nil
 	}
+	leftover, err := s.isLeftover(link, alias)
+	switch {
+	case err != nil && !exists(link): // gone between the reads
+		return BridgeMissing, nil
+	case leftover:
+		return BridgeLeftover, err
+	}
+	return BridgeOther, err
+}
+
+// isLeftover says whether a bridge is one the network daemon began and never marked.
+func (s Sysfs) isLeftover(link, alias string) (bool, error) {
+	state := protocol.LinkState{
+		Alias: alias, Master: readlinkBase(filepath.Join(link, "master")), Ports: !isEmptyDir(filepath.Join(link, "brif")),
+	}
+	if isDir(filepath.Join(link, "bridge")) {
+		state.Kind = protocol.KindBridge
+	}
+	if !protocol.IsLeftover(state, protocol.KindBridge) {
+		return false, nil
+	}
+	var err error // the addresses are read only when the rest of the rule holds
+	state.IPv4, err = s.IPv4(filepath.Base(link))
+	return protocol.IsLeftover(state, protocol.KindBridge), err
 }
 
 // Link says whether /sys/class/net holds an interface of the name.
@@ -77,6 +101,32 @@ func (s Sysfs) Link(name string) (bool, error) {
 	default:
 		return false, err
 	}
+}
+
+// holdsIPv4 says whether an interface of the workstation holds an IPv4 address.
+func holdsIPv4(name string) (bool, error) {
+	iface, err := net.InterfaceByName(name)
+	if err != nil {
+		return false, err
+	}
+	addresses, err := iface.Addrs()
+	return slices.ContainsFunc(addresses, func(a net.Addr) bool {
+		ip, ok := a.(*net.IPNet)
+		return ok && ip.IP.To4() != nil
+	}), err
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
+func readlinkBase(path string) string {
+	target, err := os.Readlink(path)
+	if err != nil {
+		return ""
+	}
+	return filepath.Base(target)
 }
 
 func isDir(path string) bool {

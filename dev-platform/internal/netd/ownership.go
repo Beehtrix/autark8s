@@ -26,13 +26,6 @@ const (
 	foreign
 )
 
-// The kinds of link the daemon makes, as the kernel names them.
-const (
-	kindBridge = "bridge"
-	kindTap    = "tun"
-	kindVLAN   = "vlan"
-)
-
 // classify finds a link by name and says what it is to uid, as a link of a kind on a bridge.
 func classify(links []Link, name, kind, bridge string, uid uint32) (Link, ownership) {
 	link, exists := findLink(links, name)
@@ -50,13 +43,13 @@ func classifyLink(links []Link, link Link, kind, bridge string, uid uint32) owne
 	var owner uint32
 	var marked bool
 	switch kind {
-	case kindBridge:
+	case protocol.KindBridge:
 		owner, marked = protocol.NetworkOwner(link.Alias)
 		marked = marked && link.Kind == kind && link.VLANFiltering
-	case kindTap:
-		owner, marked = uplinkOwner(link.Alias)
+	case protocol.KindTap:
+		owner, marked = protocol.UplinkOwner(link.Alias)
 		marked = marked && link.Kind == kind && (link.Master == "" || link.Master == bridge)
-	case kindVLAN:
+	case protocol.KindVLAN:
 		owner, marked = uid, isOwnVSwitch(link, bridge) // a vSwitch is its bridge's owner's
 	}
 	switch {
@@ -70,32 +63,30 @@ func classifyLink(links []Link, link Link, kind, bridge string, uid uint32) owne
 
 // isLeftover says whether the daemon began a link and never marked it: its kind, on its bridge, with nothing on it.
 func isLeftover(links []Link, link Link, kind, bridge string) bool {
-	if link.Kind != kind || link.Alias != "" || link.Master != "" || len(link.Addresses) != 0 {
-		return false
+	state := protocol.LinkState{
+		Kind: link.Kind, Alias: link.Alias, Master: link.Master, IPv4: len(link.Addresses) != 0,
+		Ports: slices.ContainsFunc(links, func(other Link) bool { return other.Master == link.Name }),
 	}
-	if kind == kindVLAN && link.Parent != bridge {
-		return false
-	}
-	return !slices.ContainsFunc(links, func(other Link) bool { return other.Master == link.Name })
+	return protocol.IsLeftover(state, kind) && (kind != protocol.KindVLAN || link.Parent == bridge)
 }
 
 func isOwnVSwitch(link Link, bridge string) bool {
-	return link.Kind == kindVLAN && link.Parent == bridge && link.Alias == vswitchAlias
+	return link.Kind == protocol.KindVLAN && link.Parent == bridge && link.Alias == vswitchAlias
 }
 
 // isUplinkOf says whether a link is a tap the daemon made, for any user, and a port of a bridge.
 func isUplinkOf(link Link, bridge string) bool {
-	_, marked := uplinkOwner(link.Alias)
-	return link.Kind == kindTap && link.Master == bridge && marked
+	_, marked := protocol.UplinkOwner(link.Alias)
+	return link.Kind == protocol.KindTap && link.Master == bridge && marked
 }
 
 // partKind is the kind of link the daemon gives a name on a bridge: a host's tap, a vSwitch's VLAN interface, or none.
 func partKind(name, bridge string) string {
-	switch {
-	case isNumbered(name, bridge+"-h"):
-		return kindTap
-	case isNumbered(name, bridge+"."):
-		return kindVLAN
+	if network, _, ok := protocol.ParseTapName(name); ok && protocol.BridgeName(network) == bridge {
+		return protocol.KindTap
+	}
+	if network, _, ok := protocol.ParseVLANName(name); ok && protocol.BridgeName(network) == bridge {
+		return protocol.KindVLAN
 	}
 	return ""
 }
