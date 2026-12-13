@@ -25,10 +25,11 @@ kubernetes/
 For a cluster that is in the topology:
 
 ```sh
-autark8s add cluster:kubernetes <cluster> --artifact oci://ghcr.io/a-h-i/autark8s/kubernetes --tag <release>
+autark8s add cluster:kubernetes <cluster>
 autark8s-render-cluster-vars <cluster>
 ```
 
+- The command pins the CLI's own release. `--tag @AUTARK8S_TAG@` pins another; `--artifact <oci:// address>` takes the same release from a mirror.
 - `--digest sha256:...` pins the release's content as well as its tag.
 - The second command writes `cluster-vars.yaml` and `lb-pools.yaml` from the cluster's topology file and its vSwitch file, and `kubernetes/settings/observability-vars.yaml` from `observability.base_remote_url` of `autark8s.yaml` or `DNS_DOMAIN`. Run it again after you change the cluster's name, its `id`, its vSwitch addresses, `observability.base_remote_url` or `DNS_DOMAIN`. The `cluster-vars` check fails while they are out of date.
 
