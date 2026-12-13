@@ -2,7 +2,7 @@
 
 The decisions in force, by topic, each with why, who decided and what was rejected. [design.md](design.md) describes the design; this file says why it is so.
 
-A changed decision is edited in place. Its old form goes under "Rejected" only when the reason it was dropped still matters. The history is in git.
+A changed decision is edited in place. Its old form goes under "Rejected" only when the reason it was dropped still matters. The history is in git. (Ahmed, 2026-12-13)
 
 ## Scope and principles
 
@@ -30,38 +30,30 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 ### Where the plan lives
 
-- **Decided (Ahmed):** the plan is tracked, in `design/plans/dev-platform/`, and `design/plans/` stays off the website. Planning work is committed directly on `main`. (2026-12-06)
+- **Decided (Ahmed):** the plan is tracked, in `design/plans/dev-platform/`, and `design/plans/` stays off the website. (2026-12-06)
 
 ### The first target, and the size of hosts
 
 - **Decided (Ahmed):** the first thing the dev platform must do is bring up the whole fixture project, with any number of clusters. Every cluster uses the same mechanisms, so the number does not change the scope. (2026-12-06)
 - **Decided (Ahmed):** the dev platform presents the hardware a host file declares and overcommits the workstation. (2026-12-06)
-- **Decided (Ahmed):** the fixtures and end-to-end tests the dev platform runs declare small hosts. Maintainers do not run 128 GiB hosts on a workstation. (2026-12-08)
-  - **Why:** a host's size matters little, as long as it fits a couple of nodes. What a test must exercise is the mechanisms below, not the size of production hardware.
   - **Rejected as the platform's rule:** sizing every project to the workstation.
+- **Decided (Ahmed):** the fixtures and end-to-end tests the dev platform runs declare small hosts. Maintainers do not run 128 GiB hosts on a workstation. (2026-12-08)
+  - **Why:** a host's size matters little, as long as it fits a couple of nodes. What a test must exercise is the mechanisms in the next line, not the size of production hardware.
 - **Decided (Ahmed):** fidelity matters most where autark8s has mechanisms of its own: the vSwitch; HAProxy routing to the Kubernetes and Talos APIs; mismatched hardware, with SSD, NVMe and HDD drives that autark8s turns into arrays and encrypts; every remote writer reaching a central observability cluster. (2026-12-06)
 
 ## What the dev platform stands in for, and what it leaves to autark8s
 
 ### The engine is a local provider, driven by a CLI as Docker is
 
-- **Decided (Ahmed):** (2026-12-11)
-  - The engine knows nothing of autark8s projects. It takes a server's hardware and addresses, creates it and returns a provider ID. It creates a vSwitch and returns a provider ID, and attaches and detaches servers.
-  - Servers live like Docker's containers: one exists until it is removed or pruned, a listing shows what exists, and a server is stopped and started.
-  - Namespaces: each isolates one environment, so two projects run on one engine at once, and removing one leaves the other alone.
-  - A namespace's ranges and domains are added and removed over its life, not declared at once. (Adding and removing ranges is postponed: see "Step 6 waits until it is needed".)
-  - Everything beside the servers is per namespace: DNS, the ACME server, S3, Git and OIDC. Only the CA's root is one for the engine, so it is trusted once.
-  - A person drives the engine through a CLI the way they drive Docker: create, list, stop, start and remove, by hand. The dev platform has no file of its own that describes an environment, and nothing in it reads an autark8s project.
-  - For the first iteration an end-to-end test is a script of CLI commands that repeats what the project's host files say.
+- **Decided (Ahmed):** the engine is a local provider of namespaces, servers, vSwitches and services that knows nothing of autark8s projects. A person drives it through a CLI as they drive Docker. Nothing in the dev platform reads a project or describes an environment; an end-to-end test is a script of CLI commands. As in design.md sections 1, 2 and 6. (2026-12-11)
 - **Why per namespace:** removal stops a namespace's processes and deletes its data with nothing shared left behind; two copies of one project use the same zone, bucket and repository names; and hosts reach the workstation only on their own network's gateway.
-- **Follows (lead):** the engine's protocol is the real interface and the CLI is a thin, complete client of it. A namespace is one network of the root daemon. After a reboot of the workstation, servers exist and are stopped. A namespace's services are a third kind of thing beside servers and vSwitches.
-- **Limits:** two namespaces cannot use the same address range or the same domain at once. The workstation routes both ranges, and sends a domain to one resolver.
 - **Cost accepted:** the script and the host files can drift apart, such as a drive's model or serial that the installer matches on.
 - **Rejected:** an ordinary project as the dev platform's interface, applied to an engine (2026-12-06), and the lead's "something outside the engine reads a project and turns its topology into the engine's calls" (2026-12-11), withdrawn by the decision that nothing in the dev platform reads a project.
 
 ### No Robot stand-in, now or later
 
-- **Decided (Ahmed, on the lead's recommendation):** the dev platform is provider-neutral, as autark8s is meant to be. It has no stand-in for Hetzner's Robot API, and none is planned as a later adapter. What a project needs from a provider, the engine offers directly. `autark8s-robot` is covered by its own tests. (2026-12-10; closed Q17)
+- **Decided (Ahmed):** the dev platform is provider-neutral, as autark8s is meant to be. It has no stand-in for Hetzner's Robot API. What a project needs from a provider, the engine offers directly. (2026-12-10)
+- **Decided (Ahmed, on the lead's recommendation):** none is planned as a later adapter. `autark8s-robot` is covered by its own tests. (2026-12-10; closed Q17)
 - **Why:** a stand-in is a second implementation of the Robot API that we would maintain, and it proves only that our two halves agree. The client's calls are covered at less cost by its own tests, and a Hetzner-shaped piece on the dev platform works against the provider-neutral flow.
 - **Follows (lead):** attaching a host to a vSwitch is an engine verb.
 - **Cost:** the Hetzner-specific sequence never runs end to end on a workstation. Only a real server proves it.
@@ -70,15 +62,13 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 ### Recovery is a force reboot or a new server; no rescue system
 
-- **Decided (Ahmed):** the dev platform keeps a stand-in for the provider's rescue and reset. Every path to a host needs that step, at Hetzner or not: the provider has the hands that restart a stuck server. (2026-12-08)
-- **Narrowed (Ahmed):** no rescue system in the first iteration. A stuck server is force-rebooted, or removed and created again with its base OS. The engine keeps force reboot. (2026-12-11; narrowed Q23)
+- **Decided (Ahmed):** no rescue system on the dev platform in the first iteration. A server is installed over SSH from the ordinary Linux it boots (the provider-neutral flow, below). A stuck server is force-rebooted, or removed and created again with its base OS. (2026-12-11; narrowed Q23)
 - **Cost (lead):** a recovery that starts from a rescue system cannot be tried on the dev platform.
-- **Rejected:** the lead's proposal to make a plain SSH path the sandbox's default, without a rescue stand-in (2026-12-08).
+- **Rejected:** a stand-in for the provider's rescue (Ahmed, 2026-12-08). The install no longer starts from rescue, so rescue is needed only to recover a stuck server or a failed install (2026-12-08), and the dev platform recovers by force reboot or a new server instead (2026-12-11).
 
 ### autark8s needs a flow that assumes no provider
 
-- **Decided (Ahmed):** autark8s needs a flow for describing, installing, recreating and retiring a host that assumes no provider specifics. It starts from whatever Linux a server runs, reached over SSH. The install `kexec`s into the installer from it, and where `kexec` is refused it boots the installer once through a one-shot GRUB or `BootNext` entry. Rescue is needed only to recover a stuck server or a failed install. `autark8s-robot` stays as a convenience for Hetzner on top of it. (2026-12-08, issue #76)
-- **For the dev platform (Ahmed):** a host VM boots an ordinary Linux image with the admins' SSH keys, and the dev platform runs this flow only. See design.md section 7.
+- **Decided (Ahmed):** autark8s needs a flow for describing, installing, recreating and retiring a host that assumes no provider specifics, only SSH to whatever Linux a server runs. Rescue is needed only for recovery. The dev platform runs this flow only. As in design.md section 7. (2026-12-08, issue #76)
 - **Why:** the runbooks reach rescue only through Robot, so an adopter outside Hetzner has no documented path (findings.md, "The rescue step in the documented path"). The install required a system running from memory only because it was first built around Hetzner's rescue. Starting from the installed system leaves it untouched until the installer writes, so a power cycle brings it back.
 - **Rejected:** shrinking a partition to bootstrap a second OS, and a distribution's rescue kernel entry (issue #76).
 - **Still open:** which providers get a convenience like `autark8s-robot`. See Q14.
@@ -102,15 +92,14 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 - **Decided (Ahmed):** sign-in cannot wait. Observability and Kubernetes ship with OIDC, and it is how the first downstream uses them, so a dev platform without an issuer would leave the default path untested. (2026-12-06)
   - **Rejected:** the lead's proposal to defer it because a project can leave `issuer_url` empty.
-- **Decided (Ahmed):** the stand-in is `navikt/mock-oauth2-server`, with one config file per claim shape. (2026-12-06)
+- **Decided (Ahmed, taking the lead's option after a spike):** the stand-in is `navikt/mock-oauth2-server`, with one config file per claim shape. What it must do is in design.md section 7. (2026-12-06)
   - **Why:** its spike passed: HTTPS with our certificate, kubelogin, claims per user from a config file, userinfo, PKCE. A Kubernetes API server and Grafana accept its tokens (2026-12-10). See findings.md, "The mock OIDC server, tried" and "The mock OIDC server against an API server and Grafana, tried".
   - **Rejected:** an issuer of our own on `zitadel/oidc`, which failed Ahmed's rule of small effort and little code (about 22 storage methods and a login page to write; findings.md, "The OIDC stand-in"). Keycloak, the fallback had the mock server not been accepted, is not needed (2026-12-10).
-- **What it must do (lead, from the platform's settings):** the authorization code flow with PKCE; a public client for `kubectl` through kubelogin, and clients for Grafana, Radar, OpenBao and Forgejo; the claims `preferred_username`, `roles` as a list, `email` and `email_verified`; a userinfo endpoint; at least an admin, a developer and a user with no role, since a token without a group is refused.
 
 ### A local Git service and an OCI registry
 
 - **Decided (Ahmed):** the dev platform has a local Git service, in the first iteration, so that Flux syncs each cluster from the project's repository. (2026-12-10) Which service: Q16.
-- **Decided (Ahmed):** one of the services is an OCI registry, which serves the platform to Flux. (2026-12-12; closed Q15) Which software, and whether it mirrors the public registries: Q26.
+- **Decided (Ahmed):** one of the services is an OCI registry, which serves the platform to Flux. (2026-12-12; closed Q15) Which software, and whether it mirrors the public registries: Q10.
 
 ## The root daemon
 
@@ -125,8 +114,15 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 ### Its surface: narrow requests, each checking its own limit
 
-- **Decided (Ahmed, on the lead's proposal):** the root daemon takes a fixed set of narrow requests and no others, each checking its own limit and touching only what the daemon made for the caller. The set is design.md section 4's table: create a network, a host's uplink and a vSwitch; attach and detach a host; route and remove a domain; redirect DNS and remove the redirect; remove a host's uplink, a vSwitch and a network. (2026-12-10, closed Q2; removals 2026-12-11; DNS redirect 2026-12-12)
-- **Why the removals (Ahmed, on the lead's recommendation):** a namespace's servers, vSwitches, ranges and domains come and go over its life, and a daemon that only adds and removes a whole network cannot follow them. (2026-12-11)
+- **Decided (Ahmed, on the lead's proposal):** the root daemon takes a fixed set of narrow requests and no others. Each checks its own limit and touches only what the daemon made for the caller. (2026-12-10, closed Q2; removals 2026-12-11; DNS redirect 2026-12-12)
+- **The set, as design.md section 4's table:**
+  - create a network, a host's uplink and a vSwitch;
+  - change a network's or a vSwitch's ranges, by a repeated create;
+  - attach and detach a host;
+  - route and remove a domain;
+  - redirect DNS and remove the redirect (see "Every namespace has its DNS service, as its resolver");
+  - remove a host's uplink, a vSwitch and a network.
+- **Why the removals and the range change (Ahmed, on the lead's recommendation):** a namespace's servers, vSwitches, ranges and domains come and go over its life, and a daemon that only adds and removes a whole network cannot follow them. (2026-12-11)
 - **Rejected:** six requests as the whole surface (2026-12-10), for the reason above.
 
 ### Its rules from the reviews of #211
@@ -149,7 +145,9 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 ### The group is one trust domain
 
-- **Decided (Ahmed):** the dev platform is a local development tool. The security boundary is between the group `autark8s-dev` and root. Membership must give less than membership of the `libvirt` group does, which amounts to root. Members are not guarded from each other, as with the `docker` and `libvirt` groups. (2026-12-11, 2026-12-12)
+- **Decided (Ahmed):** the dev platform is a local development tool. The security boundary is between the group `autark8s-dev` and root. (2026-12-11, 2026-12-12)
+  - Membership must give less than membership of the `libvirt` group does, which amounts to root.
+  - Members are not guarded from each other, as with the `docker` and `libvirt` groups.
 - **What ownership by user is for:** it keeps two users, or two engines, from taking or removing each other's network by accident, and it lets a user's QEMU open its tap. It is not a security rule.
 - **How to apply:**
   - A finding that gives a member root, or the whole workstation's traffic, is fixed (lead).
@@ -163,10 +161,15 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - The cap on connections is one for all users, so one member can lock out the others. (2026-12-10)
   - Any member can delete an empty interface named like a network's that root made by hand. (2026-12-10)
   - A caller who disconnects keeps a connection slot until the request ends, up to a minute. (2026-12-11)
-  - A remove skips the owner check when the bridge is already missing. (2026-12-11)
   - Removing a network whose bridge is gone deletes other users' detached taps and the network's table (`dev-platform/internal/netd/manager.go`, `RemoveNetwork`). It needs root to have deleted the bridge by hand. Not filed. (2026-12-12)
-  - A routed domain's resolver sits on an unprivileged port, so another local user could listen there while the owner's DNS server is down. (2026-12-11)
-  - The daemon runs unconfined under SELinux. (2026-12-11)
+
+### Security findings known and left
+
+From the nightly security audit of 2026-12-11. Each was recorded as known and left; where no reason was recorded, none is given.
+
+- **A remove skips the owner check when the bridge is already missing.** Concerns: members of the group. No reason recorded; it is within the group, where one member affecting what another made is not a security finding (above).
+- **A routed domain's resolver sits on an unprivileged port,** so another local user could listen there while the owner's DNS server is down. Concerns: any local user, not only members. No reason recorded.
+- **The root daemon runs unconfined under SELinux.** Concerns: the workstation as a whole. No reason recorded.
 
 ### firewalld on Fedora only
 
@@ -191,7 +194,7 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 ### The workstation plays the provider
 
-- **Decided (Ahmed):** the engine plays the provider on one bridge of the workstation: host uplinks as taps the user owns, the workstation holding each host's gateway and each vSwitch subnet's gateway on a VLAN interface, outbound traffic NATed, and only allow-listed address ranges. The pseudo-public addresses are reachable from the workstation directly, with no port forwarded. As in design.md section 4. (2026-12-06)
+- **Decided (Ahmed):** the engine plays the provider on one bridge of the workstation, as in design.md section 4. (2026-12-06)
 - **Proven (lead and Ahmed, from a spike):** the model works, with a VLAN-aware bridge, so attaching a host to a vSwitch is one request, and an exception in Docker's forward chain (findings.md, "The network model, tried"). (2026-12-10)
 - **Rejected:** an isolated network namespace for the provider's network, which would need forwarding to reach an ingress from the workstation.
 
@@ -201,6 +204,7 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 - **Why:** in a project a vSwitch's subnets are the public subnets the provider routes to it, each with the provider's gateway, and a cluster's public addresses are blocks inside them (`docs/project/topology.md`, `vswitches/<name>.yaml`; `design/research/hetzner.md`). With a rule against it, a host or a cluster off a vSwitch could not reach a public ingress on it, such as a remote writer reaching the central observability cluster. That works on real hardware.
 - **How to apply:** before a rule that makes the dev platform's network stricter "as a provider is", read what a project declares for that part (`docs/project/`) and the provider research (`design/research/`), and name the page in the decision.
 - **Not observed:** no cluster's ingress has run on the dev platform yet.
+- **Not a fault:** a vSwitch's subnet reaching the internet, or another namespace reaching a vSwitch (#287). No issue is filed for either.
 - **Rejected:** the workstation not routing between a namespace's bridge and its vSwitches, or between two vSwitches (#289, 2026-12-12). It took a vSwitch's subnets for private ones; the topology page was not read before it was recommended.
 
 ### The engine does not configure a guest for a vSwitch
@@ -209,23 +213,21 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 ### Only traffic that leaves a network is checked
 
-- **Decided (Ahmed, on the lead's recommendation):** a packet the workstation would route out of a network, with a source outside that network's ranges, goes no further. (2026-12-10, #211)
+- **Decided (Ahmed, on the lead's recommendation):** a packet the workstation would route out of a network, with a source outside that network's ranges, goes no further. (2026-12-11; from #211, 2026-12-10)
 - **Decided (Ahmed, confirming the worker's choice on #218):** between the VMs of one network, every source address and both IP families pass, whether or not `br_netfilter` is loaded. (2026-12-11)
 - **Decided (Ahmed, on the lead's recommendation, after a review of #234):** what the workstation routes from a network back into the same network, between two of its subnets or between a vSwitch and its bridge, is not checked either. (2026-12-11)
 - **Why:** a provider's switch does not filter between two servers on it. A cluster's nodes talk from pod addresses, and DHCP starts from `0.0.0.0`. A packet routed back into its network never leaves it, and a network belongs to one user; a stricter rule would add logic to the root daemon to protect an environment from itself.
 - **Cost:** one VM can use another's address inside its own network, as on a real switch.
-- **Known gaps in the tests (lead):** the Go test that sends frames between two hosts proves nothing unless `br_netfilter` is loaded, and no automated test runs the IPv6 rule in Docker's chain. Only the live proof with `--br-netfilter` covers both. See also findings.md, "`br_netfilter` and Docker's IPv6 chain".
+- **Known gaps in the tests:** findings.md, "Known gaps of the root daemon".
 - **Rejected:** checking everything that passes through the workstation (2026-12-10), which with `br_netfilter` loaded also caught traffic between the VMs of one network: for the reasons above.
 
 ### IPv4 only
 
-- **Decided (Ahmed, confirming the lead's brief to the worker on #211):** the workstation drops the IPv6 it would route out of a network. IPv6 to the workstation itself stays. (2026-12-10, #211)
-- **Decided (Ahmed, on the lead's recommendation):** the dev platform stays IPv4 only, and the root daemon keeps that drop. (2026-12-13)
-- **Why the drop:** the forged-source rule matches IPv4 only, IPv6 forwarding is on on the workstation, and a network has no IPv6 range to allow.
-- **Said (Ahmed):** no IPv6 is a limit of scope, not a security rule. (2026-12-12)
+- **Decided (Ahmed):** the dev platform stays IPv4 only. The workstation drops the IPv6 it would route out of a network; IPv6 to the workstation itself stays. (2026-12-11; the drop confirmed from the lead's brief on #211, 2026-12-10; IPv4 only on the lead's recommendation, 2026-12-13)
+- **Why:** autark8s configures no IPv6 on hosts or clusters, so nothing would use it. The drop is there because the forged-source rule matches IPv4 only, IPv6 forwarding is on on the workstation, and a network has no IPv6 range to allow.
+- **Decided (Ahmed):** no IPv6 is a limit of scope, not a security rule. (2026-12-12)
   - **How to apply (the lead's reading):** a gap or an asymmetry in what the workstation does with a network's IPv6 is not a security finding. It is judged by whether it confuses someone or breaks IPv4. Forged IPv4 sources stay a security rule.
 - **Revisit when:** autark8s gains IPv6 for hosts or clusters. A network then gets an IPv6 range, and the drop becomes the same source check as for IPv4.
-- **Rejected:** supporting IPv6: autark8s configures no IPv6 on hosts or clusters, so nothing would use it.
 
 ## The engine
 
@@ -271,11 +273,8 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 - **Decided (Ahmed, on the lead's recommendation):** `server create` takes the base OS image as a path. The engine fetches and keeps no images in the first iteration. (2026-12-11; closed Q23)
   - **Cost (lead):** whoever calls the engine has an image on disk first. The repository's host tests already build one.
   - **Left open (lead):** an image store can be added later beside the path form.
-- **Decided (the lead, in the brief for #263; from design.md section 7, "an ordinary Linux image with the admins' SSH keys"):** (2026-12-11)
-  - An image is a cloud disk image, qcow2 or raw, copied onto the server's first drive.
-  - The address, the hostname and root's SSH keys reach the guest through cloud-init, so an image must carry cloud-init.
-  - A VM is a transient systemd user unit, made on each start.
-- **Decided (the lead, in the brief and after review of #269):** a reset is QEMU's reset in place; when its control socket does not answer, the engine cuts the power and starts the server again. Stopping a server's unit is always a power cut, bounded at 5 seconds; a clean shutdown is asked of the guest first. (2026-12-11)
+- **Decided (the lead, in the brief for #263):** an image is a cloud disk image that carries cloud-init, as design.md section 7's "ordinary Linux image with the admins' SSH keys" needs. (2026-12-11)
+- **Decided (the lead, in the brief and after review of #269):** a reset is QEMU's reset in place, and a power cut and a start when QEMU's control socket does not answer within 5 seconds. A stop asks the guest to shut down and cuts the power after 30 seconds, or at once when the socket does not answer within 5 seconds (dev-platform/README.md, "Servers"). (2026-12-11)
 - **Decided (Ahmed):** the cloud-init seed a server keeps attached is a minor difference from a provider's server. Nothing detaches it for now. (2026-12-12)
   - **Revisit when:** a system installed on a server runs cloud-init and is changed by the seed.
 
@@ -313,21 +312,14 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 ### Every namespace has its DNS service, as its resolver
 
-- **Decided (Ahmed):** the engine always starts the DNS service for a namespace, and every server's seed names the namespace's gateway as its resolver. (2026-12-13)
-  - Podman and the pinned BIND image are needed to create a namespace. The first create pulls the image; with no network and no image, it fails and says why.
-  - The DNS service is made with its namespace and removed with it. It cannot be removed on its own.
+- **Decided (Ahmed):** the engine always starts the DNS service for a namespace, and every server's seed names the namespace's gateway as its resolver. The service is made and removed with its namespace, so Podman and the pinned BIND image are needed to create one. (2026-12-13)
   - **Why:** the order of commands does not matter.
   - **Rejected:** choosing the resolver by whether the service existed when the server was created (the lead's proposal): that made the order of commands matter.
-- **Decided (Ahmed, on the lead's recommendation):** the root daemon redirects DNS arriving on a namespace's gateway address from its own network to that namespace's DNS service on a high port. Servers and clusters use the gateway as an ordinary resolver. (2026-12-12; closed Q11)
-  - **Limits:** port 53 only, UDP and TCP; only to an address of the caller's own bridge and a port above 1023; only traffic entering from that network.
+- **Decided (Ahmed, on the lead's recommendation):** the root daemon redirects DNS arriving on a namespace's gateway address from its own network to that namespace's DNS service on a high port. Servers and clusters use the gateway as an ordinary resolver. Its limits are in design.md section 4 and dev-platform/README.md, "The requests". (2026-12-12; closed Q11)
   - The redirect is kept in a table of its own that a network's re-render does not touch (the lead's proposal; 2026-12-13).
   - **Why:** a resolver is on port 53, which the user cannot bind, and a host's `resolv.conf` and a Talos node's nameservers take no port.
   - **Rejected:** giving everything an address and a port, since nodes could not resolve the names at all; lowering the system's unprivileged port limit to 53, since any user could then bind low ports.
-- **Decided (the lead):** (2026-12-13)
-  - BIND forwards other names to the workstation's local resolver, and an empty `internal` zone keeps a name from looping. A namespace's servers resolve no `.internal` name but their own namespace's.
-  - No control channel: a zone change reloads BIND by signal, or restarts it.
-  - Zones are unique across namespaces.
-  - The TSIG secret is shown only by `service show`.
+- **Decided (the lead):** how BIND forwards, keeps namespaces apart, reloads and keeps zones unique, and that only `service show` shows the TSIG secret, as in design.md section 7 and dev-platform/README.md, "Services". (2026-12-13)
 - **Decided (Ahmed, on the lead's proposal):** the engine generates a namespace's TSIG key. `service show dns` prints it. (2026-12-13, #377)
 - **On the workstation:** the DNS server needs no privileged port and runs as the user; systemd-resolved takes a resolver's address and port (findings.md, "The network model, tried"). (2026-12-10)
 
@@ -335,7 +327,7 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 ### The engine's design and its steps
 
-- **Decided (Ahmed):** the design of the engine and its steps are approved. (2026-12-11, #240) The steps as they stand are design.md section 8; the order after step 7 follows the cluster spike, below.
+- **Decided (Ahmed):** the design of the engine and its steps are approved. (2026-12-11, #240) The steps as they stand are design.md section 8; the order of the services after step 7 follows the cluster spike, below.
 - **Decided (Ahmed):** the engine is built in more and smaller steps than "servers, then services". (2026-12-11)
 
 ### Step 6 waits until it is needed
@@ -359,12 +351,8 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 ## How the work is run
 
-### The shared test laptop
+### The shared test laptop, commits and hooks
 
 - **How to apply (lead):** one worker at a time has the test laptop for a live proof. A run that reloads or restarts firewalld, restarts Docker, loads `br_netfilter` or reboots is cleared with the laptop's other users first. Both live proofs hold one lock for the whole run (#270). (2026-12-11)
-- **Decided (Ahmed):** on the test laptop the pre-push hook is turned off for the user with the git config key `autark8s.prePush`, value `off` (#396). Workers there run the check that covers their change, push, and read the pull request's checks before they report. (2026-12-13)
+- **Decided (Ahmed):** a hook is never skipped with `--no-verify`. On the shared test laptop the pre-push hook is turned off for the user by the git config key `autark8s.prePush`, value `off` (#396), and CI is relied on: workers there run the check that covers their change, push, and read the pull request's checks before they report. Commits are not rewritten, unpushed ones included. (2026-12-13)
 - **Why:** see findings.md, "The shared test laptop". CI runs the same checks on every pull request.
-
-### Commits and hooks
-
-- **Rule:** commits are not rewritten, unpushed ones included, and a hook is not skipped. The pre-push hook checks only the tip of each pushed branch (#396). (2026-12-13)

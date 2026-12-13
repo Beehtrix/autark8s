@@ -153,9 +153,11 @@ Creating a project's servers on the dev platform is ordering its hardware: the s
 - **Every namespace has its DNS service,** made, started and removed with it, and a new server's resolver is its namespace's gateway. A server resolves only its own namespace's `.internal` names: the service answers the rest of `internal` itself, so namespaces stay apart and no query loops back through the workstation.
 - **A zone belongs to one namespace,** and the workstation resolves it through systemd-resolved. Records change only through TSIG dynamic updates, with the namespace's key.
 
+**What the OIDC stand-in must do,** from the platform's settings: the authorization code flow with PKCE; a public client for `kubectl` through kubelogin, and clients for Grafana, Radar, OpenBao and Forgejo; the claims `preferred_username`, `roles` as a list, `email` and `email_verified`; a userinfo endpoint; at least an admin, a developer and a user with no role, since a token without a group is refused.
+
 ## 8. The pieces
 
-Which pieces are in the first iteration is proposed, not decided (Q9). The steps below are approved ([decisions.md](decisions.md), "The engine's design and its steps").
+Which pieces are in the first iteration is proposed, not decided (Q9). The steps below are approved; the order of the services in step 9 comes from the cluster spike, step 8 ([decisions.md](decisions.md), "The engine's design and its steps").
 
 | Piece         | Does one thing                                                                                                          | First iteration |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------- |
@@ -182,5 +184,5 @@ Written in Go, like the `autark8s` CLI, as a module of its own in `dev-platform/
 6. A namespace's ranges, added and removed. Not built until it is needed.
 7. Services, and the first one: DNS, with a namespace's domains, the resolver the servers use and split DNS on the workstation.
 8. A cluster spike: two hosts and one small cluster, with a real outside party wherever a service does not exist yet. It builds nothing that stays; it shows what the Kubernetes layer needs, and the order of the services after it.
-9. The remaining services, in the order the spike gives: the OCI registry, the Git service, the S3 service, the CA root and the ACME service, the OIDC service.
+9. The remaining services, in the order the spike gives. They are the OCI registry, the Git service, the S3 service, the CA root and the ACME service, and the OIDC service.
 10. An end-to-end script that brings up the fixture project.
