@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -168,11 +169,12 @@ func (v vms) Reset(ctx context.Context, id string, startAgain func(context.Conte
 	return startAgain(ctx)
 }
 
-// Images reads base OS images and copies them onto drives.
+// Images reads base OS images and copies them onto drives; each call answers its context's error once that has ended.
 type Images interface {
-	// Inspect reads an image's format and the size its guest sees.
+	// Inspect reads an image's format, named from its first bytes, and the size its guest sees, from the one file it opens
+	// at path with openRegular and no other file.
 	Inspect(ctx context.Context, path string) (Image, error)
-	// CopyRaw writes an image onto a new sparse raw file.
+	// CopyRaw writes an image onto a new sparse raw file, never reading a backing file the image names.
 	CopyRaw(ctx context.Context, image Image, to string) error
 }
 
@@ -358,20 +360,32 @@ func systemctl(ctx context.Context, verb, unit string) error {
 type QemuImg struct{}
 
 // Inspect reads the file it opened and found regular, through a descriptor qemu-img inherits, so a file put in the
-// path's place meanwhile, such as a FIFO that never answers, is never read.
+// path's place meanwhile, such as a FIFO that never answers, is never read. It gives qemu-img the format, raw for any
+// but qcow2, so that qemu-img never probes one and opens the files a format such as a VMDK descriptor names.
 func (QemuImg) Inspect(ctx context.Context, path string) (Image, error) {
 	file, err := openRegular(path)
 	if err != nil {
 		return Image{}, err
 	}
 	defer file.Close()
-	command := exec.CommandContext(ctx, "qemu-img", "info", "--output=json", "/dev/fd/3")
+	head := make([]byte, probeBytes)
+	n, err := file.ReadAt(head, 0)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return Image{}, err
+	}
+	format, given := imageFormat(head[:n]), "raw"
+	if format == "qcow2" {
+		given = format
+	}
+	command := exec.CommandContext(ctx, "qemu-img", "info", "-f", given, "--output=json", "/dev/fd/3")
 	command.ExtraFiles = []*os.File{file}
 	out, err := command.Output()
 	var exit *exec.ExitError
 	switch {
 	case errors.Is(err, exec.ErrNotFound):
 		return Image{}, fail(protocol.CodeUnsupported, "qemu-img is not installed (install the package qemu-img)")
+	case err != nil && ctx.Err() != nil:
+		return Image{}, ctx.Err()
 	case errors.As(err, &exit):
 		return Image{}, fail(protocol.CodeInvalid, "qemu-img cannot read the image %s: %s", path, strings.TrimSpace(string(exit.Stderr)))
 	case err != nil:
@@ -381,6 +395,7 @@ func (QemuImg) Inspect(ctx context.Context, path string) (Image, error) {
 	if err := json.Unmarshal(out, &image); err != nil {
 		return Image{}, fmt.Errorf("qemu-img info %s: %w", path, err)
 	}
+	image.Format = format
 	return image, nil
 }
 
@@ -395,6 +410,9 @@ func (QemuImg) CopyRaw(ctx context.Context, image Image, to string) error {
 		return err
 	}
 	out, err := exec.CommandContext(ctx, "qemu-img", "convert", "-q", "-O", "raw", "json:"+string(options), to).CombinedOutput()
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if err != nil {
 		return fail(protocol.CodeInternal, "qemu-img could not copy %s onto %s: %v: %s", image.Path, to, err, strings.TrimSpace(string(out)))
 	}

@@ -324,6 +324,165 @@ func TestInspectReadsTheFileItOpened(t *testing.T) {
 	}
 }
 
+func TestQemuImgAnswersTheRequestsEndWhenItIsCutOff(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img is not installed")
+	}
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "image.fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := (QemuImg{}).CopyRaw(ctx, Image{Path: fifo, Format: "raw"}, filepath.Join(dir, "drive.raw")); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a copy cut off while qemu-img waits on its image: %v", err)
+	}
+	image := filepath.Join(dir, "image.qcow2")
+	if out, err := exec.Command("qemu-img", "create", "-q", "-f", "qcow2", image, "1M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create: %v: %s", err, out)
+	}
+	for limit := 250 * time.Microsecond; ; limit += 250 * time.Microsecond {
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
+		_, err := (QemuImg{}).Inspect(ctx, image)
+		cancel()
+		if err == nil {
+			return
+		}
+		if !errors.Is(err, context.DeadlineExceeded) || limit > 5*time.Second {
+			t.Fatalf("a read cut off after %v: %v", limit, err)
+		}
+	}
+}
+
+func TestInspectOpensNoFileAnImageNames(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img is not installed")
+	}
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "named.fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vmdk := filepath.Join(dir, "image.vmdk")
+	descriptor := "# Disk DescriptorFile\nversion=1\nCID=fffffffe\nparentCID=ffffffff\ncreateType=\"monolithicFlat\"\nRW 2048 FLAT \"" + fifo + "\" 0\n"
+	if err := os.WriteFile(vmdk, []byte(descriptor), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	backed := filepath.Join(dir, "backed.qcow2")
+	if out, err := exec.Command("qemu-img", "create", "-q", "-u", "-f", "qcow2", "-b", fifo, "-F", "raw", backed, "1M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create: %v: %s", err, out)
+	}
+	data := filepath.Join(dir, "data.raw")
+	external := filepath.Join(dir, "external.qcow2")
+	if out, err := exec.Command("qemu-img", "create", "-q", "-f", "qcow2", "-o", "data_file="+data+",data_file_raw=on", external, "1M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create: %v: %s", err, out)
+	}
+	if err := os.Remove(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]func(Image) bool{
+		vmdk:     func(i Image) bool { return i.Format == "vmdk" },
+		backed:   func(i Image) bool { return i.Format == "qcow2" && i.Backing == fifo },
+		external: func(i Image) bool { return i.Format == "qcow2" && i.Specific.Data.DataFile == data },
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		read, err := (QemuImg{}).Inspect(ctx, path)
+		cancel()
+		if err != nil || !want(read) {
+			t.Errorf("inspecting %s, which names a FIFO: %+v, %v", filepath.Base(path), read, err)
+		}
+	}
+	e := &Engine{images: QemuImg{}, files: serverFiles{dir: filepath.Join(dir, "servers")}}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := e.copyDrive(ctx, "srv-0001", vmdk, 1); fmt.Sprint(err) != "invalid: the image "+vmdk+" is vmdk, not qcow2 or raw" {
+		t.Fatalf("a drive from a VMDK descriptor: %v", err)
+	}
+}
+
+func TestAnImagesFormatIsNamedFromItsFirstBytes(t *testing.T) {
+	lateDescriptor := "# " + strings.Repeat("x", 600) + "\nversion=1\n"
+	vdi := make([]byte, 0x48)
+	copy(vdi, "<<< Oracle VM VirtualBox Disk Image >>>\n")
+	vdi[0x40], vdi[0x41], vdi[0x42], vdi[0x43] = 0x7f, 0x10, 0xda, 0xbe
+	for head, want := range map[string]string{
+		"QFI\xfb\x00\x00\x00\x03":                         "qcow2",
+		"QFI\xfb\x00\x00\x00\x02":                         "qcow2",
+		"QFI\xfb\x00\x00\x00\x01":                         "qcow",
+		"QFI\xfb":                                         "raw",
+		"KDMV\x01\x00\x00\x00":                            "vmdk",
+		"# Disk DescriptorFile\n  \r\nversion=1\r\nCID=1": "vmdk",
+		"# Disk DescriptorFile\n\nversion=1\n":            "raw",
+		lateDescriptor:                                    "raw",
+		"version=4\n":                                     "raw",
+		string(vdi):                                       "vdi",
+		"conectix\x00\x00":                                "vpc",
+		"vhdxfile":                                        "vhdx",
+		"QED\x00":                                         "qed",
+		"LUKS\xba\xbe\x00\x02":                            "luks",
+		"\xebc\x90 a boot sector":                         "raw",
+		"":                                                "raw",
+	} {
+		if got := imageFormat([]byte(head)); got != want {
+			t.Errorf("%q reads as %s, want %s", head, got, want)
+		}
+	}
+}
+
+func TestADrivesFormatIsReadFromTheImagesBytesNotItsName(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img is not installed")
+	}
+	dir := t.TempDir()
+	raw := filepath.Join(dir, "raw.qcow2")
+	if err := os.WriteFile(raw, bytes.Repeat([]byte("RAW BYTES\n"), 1<<10), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	qcow2 := filepath.Join(dir, "qcow2.img")
+	if out, err := exec.Command("qemu-img", "create", "-q", "-f", "qcow2", qcow2, "1M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create: %v: %s", err, out)
+	}
+	e := &Engine{images: QemuImg{}, files: serverFiles{dir: filepath.Join(dir, "servers")}}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for id, image := range map[string]string{"srv-0001": raw, "srv-0002": qcow2} {
+		if err := e.copyDrive(ctx, id, image, 1); err != nil {
+			t.Fatalf("a drive from %s: %v", filepath.Base(image), err)
+		}
+	}
+	if head := firstBytes(t, e.files.drive("srv-0001", 0), 10<<10); !bytes.Equal(head, bytes.Repeat([]byte("RAW BYTES\n"), 1<<10)) {
+		t.Fatal("a raw image named .qcow2 was not copied as it is")
+	}
+	if head := firstBytes(t, e.files.drive("srv-0002", 0), 4); bytes.Equal(head, []byte("QFI\xfb")) {
+		t.Fatal("a qcow2 image named .img was copied as raw")
+	}
+}
+
+func TestCopyRawGivesQemuImgTheFormatItIsGiven(t *testing.T) {
+	if _, err := exec.LookPath("qemu-img"); err != nil {
+		t.Skip("qemu-img is not installed")
+	}
+	dir := t.TempDir()
+	image := filepath.Join(dir, "image.qcow2")
+	if out, err := exec.Command("qemu-img", "create", "-q", "-f", "qcow2", image, "1M").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img create: %v: %s", err, out)
+	}
+	to := filepath.Join(dir, "drive.raw")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := (QemuImg{}).CopyRaw(ctx, Image{Path: image, Format: "raw"}, to); err != nil {
+		t.Fatal(err)
+	}
+	given, _ := os.ReadFile(image)
+	if copied, _ := os.ReadFile(to); len(given) == 0 || !bytes.HasPrefix(copied, given) {
+		t.Fatal("a qcow2 image given as raw was not copied byte for byte")
+	}
+}
+
 func TestADriveIsNeverWrittenFromAQcow2ImagesExternalDataFile(t *testing.T) {
 	if _, err := exec.LookPath("qemu-img"); err != nil {
 		t.Skip("qemu-img is not installed")

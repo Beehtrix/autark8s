@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -28,7 +27,6 @@ type Engine struct {
 	kernel          Kernel
 	images          Images
 	firmware        []Firmware
-	checkLimit      time.Duration
 	memoryMiB, cpus int
 	files           serverFiles
 	vms             vms
@@ -41,17 +39,16 @@ type Engine struct {
 func New(store *Store, client *protocol.NetClient, kernel Kernel, serverHost ServerHost) *Engine {
 	files := serverFiles{dir: serverHost.Dir, runtime: serverHost.Runtime}
 	return &Engine{
-		store:      store,
-		networks:   netd{client: client},
-		kernel:     kernel,
-		images:     serverHost.Images,
-		firmware:   serverHost.Firmware,
-		checkLimit: serverHost.CheckLimit,
-		memoryMiB:  serverHost.MemoryMiB,
-		cpus:       serverHost.CPUs,
-		files:      files,
-		vms:        vms{machines: serverHost.Machines, files: files, firmware: serverHost.Firmware, stopLimit: serverHost.StopLimit},
-		copying:    map[string]bool{},
+		store:     store,
+		networks:  netd{client: client},
+		kernel:    kernel,
+		images:    serverHost.Images,
+		firmware:  serverHost.Firmware,
+		memoryMiB: serverHost.MemoryMiB,
+		cpus:      serverHost.CPUs,
+		files:     files,
+		vms:       vms{machines: serverHost.Machines, files: files, firmware: serverHost.Firmware, stopLimit: serverHost.StopLimit},
+		copying:   map[string]bool{},
 	}
 }
 

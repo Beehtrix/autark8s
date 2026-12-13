@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -595,7 +596,8 @@ func (m *fakeMachines) reboot() {
 	m.vms = map[string]*fakeVM{}
 }
 
-// fakeImages reads an image ending in .qcow2 as qcow2 and any other as raw, of its file's size, and copies its bytes.
+// fakeImages reads an image's format from its first bytes and its size from its file's, from the one file it opens with
+// openRegular, and copies its bytes.
 // A stalled copy writes a few bytes, says so on stalled when it is set, then waits until its caller gives up, or until
 // release is closed.
 type fakeImages struct {
@@ -609,27 +611,50 @@ type fakeImages struct {
 	dataFile string
 	// backing: the backing file every image reads as having.
 	backing string
+	// failRead, when set, answers each read of an image whose path it is given, with an error in place of the image when
+	// it gives one.
+	failRead func(path string) error
+	// reading, when set, runs before each read of an image with the path read.
+	reading func(path string)
 	// inspected, when set, runs after each read of an image with the count of reads so far.
 	inspected func(reads int)
 	reads     int
-	// hang: a read of an image waits until its caller gives up.
-	hang bool
+	// hang: a read of the image at this path says so on hung, when it is set, and waits until its caller gives up.
+	hang string
+	hung chan string
 }
 
 func (f *fakeImages) Inspect(ctx context.Context, path string) (Image, error) {
-	if f.hang {
+	if path == f.hang {
+		if f.hung != nil {
+			f.hung <- path
+		}
 		<-ctx.Done()
 		return Image{}, ctx.Err()
 	}
-	info, err := os.Stat(path)
+	if f.reading != nil {
+		f.reading(path)
+	}
+	file, err := openRegular(path)
 	if err != nil {
 		return Image{}, err
 	}
-	format := "raw"
-	if strings.HasSuffix(path, ".qcow2") {
-		format = "qcow2"
+	defer file.Close()
+	if f.failRead != nil {
+		if err := f.failRead(path); err != nil {
+			return Image{}, err
+		}
 	}
-	image := Image{Path: path, Format: format, Size: info.Size(), Backing: f.backing}
+	info, err := file.Stat()
+	if err != nil {
+		return Image{}, err
+	}
+	head := make([]byte, probeBytes)
+	n, err := file.ReadAt(head, 0)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return Image{}, err
+	}
+	image := Image{Path: path, Format: imageFormat(head[:n]), Size: info.Size(), Backing: f.backing}
 	image.Specific.Data.DataFile = f.dataFile
 	if f.inspected != nil {
 		f.reads++
@@ -696,15 +721,14 @@ func newWorld(t *testing.T) *world {
 		}
 	}
 	w.serverHost = ServerHost{
-		Machines:   w.machines,
-		Images:     w.images,
-		Dir:        filepath.Join(w.dir, "state", "servers"),
-		Runtime:    filepath.Join(w.dir, "run"),
-		Firmware:   []Firmware{{Code: filepath.Join(w.dir, "missing"), Vars: filepath.Join(w.dir, "missing")}, firmware},
-		StopLimit:  300 * time.Millisecond,
-		CheckLimit: 300 * time.Millisecond,
-		MemoryMiB:  8192,
-		CPUs:       4,
+		Machines:  w.machines,
+		Images:    w.images,
+		Dir:       filepath.Join(w.dir, "state", "servers"),
+		Runtime:   filepath.Join(w.dir, "run"),
+		Firmware:  []Firmware{{Code: filepath.Join(w.dir, "missing"), Vars: filepath.Join(w.dir, "missing")}, firmware},
+		StopLimit: 300 * time.Millisecond,
+		MemoryMiB: 8192,
+		CPUs:      4,
 	}
 	w.netSock = filepath.Join(w.dir, "net.sock")
 	listener, err := net.Listen("unix", w.netSock)
