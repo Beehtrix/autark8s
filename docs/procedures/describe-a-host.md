@@ -19,7 +19,7 @@ ssh root@<ip> true
 ## 2. The host file
 
 ```sh
-autark8s add host <host> --from <ip> --region <region>
+autark8s add host <host> --address <ip> --region <region> --read-hardware
 ```
 
 It reads the server over SSH and changes nothing there. It writes `topology/hosts/<host>.yaml`: the address, every CPU, the memory, the uplink's MAC and every drive by its stable name. A CD-ROM, such as a cloud-init seed, is not a drive. [docs/project/topology.md](../project/topology.md) has every field.

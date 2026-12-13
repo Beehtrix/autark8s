@@ -48,9 +48,10 @@ type Cluster struct {
 }
 
 func (c Cluster) validate() error {
+	if err := checkName(c.Name); err != nil {
+		return err
+	}
 	switch {
-	case !namePattern.MatchString(c.Name):
-		return fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", c.Name)
 	case c.ID < 0 || c.ID > maxClusterID:
 		return fmt.Errorf("id %d: must be 1 to %d", c.ID, maxClusterID)
 	case c.Data != "internal" && c.Data != "customer":
@@ -67,7 +68,7 @@ func (c Cluster) validate() error {
 		return errors.New("storage pool is empty")
 	}
 	for i, h := range c.Hosts {
-		if !namePattern.MatchString(h) {
+		if checkName(h) != nil {
 			return fmt.Errorf("host %q is not a host's name", h)
 		}
 		if slices.Contains(c.Hosts[:i], h) {

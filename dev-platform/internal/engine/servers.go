@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/netip"
@@ -20,11 +19,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
-	"golang.org/x/sys/unix"
 )
 
 // ServerHost is what the engine runs servers with: their machines, images, files, firmware and limits.
@@ -38,15 +35,10 @@ type ServerHost struct {
 	Firmware []Firmware
 	// StopLimit is how long a stop waits for the guest to shut down before it cuts the power.
 	StopLimit time.Duration
-	// CheckLimit is how long a create's first read of the image named may take, while it holds the engine's lock.
-	CheckLimit time.Duration
 	// MemoryMiB and CPUs are the workstation's; a server may not ask for more.
 	MemoryMiB int
 	CPUs      int
 }
-
-// DefaultCheckLimit is how long a create's first read of an image may take.
-const DefaultCheckLimit = 30 * time.Second
 
 // DefaultResolver is the DNS server a guest is given when its request names none.
 var DefaultResolver = netip.MustParseAddr("1.1.1.1")
@@ -59,15 +51,14 @@ func NewServerHost(state, sockets string) (ServerHost, error) {
 		return ServerHost{}, err
 	}
 	return ServerHost{
-		Machines:   Systemd{},
-		Images:     QemuImg{},
-		Dir:        filepath.Join(state, "servers"),
-		Runtime:    sockets,
-		Firmware:   DefaultFirmware,
-		StopLimit:  protocol.StopLimit,
-		CheckLimit: DefaultCheckLimit,
-		MemoryMiB:  memory,
-		CPUs:       runtime.NumCPU(),
+		Machines:  Systemd{},
+		Images:    QemuImg{},
+		Dir:       filepath.Join(state, "servers"),
+		Runtime:   sockets,
+		Firmware:  DefaultFirmware,
+		StopLimit: protocol.StopLimit,
+		MemoryMiB: memory,
+		CPUs:      runtime.NumCPU(),
 	}, nil
 }
 
@@ -154,32 +145,6 @@ func printable(text string, most int) bool {
 	return !strings.ContainsFunc(text, func(r rune) bool { return r < ' ' || r > '~' })
 }
 
-// checkImage reads the image named, or the copy of it at path, and holds it to what a server's first drive takes.
-func (e *Engine) checkImage(ctx context.Context, name, path string, capacityGiB int) (Image, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return Image{}, fail(protocol.CodeInvalid, "the image: %v", err)
-	}
-	if !info.Mode().IsRegular() {
-		return Image{}, fail(protocol.CodeInvalid, "the image %s is not a regular file", name)
-	}
-	image, err := e.images.Inspect(ctx, path)
-	if err != nil {
-		return Image{}, err
-	}
-	switch {
-	case image.Format != "qcow2" && image.Format != "raw":
-		return Image{}, fail(protocol.CodeInvalid, "the image %s is %s, not qcow2 or raw", name, image.Format)
-	case image.Backing != "":
-		return Image{}, fail(protocol.CodeInvalid, "the image %s has a backing file, %s: give an image that stands alone", name, image.Backing)
-	case image.Specific.Data.DataFile != "":
-		return Image{}, fail(protocol.CodeInvalid, "the image %s keeps its data in another file, %s: give an image that stands alone", name, image.Specific.Data.DataFile)
-	case image.Size > gib(capacityGiB):
-		return Image{}, fail(protocol.CodeInvalid, "the image %s needs a first drive of %d GiB or more", name, (image.Size+gib(1)-1)>>30)
-	}
-	return image, nil
-}
-
 // CreateServer records a server, makes its files, and starts it. The same request again, for a server its namespace
 // holds by name or, without a name, by address, answers that server: it finishes a creation that was cut off, and
 // starts the server when it does not run.
@@ -191,40 +156,25 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	ns, err := e.readyNamespace(ctx, spec.Namespace, "create the server")
+	r, held, found, err := e.heldServer(ctx, spec)
 	if err != nil {
 		return protocol.Server{}, err
 	}
-	held, err := e.store.servers(ctx, spec.Namespace)
-	if err != nil {
-		return protocol.Server{}, err
-	}
-	same := func(h serverRecord) bool {
-		if spec.Name != "" {
-			return h.Spec.Name == spec.Name
+	if !found {
+		e.mu.Unlock()
+		imageErr := e.firstRead(ctx, spec)
+		e.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			return protocol.Server{}, requestEnded(spec.Image, err)
 		}
-		return h.Spec.Address == spec.Address
-	}
-	var r serverRecord
-	if i := slices.IndexFunc(held, same); i >= 0 && sameSpec(spec, held[i].Spec) {
-		r = held[i]
-	} else {
-		if i >= 0 && spec.Name != "" {
-			return protocol.Server{}, fail(protocol.CodeConflict, "namespace %s holds a server %s (%s) made with another request: remove it first to make it again",
-				spec.Namespace, spec.Name, held[i].ID)
-		}
-		if err := checkAddress(ns, held, spec.Address); err != nil {
+		if r, held, found, err = e.heldServer(ctx, spec); err != nil {
 			return protocol.Server{}, err
 		}
-		checkCtx, cancel := context.WithTimeout(ctx, e.checkLimit)
-		_, err := e.checkImage(checkCtx, spec.Image, spec.Image, spec.Drives[0].CapacityGiB)
-		cancel()
-		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			return protocol.Server{}, fail(protocol.CodeInvalid, "the image %s was not read within %s", spec.Image, e.checkLimit)
+		if !found && imageErr != nil {
+			return protocol.Server{}, imageErr
 		}
-		if err != nil {
-			return protocol.Server{}, err
-		}
+	}
+	if !found {
 		err = e.store.inTx(ctx, func(tx storeTx) error {
 			all, err := tx.servers(ctx, "")
 			if err != nil {
@@ -258,6 +208,44 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 		return protocol.Server{}, err
 	}
 	return e.serverView(ctx, r)
+}
+
+// heldServer finds the server a request names, held as it asks, and otherwise refuses a request no new server can meet,
+// with the servers of its namespace.
+func (e *Engine) heldServer(ctx context.Context, spec protocol.ServerSpec) (serverRecord, []serverRecord, bool, error) {
+	ns, err := e.readyNamespace(ctx, spec.Namespace, "create the server")
+	if err != nil {
+		return serverRecord{}, nil, false, err
+	}
+	held, err := e.store.servers(ctx, spec.Namespace)
+	if err != nil {
+		return serverRecord{}, nil, false, err
+	}
+	same := func(h serverRecord) bool {
+		if spec.Name != "" {
+			return h.Spec.Name == spec.Name
+		}
+		return h.Spec.Address == spec.Address
+	}
+	i := slices.IndexFunc(held, same)
+	switch {
+	case i >= 0 && sameSpec(spec, held[i].Spec):
+		return held[i], held, true, nil
+	case i >= 0 && spec.Name != "":
+		return serverRecord{}, nil, false, fail(protocol.CodeConflict, "namespace %s holds a server %s (%s) made with another request: remove it first to make it again",
+			spec.Namespace, spec.Name, held[i].ID)
+	}
+	return serverRecord{}, held, false, checkAddress(ns, held, spec.Address)
+}
+
+// firstRead reads the image a new server names, without the lock, to refuse a bad one early; only the check of the
+// engine's private copy guards the drive.
+func (e *Engine) firstRead(ctx context.Context, spec protocol.ServerSpec) error {
+	image, err := e.images.Inspect(ctx, spec.Image)
+	if err != nil {
+		return err
+	}
+	return holdImage(spec.Image, image, spec.Drives[0].CapacityGiB)
 }
 
 // prepare refuses a server being removed, and finishes one whose creation was cut off.
@@ -312,22 +300,13 @@ func (e *Engine) afterCopy(ctx context.Context, id string, copyErr error) (serve
 // afterCopyTimeout bounds reading a server's record after its copy, apart from the request's own time.
 const afterCopyTimeout = 30 * time.Second
 
-// copyDrive writes the first drive from the engine's own copy of the image, grown to the drive's capacity.
+// copyDrive writes a server's first drive from the image a user named, grown to the drive's capacity.
 func (e *Engine) copyDrive(ctx context.Context, id, image string, capacityGiB int) error {
 	if err := os.MkdirAll(e.files.folder(id), 0o700); err != nil {
 		return err
 	}
-	own := filepath.Join(e.files.folder(id), "image"+filepath.Ext(image))
-	defer os.Remove(own)
 	return whole(e.files.drive(id, 0), func(part string) error {
-		if err := takeImage(ctx, image, own); err != nil {
-			return err
-		}
-		checked, err := e.checkImage(ctx, image, own, capacityGiB)
-		if err != nil {
-			return err
-		}
-		if err := e.images.CopyRaw(ctx, checked, part); err != nil {
+		if err := e.intakeImage(ctx, image, part, capacityGiB); err != nil {
 			return err
 		}
 		return os.Truncate(part, gib(capacityGiB))
@@ -505,114 +484,6 @@ func (e *Engine) finish(ctx context.Context, r *serverRecord) error {
 	}
 	r.State = protocol.ServerCreated
 	return e.store.inTx(ctx, func(tx storeTx) error { return tx.setServerState(ctx, r.ID, r.State) })
-}
-
-// whole writes a file through write at path.part, and moves it to path once write has returned.
-func whole(path string, write func(part string) error) error {
-	part := path + ".part"
-	if err := os.Remove(part); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err := write(part); err != nil {
-		_ = os.Remove(part)
-		return err
-	}
-	return os.Rename(part, path)
-}
-
-// openRegular opens a file for reading without waiting on it, and refuses one that is not a regular file.
-func openRegular(path string) (*os.File, error) {
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, fail(protocol.CodeInvalid, "the image: %v", err)
-	}
-	info, err := file.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = fail(protocol.CodeInvalid, "the image %s is not a regular file", path)
-	}
-	if err != nil {
-		return nil, errors.Join(err, file.Close())
-	}
-	return file, nil
-}
-
-// takeImage copies a base OS image into a new file of the engine's own through one open file, replacing one a cut-off
-// copy left. The copy keeps the image's holes. A copy the context ends is removed.
-func takeImage(ctx context.Context, image, to string) (err error) {
-	in, err := openRegular(image)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	if err := os.Remove(to); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err = errors.Join(err, out.Close()); err != nil {
-			err = errors.Join(err, os.Remove(to))
-		}
-	}()
-	if unix.IoctlFileClone(int(out.Fd()), int(in.Fd())) == nil {
-		return nil
-	}
-	return copyData(ctx, in, out)
-}
-
-// copyChunk is how much copyData copies between two looks at its context.
-const copyChunk = 16 << 20
-
-// copyData copies a file's data onto an empty file at the same offsets, leaving each hole a hole, and stops when the
-// context ends.
-func copyData(ctx context.Context, in, out *os.File) error {
-	info, err := in.Stat()
-	if err != nil {
-		return err
-	}
-	size := info.Size()
-	buffer := make([]byte, 1<<20)
-	for offset := int64(0); offset < size; {
-		data, err := unix.Seek(int(in.Fd()), offset, unix.SEEK_DATA)
-		if errors.Is(err, unix.ENXIO) {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		hole, err := unix.Seek(int(in.Fd()), data, unix.SEEK_HOLE)
-		if err != nil {
-			return err
-		}
-		for data < hole {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			n := min(copyChunk, hole-data)
-			if _, err := io.CopyBuffer(io.NewOffsetWriter(out, data), io.NewSectionReader(in, data, n), buffer); err != nil {
-				return err
-			}
-			data += n
-		}
-		offset = hole
-	}
-	return out.Truncate(size)
-}
-
-func copyFile(from, to string) error {
-	in, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, in)
-	return errors.Join(err, out.Close())
 }
 
 // start makes the server's namespace's network and its uplink when missing, puts the uplink on the vSwitches the server

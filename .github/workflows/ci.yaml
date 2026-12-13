@@ -23,6 +23,7 @@ jobs:
       # The merge commit and its first parent, the base branch's tip.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 2
       # GitHub's paths semantics: a file matches when the last pattern that matches it has no `!`.
       - name: The workflows whose paths the pull request changes
@@ -38,6 +39,7 @@ jobs:
               while IFS= read -r file; do
                 hit=false
                 for pattern in "${patterns[@]}"; do
+                  # shellcheck disable=SC2254 # The patterns are globs.
                   case $pattern in
                     '!'*) case $file in ${pattern#!}) hit=false ;; esac ;;
                     *) case $file in $pattern) hit=true ;; esac ;;

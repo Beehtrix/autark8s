@@ -75,9 +75,10 @@ func (t TofuRoot) Module(name string) string {
 }
 
 func (t TofuRoot) validate() error {
+	if err := checkName(t.Cluster); err != nil {
+		return err
+	}
 	switch {
-	case !namePattern.MatchString(t.Cluster):
-		return fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", t.Cluster)
 	case t.Modules == "" || strings.ContainsAny(t.Modules, "\"\n$"):
 		return fmt.Errorf("modules %q: an oci:// address or a folder", t.Modules)
 	case t.DNS != "" && !slices.Contains(DNSProviders, t.DNS):

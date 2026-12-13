@@ -1,0 +1,17 @@
+# zizmor's settings for the lint-workflows task (mise.toml).
+rules:
+  # These workflows run tests on a push to main; they publish nothing a cache could poison.
+  cache-poisoning:
+    ignore:
+      - bsd-userland.yaml
+      - check.yaml
+      - host-vm.yaml
+      - images.yaml
+      - install-vm.yaml
+      - python-unit.yaml
+  # actionlint rejects the `$/` form zizmor asks for; `./` stays until it accepts it.
+  self-repository:
+    ignore:
+      - ci.yaml
+      - host-vm-nightly.yaml
+      - release.yaml

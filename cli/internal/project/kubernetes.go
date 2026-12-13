@@ -45,9 +45,10 @@ type KubernetesFolder struct {
 }
 
 func (k KubernetesFolder) validate() error {
+	if err := checkName(k.Cluster); err != nil {
+		return err
+	}
 	switch {
-	case !namePattern.MatchString(k.Cluster):
-		return fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", k.Cluster)
 	case !artifactPattern.MatchString(k.Artifact):
 		return fmt.Errorf("artifact %q is not an oci:// address", k.Artifact)
 	case !tagPattern.MatchString(k.Tag):

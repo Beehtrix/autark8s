@@ -300,7 +300,7 @@ Add a host's starter file to the topology
 
 Writes `topology/hosts/<name>.yaml` with every CPU shared and no storage. Edit it to say which CPUs are exclusive and how the drives are used.
 
-With `--from <address>` it reads the server's memory, CPUs, uplink and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. The first time `ssh` meets the server it asks you to accept its host key and keeps it in `~/.ssh/known_hosts`, where the install checks it. Without `--from`, give `--address`, `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
+With `--read-hardware` it reads the server's memory, CPUs, uplink and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. The first time `ssh` meets the server it asks you to accept its host key and keeps it in `~/.ssh/known_hosts`, where the install checks it. Without it, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
 
 ```text
 autark8s add host <name> [flags]
@@ -309,7 +309,7 @@ autark8s add host <name> [flags]
 **Examples**
 
 ```text
-  autark8s add host epyc-7502 --from 198.51.100.13 --region fsn1.hetzner
+  autark8s add host epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --read-hardware
   autark8s add host epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144
 ```
 
@@ -318,9 +318,9 @@ autark8s add host <name> [flags]
 ```text
       --address string   the host's public IPv4 address
       --cpus int         how many CPUs the host has, counting threads
-      --from string      the host's public IPv4 address, to read its hardware from over SSH as root
   -h, --help             help for host
       --memory-mib int   the host's memory in MiB
+      --read-hardware    read the CPUs, memory, uplink and drives over SSH as root, instead of taking --cpus and --memory-mib
       --region string    where the host is, such as fsn1.hetzner
 ```
 

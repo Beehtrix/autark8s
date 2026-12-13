@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Publish the packages `make rpm` built for DIST that the repo doesn't have yet,
-# signed, and the repo's metadata, signed. The selinux workflow runs it on main.
+# signed, and the repo's metadata, signed, after selinux/verify-repo accepts them. The selinux workflow runs it on main.
 # Usage: selinux/publish alma|fedora, from the repository's root.
 #
 # The repo is <distro>/<releasever>/<arch>/ under PUBLISH_TARGET: s3://rpm, the R2
@@ -16,6 +16,8 @@
 # New packages and metadata files are cached for a year, repomd.xml and its
 # signature for five minutes. RPM_SIGNING_KEY: see selinux/sign-repo.
 #
+# PUBLISH_KEY (a path in the checkout) is the public key it publishes and verifies the signatures against;
+# by default the autark8s_repo role's RPM-GPG-KEY-autark8s. It is refused unless PUBLISH_TARGET is an existing local folder.
 # For adding the repo by hand, it also publishes the signing key as
 # RPM-GPG-KEY-autark8s and a <distro>/autark8s.repo pointing at both, at
 # PUBLISH_URL (https://rpm.autark8s.org); each only when it differs from the
@@ -30,7 +32,11 @@ target=${PUBLISH_TARGET:-s3://rpm}
 arches=(x86_64)
 run=images/$dist-build-tools/run
 url=${PUBLISH_URL:-https://rpm.autark8s.org}
-key=ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/RPM-GPG-KEY-autark8s
+key=${PUBLISH_KEY:-ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/RPM-GPG-KEY-autark8s}
+[[ -z ${PUBLISH_KEY:-} || -d $target ]] || {
+  echo "selinux/publish: PUBLISH_KEY is only for an existing local folder as PUBLISH_TARGET, not $target" >&2
+  exit 2
+}
 long="public, max-age=31536000, immutable"
 short="public, max-age=300"
 
@@ -123,6 +129,7 @@ for arch in "${arches[@]}"; do
   repomd=$(cat "$tree/repodata/repomd.xml" 2>/dev/null || true)
 
   IMAGE_ENV=RPM_SIGNING_KEY "$run" selinux/sign-repo "$tree" "${new[@]}"
+  "$run" selinux/verify-repo "$tree" "$key"
 
   # Everything new but repomd.xml first, so the metadata it names is there before it.
   while IFS= read -r file; do
