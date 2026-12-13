@@ -453,3 +453,12 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
   - Services: `autark8s-dev service start|stop|ls|rm|show <service> --namespace <ns>`, one set of verbs for every service, not a command per service.
   - Zones: `autark8s-dev zone add|rm|ls <name> --namespace <ns>`.
   - The engine generates a namespace's TSIG key. `service show dns` prints it.
+
+## 2026-12-13: every namespace has its DNS server
+
+- **Decided (Ahmed):** the engine always starts the DNS service for a namespace, and every server's seed names the namespace's gateway as its resolver. The lead had proposed choosing the resolver by whether the service existed when the server was created; that made the order of commands matter, and this does not.
+- **What follows:**
+  - Podman and the pinned BIND image are needed to create a namespace. The first create pulls the image; with no network and no image, it fails and says why.
+  - The DNS service is made with its namespace and removed with it. It cannot be removed on its own.
+  - The root daemon gains one request, the DNS redirect to the service's port, kept in a table of its own that a network's re-render does not touch (the lead's proposal; the design above depends on it).
+- **Decided (the lead):** a service is addressed by namespace and kind, with no ID. The TSIG secret is shown only by `service show`. BIND forwards other names to the workstation's local resolver, and an empty `internal` zone keeps a name from looping; a namespace's servers resolve no `.internal` name but their own namespace's. No control channel: a zone change reloads BIND by signal, or restarts it. Zones are unique across namespaces.
