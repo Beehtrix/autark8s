@@ -338,7 +338,7 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### Architecture reviews
 
-- **Decided (Ahmed, on the lead's recommendation):** the next architecture review of `dev-platform/` runs on `main` once step 7 is in. (2026-12-12, #295)
+- **Decided (Ahmed):** an architecture review of `dev-platform/` runs on `main` every Monday and Thursday. (2026-12-13)
 
 ### A cluster spike after DNS, then the remaining services
 
