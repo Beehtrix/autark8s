@@ -1,6 +1,6 @@
 # Putting a cluster on a vSwitch
 
-Connects a cluster's hosts through a Hetzner vSwitch, so its nodes on different hosts share one network, and so it can hold public addresses from the vSwitch's subnets.
+Connects a cluster's hosts through a vSwitch, a provider's private network between servers, so its nodes on different hosts share one network, and so it can hold public addresses from the vSwitch's subnets.
 
 - **Needs:** each of the cluster's hosts has a host file ([describe-a-host.md](describe-a-host.md)) and is listed in `topology/clusters/<cluster>.yaml`.
 - **Leaves:** `topology/vswitches/<vswitch>.yaml` naming the cluster, every host of the cluster connected to the vSwitch, and, for a running cluster, its VMs on the vSwitch's bridge.
@@ -10,14 +10,30 @@ Run every command from the repo root. `<cluster>` is the cluster, `<id>` its ID,
 
 ## 1. The vSwitch
 
+<!-- tabs -->
+
+**At Hetzner**
+
 For a new one:
 
-```
+```sh
 autark8s-robot vswitch create <vswitch> --vlan <4000-4091>
 autark8s-robot vswitch pull <vswitch>
 ```
 
 `pull` writes `topology/vswitches/<vswitch>.yaml` with what Robot owns: its ID, its VLAN and its subnets. A public subnet is ordered in Robot; `pull --force` reads it into the file afterwards.
+
+**Elsewhere**
+
+Create the private network in the provider's panel or API, on a VLAN from 4000 to 4091, then write its file:
+
+```sh
+autark8s add vswitch <vswitch> --vlan <vlan>
+```
+
+When the provider routes a public subnet to it, add the subnet under `subnets` in the file, with its gateway.
+
+<!-- /tabs -->
 
 ## 2. The cluster
 
@@ -34,13 +50,23 @@ For a cluster with public addresses, run `autark8s-render-cluster-vars <cluster>
 
 ## 3. The hosts
 
-```
+<!-- tabs -->
+
+**At Hetzner**
+
+```sh
 autark8s-robot vswitch sync <vswitch>            # shows the changes
 autark8s-robot vswitch sync <vswitch> --apply    # makes the vSwitch's servers the hosts of its clusters
 autark8s-robot vswitch status <vswitch>
 ```
 
 `status` shows every server `ready`; Robot takes a minute or two to connect one. In Robot, the firewall must be off for each server: it applies to vSwitch packets too.
+
+**Elsewhere**
+
+In the provider's panel or API, connect each host of the vSwitch's clusters to the private network, on the uplink in its host file. A provider firewall must pass the VLAN's packets.
+
+<!-- /tabs -->
 
 ## 4. A running cluster's VMs
 
