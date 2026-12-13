@@ -11,27 +11,27 @@ A v0.0 project's CLI has no `update`: its first update needs v0.1's or a newer C
 
 ## 1. The first update of an older project
 
-A v0.0 project's CLI doesn't know `update`, so the newest release's CLI is started by hand. From then on, the project's own CLI runs `update`. mise installs it without checking who built it, so check the archive first.
+A v0.0 project's CLI doesn't know `update`, so the CLI of the release these docs describe, `@AUTARK8S_TAG@`, is started by hand. From then on, the project's own CLI runs `update`. mise installs it without checking who built it, so check the archive first.
 
-1. **Download the CLI's archive** of the newest release, `<release>`, for your machine:
+1. **Download the CLI's archive** of `@AUTARK8S_TAG@` for your machine:
 
    ```sh
-   gh release download <release> --repo a-h-i/autark8s --pattern 'autark8s-*-<os>-<arch>.tar.gz' --dir /tmp/autark8s-cli
+   gh release download @AUTARK8S_TAG@ --repo a-h-i/autark8s --pattern 'autark8s-*-<os>-<arch>.tar.gz' --dir /tmp/autark8s-cli
    ```
 
 2. **Verify it** against the release workflow and the release's tag:
 
    ```sh
    gh attestation verify /tmp/autark8s-cli/autark8s-*-<os>-<arch>.tar.gz --repo a-h-i/autark8s \
-     --signer-workflow a-h-i/autark8s/.github/workflows/release.yaml --source-ref refs/tags/<release>
+     --signer-workflow a-h-i/autark8s/.github/workflows/release.yaml --source-ref refs/tags/@AUTARK8S_TAG@
    ```
 
-   - Expected: `Verification succeeded!`. Anything else, stop: the archive isn't the release's.
+   - Expected: it exits with status 0 (in a terminal it prints `Verification succeeded!`). Anything else, stop: the archive isn't the release's.
 
 3. **Run the update with that release's CLI,** from the project's root:
 
    ```sh
-   MISE_MINIMUM_RELEASE_AGE=0 mise exec autark8s@<release> -- autark8s update
+   MISE_MINIMUM_RELEASE_AGE=0 mise exec autark8s@@AUTARK8S_TAG@ -- autark8s update
    ```
 
    - `MISE_MINIMUM_RELEASE_AGE=0` is needed because mise waits a day after a release before it installs it, and the project doesn't exempt `autark8s` from that wait until this update writes the setting. It is safe here because step 2 checked the archive.
