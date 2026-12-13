@@ -181,3 +181,61 @@ rc.4 on one server, as rc.2 before it. Logs are on the test laptop, in `.plannin
 
 - **A network create can answer success and leave traffic blocked. Not confirmed fixed.** When the request's timeout lands on Docker's accept rules, the create answers success, and traffic stays blocked until the request is repeated. Seen in the third review of #211 and assigned to #218; no change since names it as fixed.
 - **Gaps in the tests:** the Go test that sends frames between two hosts proves nothing unless `br_netfilter` is loaded, and no automated test runs the IPv6 rule in Docker's chain. Only the live proof with `--br-netfilter` covers both (lead).
+
+## A cluster on two dev platform hosts (2026-12-13)
+
+The documented path of a new project, from `autark8s init` to Flux syncing, on two dev platform servers on a test laptop (Fedora 45, 20 CPUs, 62 GiB, SELinux enforcing, firewalld and Docker running). The dev platform at `68eb6cd`; the CLI, the modules and the Kubernetes artifact at `v0.1.0-rc.4`, the newest release candidate, the CLI installed with `mise use -g github:a-h-i/autark8s@0.1.0-rc.4`. Logs are on the test laptop, in `.planning/dev-platform-cluster-spike/`.
+
+- **The whole path ran,** with seven recorded workarounds, in 55 minutes of wall clock from the first server to every Flux layer Ready:
+  - Two servers, each 6 CPUs, 16 GiB, NVMe 60 and 100 GiB, the Debian 13 cloud image, in one namespace (`10.79.0.1/24`) with a vSwitch on VLAN 4000. Proven.
+  - Both hosts described with `add host --read-hardware`, installed (in parallel: 11m19s and 11m36s), unlocked (9 s each) and applied (4m23s and 4m26s). Proven.
+  - Cluster `dev`: one control plane on host-1 and one worker on host-2, on the vSwitch, made by `autark8s-tofu dev apply` as Talos v1.14.7 VMs nested in the host VMs: 19 resources in 5m14s, Kubernetes v1.37.3. A second plan showed no changes. Proven.
+  - `autark8s-cluster-bootstrap dev` in 1m42s: Cilium 1.20.5, two nodes Ready, the security policies, the Flux Operator. Proven.
+  - Flux: the platform's artifact pulled from `ghcr.io` and its cosign signature checked; `infra-controllers`, `infra-configs`, `apps` and the 9 HelmReleases Ready. A ConfigMap pushed to the repository was applied 82 s later. Proven.
+- **The smallest topology the platform accepts** is one control plane VM on one host, with no vSwitch; `add cluster:topology` writes it (2 vCPU, 6 GiB). Not tried: its control plane keeps the scheduling taint, so it has nowhere to run Flux. The spike ran one control plane (2 vCPU, 6 GiB) and one worker (2 vCPU) instead.
+- **A 4 GiB worker is too small.** Talos keeps about 1.6 GiB, and Alloy (1 GiB), Cilium (832 MiB) and two Flux controllers took 98% of the rest. Six pods, Flux's source and helm controllers among them, stayed Pending for 14 minutes. At 7.5 GiB everything was Ready 3.5 minutes later, with 2.9 GiB in use on the worker and 2.0 GiB on the control plane.
+- **Changing a VM's memory restarts it.** The plan said "update in-place"; the apply took 52 s and the worker rebooted, with no drain.
+- **Sizes:** the spike held about 19 GiB of the laptop's memory at the end (QEMU 19.3 GiB: the hosts preallocate the nodes' memory) and 14 GiB of disk for 320 GiB of sparse drives. Load peaked near 8 during the parallel installs and settled under 3. The smallest workstation that fits this run is 32 GiB and 8 CPUs, with the hosts cut to 12 GiB each and a 4 GiB reserve; that cut was not tried.
+
+### What each outside party was asked for
+
+- **Git host:** a throwaway bare repository behind sshd in a rootless Podman container on the namespace's gateway, `ssh://git@10.79.0.1:2222/…`, user `git` with `git-shell`, the admin's and the deploy key's public keys. Flux reached it from the pods. It needed the host's key in Flux's Secret: the bootstrap writes GitHub's keys only (`autark8s-tools/bin/autark8s-cluster-bootstrap:215`). A stand-in must give an SSH URL, accept a deploy key read-only, and publish its host key where the bootstrap can take it.
+- **DNS provider:** the dev platform's DNS service, as it is. One record was needed: the API name `k8s.dev.spike.internal` to host-1, where its API proxy listens. The root writes it only for Route 53 or Azure DNS, so it went in by `nsupdate` with the namespace's key. Hosts and nodes resolved through the first gateway, which the project names as both `primary` and `secondary`: the inventory refuses one alone. The base cluster runs no external-dns.
+- **Public CA:** nothing. The base cluster installs cert-manager with no issuer, so running without certificates broke nothing on this path. The HTTPS routes component, which would need an issuer, was not tried.
+- **Object storage:** the roots demand an S3 backend (`cli/internal/project/tofu/versions.tf.tmpl:7`) and `state set` an https endpoint (`cli/internal/project/state.go:42`), so local disk was not possible. A stand-in ran instead: versitygw on `https://10.79.0.1:9000`, with a throwaway self-signed certificate that OpenTofu trusted through `SSL_CERT_FILE`. MinIO's images are no longer pullable. A stand-in must speak S3 over HTTPS with a certificate the workstation trusts; no locking is used.
+- **Container registry:** `ghcr.io` (the artifact, the modules, Flux), `quay.io` and others for the charts' images, `factory.talos.dev` for the Talos ISO and installer: all public, reached through the hosts' NAT. Nothing private was needed.
+- **Identity provider:** nothing. With `talos/oidc.yaml` left at its placeholders the API server runs with no OIDC authenticator, and the admin kubeconfig from `autark8s-kubeconfig` worked.
+
+### The order for the remaining services
+
+1. **A Git host.** Every cluster syncs from one, the run needed a hand-built one, and the bootstrap must learn its host key. Small: sshd and a bare repository.
+2. **Object storage, with a private CA.** The roots refuse local state and plain HTTP, so every cluster needs it before its first plan. Its certificate is the first thing that needs the CA, and the same CA is what an issuer and an identity provider need next.
+3. **An RFC 2136 path for the cluster's API record.** The DNS service is there; only the root's record and external-dns lack a variant. Until then one `nsupdate` per cluster does it.
+4. **A private issuer for cert-manager,** once a cluster takes HTTPS routes: the CA from step 2, as an ACME server.
+5. **An identity provider,** for people signing in; the admin kubeconfig needs none.
+6. **A registry,** last: the public ones served everything.
+
+### Faults, each an issue draft in the spike's folder
+
+- **The engine's DNS check failed in Podman** when the engine ran from a systemd user unit: `disk I/O error: bad file descriptor` from Podman's state. The engine leaves `LISTEN_FDS` and `LISTEN_PID` to its children; unsetting them fixed it. The trigger was not reproduced by hand.
+- **A namespace in a private range cannot serve a cluster.** The hosts' firewall lets nodes out only to addresses outside 10/8, 172.16/12 and 192.168/16, so nodes could not reach the DNS service or the Git host on `10.79.0.1`. One accept rule per host got past it. A documentation range, as the fixture uses, would not hit it (not tried).
+- **The libvirt provider fails on the host key the install records:** `knownhosts: key mismatch` with only the ED25519 key in known_hosts. It also reads the user's real `~/.ssh/known_hosts`, whatever `HOME` says (seen with strace; nothing written).
+- **The bootstrap trusts only GitHub's SSH host keys** (above).
+- **A cluster without an Alloy writer fails `alloy-syntax`**, though the quickstart lists the writer as optional.
+- **`autark8s-ansible` exits 0 when the inventory fails** and no host runs.
+- **Putting a cluster on a vSwitch is documented only through Hetzner Robot;** the dev platform's `vswitch create` and `attach` stood in.
+- **The smallest accepted cluster has nowhere to schedule** (above).
+
+Seen and not faults of rc.4's path: `add cluster:tofu` and `add cluster:kubernetes` need `--modules` and `--artifact --tag` at rc.4, and the second pins no digest; main's quickstart already describes the fix (#385). The quickstart runs `mise run check` before `autark8s-tofu init`, when `tofu-validate` fails for want of a lock file. The installer printed nothing on the serial console between kexec and the passphrase prompt, where rc.4's trial saw its output.
+
+### What the spike changed on the laptop, all removed
+
+The network daemon, the group `autark8s-dev`, the firewalld binding of `a8s+` (permanent and runtime, no reload), the engine as a transient user unit through `sg` (#386), the namespace, its servers and vSwitch, two containers and three images. Lingering was already on. `br_netfilter` was not loaded and nothing loaded it.
+
+### Not tried
+
+- A namespace in a documentation range; a cluster of one control plane only; a second bootstrap (it would write GitHub's keys back over the stand-in's).
+- Any optional component: TopoLVM, Envoy Gateway, external-dns, a cert-manager issuer, CloudNativePG, OpenBao.
+- A Talos or Kubernetes upgrade, a node replaced, a host rebooted under the cluster, `autark8s-ansible host --apply` again (it would remove the extra firewall rule).
+- Sign-in through an identity provider; the observability ingest (Alloy wrote to an address that does not exist).
+- The engine installed from its systemd socket unit, which needs a fresh login for the group.
