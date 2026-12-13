@@ -1,6 +1,6 @@
 # The dev platform: findings
 
-Facts looked up for the plan, each with where it came from.
+Facts looked up or tried for the plan, each with where it came from.
 
 ## The OIDC stand-in (2026-12-06)
 
@@ -120,6 +120,12 @@ Tried by hand on the test laptop (Fedora 45 Server, firewalld 2.5.2), one networ
 - **Rules of the daemon's own cannot override it:** a reject in firewalld's chain is final.
 - **firewalld takes a wildcard:** `--zone=trusted --add-interface=a8s+` becomes a match on `a8s*`. Tried at runtime only.
 
+## `br_netfilter` and Docker's IPv6 chain (2026-12-11)
+
+Found on #218, in the change that closed it (#234).
+
+- **With `br_netfilter` loaded, Docker's IPv6 forward policy also drops what the bridge switches.** So the root daemon adds an IPv6 exception for traffic that enters and leaves by the same bridge.
+
 ## A restart of the workstation (2026-12-12)
 
 Tried once on a test laptop (Fedora 45 Server, SELinux enforcing, firewalld, lingering off), with both daemons installed by hand as `dev-platform/README.md` says, at `main` before the routing change of #289.
@@ -164,3 +170,14 @@ rc.4 on one server, as rc.2 before it. Logs are on the test laptop, in `.plannin
 - **The serial console arguments work,** when given as JSON. In the `key=value` form Ansible splits the value at the space, and the installed system gets `console=tty0` only.
 - **Those commands use the user's own SSH configuration.** A project has no setting for it, so a trial keeps its own `HOME` and wrappers to stay out of `~/.ssh`.
 - **Gaps of the dev platform, unchanged:** the user's systemd manager does not get the new group until the next login; a server lives only as long as the user's session without lingering.
+
+## The shared test laptop (2026-12-11, 2026-12-13)
+
+- **Two live proofs collided.** Two workers each started a live proof on the test laptop in the same second, and one's cleanup removed the other's install. The same afternoon the proofs' firewalld and Docker restarts very likely took down another project's containers there.
+- **Three pre-push hooks at once,** each using every core, took the laptop to a load of 105.
+- **The pre-push hook checks only the tip of each pushed branch** (#396). Only the hook's header and the docs said "each commit".
+
+## Known gaps of the root daemon (2026-12-11)
+
+- **A network create can answer success and leave traffic blocked. Not confirmed fixed.** When the request's timeout lands on Docker's accept rules, the create answers success, and traffic stays blocked until the request is repeated. Seen in the third review of #211 and assigned to #218; no change since names it as fixed.
+- **Gaps in the tests:** the Go test that sends frames between two hosts proves nothing unless `br_netfilter` is loaded, and no automated test runs the IPv6 rule in Docker's chain. Only the live proof with `--br-netfilter` covers both (lead).

@@ -57,12 +57,12 @@ The engine plays the provider.
 - **The workstation holds the gateways:** the gateway of each host's public address, and the gateway of each vSwitch subnet on a VLAN interface of the bridge with the vSwitch's VLAN ID. The hosts tag the VLAN themselves, as on real hardware.
 - **A vSwitch's subnets are public, and the workstation routes them.** They are the `subnets` of a project's vSwitch file ([topology.md](../../../docs/project/topology.md)): blocks the provider routes to the vSwitch, each with the provider's gateway, where a cluster's public addresses live. The workstation is that provider:
   - It routes between a vSwitch's subnet and a host's public address, another vSwitch, another namespace and the internet, as the internet does. A cluster's ingress is reached that way from a host or a cluster that is not on its vSwitch.
-  - It drops none of that: a vSwitch is not made "private" by a rule ([decisions.md](decisions.md), 2026-12-12).
+  - It drops none of that: a vSwitch is not made "private" by a rule ([decisions.md](decisions.md), "A vSwitch's subnets are public, and the workstation routes them").
 - **What is private on a vSwitch has no gateway.** A cluster's node network is on the same VLAN with no address of the workstation in it, so nothing routes to it and a server that is not attached cannot reach it. The dev platform needs no rule for that, and a vSwitch is given no private subnet.
 - **So the workstation reaches every address directly:** a host, a load balancer address on the vSwitch, an API through a host's HAProxy. No port is forwarded. DNS does the rest.
 - **Outbound traffic** from the hosts is NATed to the internet, for packages and images.
 - **The bridge is VLAN-aware.** A host's tap carries a vSwitch's VLAN only once the host is attached to that vSwitch.
-- **The workstation's firewall is left in charge.** The root daemon puts its interfaces in a firewalld zone, adds its masquerade rule in a table of its own, and adds an exception to Docker's `DOCKER-USER` chain where Docker is installed, since Docker drops what other bridges forward.
+- **The workstation's firewall is left in charge.** The install puts the root daemon's interfaces in firewalld's `trusted` zone (below); the root daemon adds its masquerade rule in a table of its own, and adds an exception to Docker's `DOCKER-USER` chain where Docker is installed, since Docker drops what other bridges forward.
 - **Each network belongs to the user who made it.** The root daemon refuses another user's request on it.
 - **A host cannot forge its source address on traffic that leaves its network:** the workstation drops a packet it would route out of a network whose source is outside that network's ranges.
 - **No IPv6 leaves a network through the workstation:** a network has no IPv6 range, so the workstation drops IPv6 it would route out of one. IPv6 to the workstation itself stays. This is a limit of scope, not a security rule: IPv6 is not supported yet.
@@ -153,7 +153,11 @@ Creating a project's servers on the dev platform is ordering its hardware: the s
 - **Every namespace has its DNS service,** made, started and removed with it, and a new server's resolver is its namespace's gateway. A server resolves only its own namespace's `.internal` names: the service answers the rest of `internal` itself, so namespaces stay apart and no query loops back through the workstation.
 - **A zone belongs to one namespace,** and the workstation resolves it through systemd-resolved. Records change only through TSIG dynamic updates, with the namespace's key.
 
-## 8. The pieces (proposed, not decided)
+**What the OIDC stand-in must do,** from the platform's settings: the authorization code flow with PKCE; a public client for `kubectl` through kubelogin, and clients for Grafana, Radar, OpenBao and Forgejo; the claims `preferred_username`, `roles` as a list, `email` and `email_verified`; a userinfo endpoint; at least an admin, a developer and a user with no role, since a token without a group is refused.
+
+## 8. The pieces
+
+Which pieces are in the first iteration is proposed, not decided (Q9). The steps below are approved; the order of the services in step 9 comes from the cluster spike, step 8 ([decisions.md](decisions.md), "The engine's design and its steps").
 
 | Piece         | Does one thing                                                                                                          | First iteration |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------- |
@@ -180,5 +184,5 @@ Written in Go, like the `autark8s` CLI, as a module of its own in `dev-platform/
 6. A namespace's ranges, added and removed. Not built until it is needed.
 7. Services, and the first one: DNS, with a namespace's domains, the resolver the servers use and split DNS on the workstation.
 8. A cluster spike: two hosts and one small cluster, with a real outside party wherever a service does not exist yet. It builds nothing that stays; it shows what the Kubernetes layer needs, and the order of the services after it.
-9. The remaining services, in the order the spike gives: the OCI registry, the Git service, the S3 service, the CA root and the ACME service, the OIDC service.
+9. The remaining services, in the order the spike gives. They are the OCI registry, the Git service, the S3 service, the CA root and the ACME service, and the OIDC service.
 10. An end-to-end script that brings up the fixture project.
