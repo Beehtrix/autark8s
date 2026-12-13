@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/cut-release-branch <tag>
+#
+# Cuts the release branch of <tag>, a minor's first release vX.Y.0: creates release/vX.Y on origin
+# at the tag's commit, through the GitHub API, then starts bsd-userland, host-vm and install-vm on
+# it, so the gate has a run of each on the branch. It cuts none, saying why, for a candidate
+# (vX.Y.Z-rc.N) or a patch. When the branch already exists at the tag's commit it creates nothing,
+# and starts only those of the three with no run on the branch, so a rerun repairs a run that
+# created the branch but started none; at another commit it refuses. It needs the tag fetched,
+# origin readable, and `gh` signed in or GH_TOKEN set, with GH_REPO naming the repository when
+# origin does not. With BRANCH_TOKEN set, it creates the branch with that token, and lists and
+# starts the workflows with GH_TOKEN's. A refusal or failure ends it with status 1 and a line that
+# says why.
+set -euo pipefail
+
+fail() {
+  echo "${GITHUB_ACTIONS:+::error::}cut-release-branch: $*" >&2
+  exit 1
+}
+
+[[ $# -eq 1 ]] || {
+  echo "usage: scripts/cut-release-branch <tag>" >&2
+  exit 2
+}
+tag=$1
+[[ $tag =~ ^v([0-9]+\.[0-9]+)\.([0-9]+)(-rc\.[0-9]+)?$ ]] || {
+  echo "cut-release-branch: $tag is not vX.Y.Z or vX.Y.Z-rc.N" >&2
+  exit 2
+}
+branch=release/v${BASH_REMATCH[1]}
+if [[ -n ${BASH_REMATCH[3]} ]]; then
+  echo "cut-release-branch: $tag is a candidate; $branch is cut at its release" >&2
+  exit 0
+fi
+if [[ ${BASH_REMATCH[2]} != 0 ]]; then
+  echo "cut-release-branch: $tag is a patch; $branch is cut at v${BASH_REMATCH[1]}.0" >&2
+  exit 0
+fi
+workflows=(bsd-userland.yaml host-vm.yaml install-vm.yaml)
+
+sha=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") || fail "no tag $tag in this repo"
+found=$(git ls-remote origin "refs/heads/$branch") || fail "could not list origin's branches"
+found=${found%%[[:space:]]*}
+if [[ -z $found ]]; then
+  (
+    [[ -z ${BRANCH_TOKEN:-} ]] || export GH_TOKEN=$BRANCH_TOKEN
+    gh api --method POST 'repos/{owner}/{repo}/git/refs' -f "ref=refs/heads/$branch" -f "sha=$sha" >/dev/null
+  ) || fail "could not create $branch at $tag; cut it by hand"
+  echo "cut-release-branch: created $branch at $tag ($sha)" >&2
+  start=("${workflows[@]}")
+elif [[ $found == "$sha" ]]; then
+  echo "cut-release-branch: $branch already exists at $tag; creating nothing" >&2
+  start=()
+  for workflow in "${workflows[@]}"; do
+    runs=$(gh run list --workflow "$workflow" --branch "$branch" --limit 1 --json databaseId --jq length) \
+      || fail "could not list the runs of $workflow on $branch"
+    [[ $runs != 0 ]] || start+=("$workflow")
+  done
+else
+  fail "$branch already exists at $found, not at $tag ($sha)"
+fi
+
+for workflow in "${start[@]}"; do
+  gh workflow run "$workflow" --ref "$branch" \
+    || fail "could not start $workflow on $branch; start it by hand: gh workflow run $workflow --ref $branch"
+  echo "cut-release-branch: started $workflow on $branch" >&2
+done
