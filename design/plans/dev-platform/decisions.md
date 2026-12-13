@@ -462,3 +462,7 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
   - The DNS service is made with its namespace and removed with it. It cannot be removed on its own.
   - The root daemon gains one request, the DNS redirect to the service's port, kept in a table of its own that a network's re-render does not touch (the lead's proposal; the design above depends on it).
 - **Decided (the lead):** a service is addressed by namespace and kind, with no ID. The TSIG secret is shown only by `service show`. BIND forwards other names to the workstation's local resolver, and an empty `internal` zone keeps a name from looping; a namespace's servers resolve no `.internal` name but their own namespace's. No control channel: a zone change reloads BIND by signal, or restarts it. Zones are unique across namespaces.
+
+## 2026-12-13: the serial console arguments are given as JSON
+
+- **Correction to the decision of 2026-12-12:** the second argument there is split by Ansible at its space. A host install on the dev platform passes `-e 'install_installer_args=console=ttyS0,115200n8' -e '{"install_system_args": "console=tty0 console=ttyS0,115200n8"}'`. Found by the rc.4 trial.

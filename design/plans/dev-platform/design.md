@@ -124,15 +124,15 @@ The dev platform is a collection of small tools. Each does one thing.
 
 A project talks to parties outside itself. The engine provides a stand-in for each, reachable under an `.internal` name.
 
-| Outside party          | Stand-in                                                                           | Why a project needs it                                          |
-| ---------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| The provider           | The engine's own verbs, through its CLI: force reboot, rescue, attach to a vSwitch | Recovering a stuck host or a failed install; the vSwitch        |
-| The Git host           | A local Git service                                                                | Flux syncs each cluster from the project's repository           |
-| The DNS provider       | The local DNS server, with TSIG dynamic updates                                    | external-dns and the issuer's DNS-01 solver                     |
-| The public CA          | The local ACME CA                                                                  | Certificates for every ingress                                  |
-| Object storage         | An S3 stand-in, named by the project's `state.endpoint`                            | The OpenTofu state bucket and the observability stack's buckets |
-| The container registry | A local OCI registry                                                               | Flux takes the platform as an OCI artifact                      |
-| The identity provider  | A mock OIDC server, with claims per user from a config file                        | Sign-in to the clusters, Grafana, Radar, OpenBao and Forgejo    |
+| Outside party          | Stand-in                                                                   | Why a project needs it                                          |
+| ---------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| The provider           | The engine's own verbs, through its CLI: force reboot, attach to a vSwitch | Recovering a stuck host or a failed install; the vSwitch        |
+| The Git host           | A local Git service                                                        | Flux syncs each cluster from the project's repository           |
+| The DNS provider       | The local DNS server, with TSIG dynamic updates                            | external-dns and the issuer's DNS-01 solver                     |
+| The public CA          | The local ACME CA                                                          | Certificates for every ingress                                  |
+| Object storage         | An S3 stand-in, named by the project's `state.endpoint`                    | The OpenTofu state bucket and the observability stack's buckets |
+| The container registry | A local OCI registry                                                       | Flux takes the platform as an OCI artifact                      |
+| The identity provider  | A mock OIDC server, with claims per user from a config file                | Sign-in to the clusters, Grafana, Radar, OpenBao and Forgejo    |
 
 **autark8s needs a flow that assumes no provider.** It assumes only that the adopter can reach the machine over SSH, on whatever Linux it runs. From there autark8s starts the install itself: it `kexec`s into the installer, as the install already does from a rescue system, and where `kexec` is refused it boots the installer once through a one-shot GRUB or `BootNext` entry. Describing the host, installing it, recreating and retiring it all follow that flow. `autark8s-robot` is a convenience for Hetzner on top of it, not the flow itself, and the dev platform does not run it. The runbooks do not have this flow yet: issue #76, and [findings.md](findings.md).
 
@@ -141,7 +141,7 @@ A project talks to parties outside itself. The engine provides a stand-in for ea
 **The dev platform runs the provider-neutral flow only:**
 
 - **Install:** a host VM boots an ordinary Linux image with the admins' SSH keys, and autark8s takes over through SSH. No rescue is involved.
-- **Recovery:** the engine's CLI force-reboots a host, or boots it into a system running from memory, as a person, a panel or a BMC would.
+- **Recovery:** the engine's CLI force-reboots a host, as a person, a panel or a BMC would, or removes it and creates it again.
 - **vSwitch:** the engine's CLI attaches a host to a vSwitch. Until then the host's uplink does not carry that VLAN.
 
 Creating a project's servers on the dev platform is ordering its hardware: the servers exist and run an ordinary Linux reached over SSH, and nothing is installed or attached to a vSwitch yet. From there the documented path runs unchanged.
