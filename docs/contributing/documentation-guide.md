@@ -66,3 +66,27 @@ A capability is shipped with autark8s, for adopters to switch on with little eff
 4. **You need:** what the reader must bring that autark8s cannot, such as an account, a credential, a DNS zone or room on a node, each with the step that uses it.
 5. **How it works:** how the parts fit together in a cluster, for the reader who has decided to use it.
 6. **The steps,** numbered: add the components with `autark8s add component`, set the settings, write the credentials, then push and check.
+
+## 7. Alternatives to one step
+
+When a step has two or more ways to do it and a reader needs only one, write them as a tab group, the default first. Don't use tabs for steps that follow one another, or for content every reader needs.
+
+````md
+<!-- tabs -->
+
+**mise** (default)
+
+```sh
+mise use -g github:a-h-i/autark8s
+```
+
+**Release archive**
+
+Get the archive from the releases.
+<!-- /tabs -->
+````
+
+- A tab's label is a bold paragraph; the tab holds everything up to the next label.
+- The first tab is the default.
+- A tab holds any Markdown.
+- GitHub shows the markers as nothing and the tabs as labelled sections, in order.
