@@ -1,7 +1,7 @@
 # The tools this project runs, pinned. Install them with `mise install`; after a change here, run `mise lock`.
-# The tools the autark8s scripts run, as release v0.0.4 pins them. A pin in [tools] below wins.
+# The tools the autark8s scripts run, as release v0.1.0 pins them. A pin in [tools] below wins.
 include = [
-  "git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.0.4",
+  "git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.1.0",
 ]
 
 # The autark8s CLI and the autark8s scripts and checks: two archives of one release.
@@ -11,11 +11,11 @@ autark8s-tools = "github:a-h-i/autark8s"
 
 # Keep both on the release the include above names.
 [tools.autark8s]
-version = "v0.0.4"
+version = "v0.1.0"
 matching_regex = "^autark8s-[0-9]"
 
 [tools.autark8s-tools]
-version = "v0.0.4"
+version = "v0.1.0"
 matching_regex = "^autark8s-tools-"
 
 [tools]

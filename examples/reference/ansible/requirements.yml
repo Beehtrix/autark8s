@@ -2,7 +2,7 @@
 # The Ansible collections the host playbooks need, pinned.
 collections:
   # The platform's own, from its release.
-  - name: https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-host-0.0.4.tar.gz
+  - name: https://github.com/a-h-i/autark8s/releases/download/v0.1.0/autark8s-host-0.1.0.tar.gz
     type: url
   - name: ansible.posix
     version: 2.2.2

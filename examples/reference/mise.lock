@@ -208,92 +208,133 @@ url = "https://github.com/santhosh-tekuri/jsonschema/releases/download/v6.0.3/jv
 url_api = "https://api.github.com/repos/santhosh-tekuri/jsonschema/releases/assets/503737560"
 
 [[tools.autark8s]]
-version = "0.0.4"
+version = "0.1.0"
 backend = "github:a-h-i/autark8s"
-specifiers = ["v0.0.4"]
+specifiers = ["v0.1.0"]
 
 [tools.autark8s.options]
 matching_regex = "^autark8s-[0-9]"
 
 [tools.autark8s."platforms.linux-arm64"]
-checksum = "sha256:72dcf890129d0220e057a5d1681c908defc61c80b04117d6c73ea3ab40b6a58d"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-0.0.4-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603172"
+checksum = "sha256:82cd2b14116e8eec0c4a4822c50680792b4f55193eb7c972314064fada4f83ea"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.1.0/autark8s-0.1.0-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/875525169"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.linux-arm64-musl"]
-checksum = "sha256:72dcf890129d0220e057a5d1681c908defc61c80b04117d6c73ea3ab40b6a58d"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-0.0.4-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603172"
+checksum = "sha256:82cd2b14116e8eec0c4a4822c50680792b4f55193eb7c972314064fada4f83ea"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.1.0/autark8s-0.1.0-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/875525169"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.linux-x64"]
-checksum = "sha256:8f95217611da7e3adc503f157bcde476df242795961879198ad54b6550db479e"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-0.0.4-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603167"
+checksum = "sha256:0567528ba8837d123288912a15d30d1f3668fc35be30491058e778849c5e96af"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.1.0/autark8s-0.1.0-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/875525176"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.linux-x64-musl"]
-checksum = "sha256:8f95217611da7e3adc503f157bcde476df242795961879198ad54b6550db479e"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-0.0.4-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603167"
+checksum = "sha256:0567528ba8837d123288912a15d30d1f3668fc35be30491058e778849c5e96af"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.1.0/autark8s-0.1.0-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/875525176"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.macos-arm64"]
-checksum = "sha256:0e9e1c5f8d3e14a6cd3964f16d90e233d801d4b93d531414fee225510c907d33"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-0.0.4-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603166"
+checksum = "sha256:bd4ffde4d7f6b1634d7257695759b6a9a922b7a7de8121c2ec242a8538496216"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.1.0/autark8s-0.1.0-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/875525174"
 provenance = "github-attestations"
 
 [tools.autark8s."platforms.macos-x64"]
-checksum = "sha256:26a504efbda0fbb7f854725fdc4ce084a3158d80047720a8abfc08b130d52ba3"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-0.0.4-darwin-amd64.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603165"
+checksum = "sha256:a4ebf1e3ac2eb505795618a55067b6bc3ae6d4f201497ff098458b24ee54fae0"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.1.0/autark8s-0.1.0-darwin-amd64.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/875525178"
 provenance = "github-attestations"
 
 [[tools.autark8s-tools]]
-version = "0.0.4"
+version = "0.1.0"
 backend = "github:a-h-i/autark8s"
-specifiers = ["v0.0.4"]
+specifiers = ["v0.1.0"]
 
 [tools.autark8s-tools.options]
 matching_regex = "^autark8s-tools-"
 
 [tools.autark8s-tools."platforms.linux-arm64"]
-checksum = "sha256:0bd22de44e9240c2f94c489e20d249cc6b0c1b9f9fb9036899f67306ad6a847c"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-tools-0.0.4.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603236"
+checksum = "sha256:e1600a5437c6ddc32baace61537afe5f97dc6d756bfb6f9276d99931baf1c0b1"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.1.0/autark8s-tools-0.1.0.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/875525237"
 provenance = "github-attestations"
 
 [tools.autark8s-tools."platforms.linux-arm64-musl"]
-checksum = "sha256:0bd22de44e9240c2f94c489e20d249cc6b0c1b9f9fb9036899f67306ad6a847c"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-tools-0.0.4.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603236"
+checksum = "sha256:e1600a5437c6ddc32baace61537afe5f97dc6d756bfb6f9276d99931baf1c0b1"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.1.0/autark8s-tools-0.1.0.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/875525237"
 provenance = "github-attestations"
 
 [tools.autark8s-tools."platforms.linux-x64"]
-checksum = "sha256:0bd22de44e9240c2f94c489e20d249cc6b0c1b9f9fb9036899f67306ad6a847c"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-tools-0.0.4.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603236"
+checksum = "sha256:e1600a5437c6ddc32baace61537afe5f97dc6d756bfb6f9276d99931baf1c0b1"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.1.0/autark8s-tools-0.1.0.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/875525237"
 provenance = "github-attestations"
 
 [tools.autark8s-tools."platforms.linux-x64-musl"]
-checksum = "sha256:0bd22de44e9240c2f94c489e20d249cc6b0c1b9f9fb9036899f67306ad6a847c"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-tools-0.0.4.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603236"
+checksum = "sha256:e1600a5437c6ddc32baace61537afe5f97dc6d756bfb6f9276d99931baf1c0b1"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.1.0/autark8s-tools-0.1.0.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/875525237"
 provenance = "github-attestations"
 
 [tools.autark8s-tools."platforms.macos-arm64"]
-checksum = "sha256:0bd22de44e9240c2f94c489e20d249cc6b0c1b9f9fb9036899f67306ad6a847c"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-tools-0.0.4.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603236"
+checksum = "sha256:e1600a5437c6ddc32baace61537afe5f97dc6d756bfb6f9276d99931baf1c0b1"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.1.0/autark8s-tools-0.1.0.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/875525237"
 provenance = "github-attestations"
 
 [tools.autark8s-tools."platforms.macos-x64"]
-checksum = "sha256:0bd22de44e9240c2f94c489e20d249cc6b0c1b9f9fb9036899f67306ad6a847c"
-url = "https://github.com/a-h-i/autark8s/releases/download/v0.0.4/autark8s-tools-0.0.4.tar.gz"
-url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/866603236"
+checksum = "sha256:e1600a5437c6ddc32baace61537afe5f97dc6d756bfb6f9276d99931baf1c0b1"
+url = "https://github.com/a-h-i/autark8s/releases/download/v0.1.0/autark8s-tools-0.1.0.tar.gz"
+url_api = "https://api.github.com/repos/a-h-i/autark8s/releases/assets/875525237"
 provenance = "github-attestations"
+
+[[tools.cosign]]
+version = "3.1.6"
+backend = "aqua:sigstore/cosign"
+specifiers = ["3.1.6"]
+
+[tools.cosign."platforms.linux-arm64"]
+checksum = "sha256:bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334"
+url = "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-arm64"
+url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/793285314"
+provenance = "cosign"
+
+[tools.cosign."platforms.linux-arm64-musl"]
+checksum = "sha256:bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334"
+url = "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-arm64"
+url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/793285314"
+provenance = "cosign"
+
+[tools.cosign."platforms.linux-x64"]
+checksum = "sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
+url = "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64"
+url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/793284664"
+provenance = "cosign"
+
+[tools.cosign."platforms.linux-x64-musl"]
+checksum = "sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
+url = "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64"
+url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/793284664"
+provenance = "cosign"
+
+[tools.cosign."platforms.macos-arm64"]
+checksum = "sha256:0ce6045c42e9f21427b3a8b70d54b130ca35cdd88a38358cc303fc6fec7366ba"
+url = "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-darwin-arm64"
+url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/793283593"
+provenance = "cosign"
+
+[tools.cosign."platforms.macos-x64"]
+checksum = "sha256:a91eebd5824c1d40a2f3fb730a65f470ec0acf99e5c63dc7b79c322eeb9b5549"
+url = "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-darwin-amd64"
+url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/793283370"
+provenance = "cosign"
 
 [[tools.editorconfig-checker]]
 version = "4.0.2"
@@ -337,44 +378,44 @@ url_api = "https://api.github.com/repos/editorconfig-checker/editorconfig-checke
 provenance = "github-attestations"
 
 [[tools.flux-operator]]
-version = "0.64.0"
+version = "0.64.1"
 backend = "aqua:controlplaneio-fluxcd/flux-operator"
-specifiers = ["0.64.0"]
+specifiers = ["0.64.1"]
 
 [tools.flux-operator."platforms.linux-arm64"]
-checksum = "sha256:0eccc9ea5f889b6581c3ec5878f74df1345e111b68e5e0ab8642d68319d1e61e"
-url = "https://github.com/controlplaneio-fluxcd/flux-operator/releases/download/v0.64.0/flux-operator_0.64.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/controlplaneio-fluxcd/flux-operator/releases/assets/795873610"
+checksum = "sha256:32dc3cda1ecaa8a74121cf61d0261a951fd8ccbbefbb45e63b9e11bc72cb0f8c"
+url = "https://github.com/controlplaneio-fluxcd/flux-operator/releases/download/v0.64.1/flux-operator_0.64.1_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/controlplaneio-fluxcd/flux-operator/releases/assets/846235029"
 provenance = "github-attestations"
 
 [tools.flux-operator."platforms.linux-arm64-musl"]
-checksum = "sha256:0eccc9ea5f889b6581c3ec5878f74df1345e111b68e5e0ab8642d68319d1e61e"
-url = "https://github.com/controlplaneio-fluxcd/flux-operator/releases/download/v0.64.0/flux-operator_0.64.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/controlplaneio-fluxcd/flux-operator/releases/assets/795873610"
+checksum = "sha256:32dc3cda1ecaa8a74121cf61d0261a951fd8ccbbefbb45e63b9e11bc72cb0f8c"
+url = "https://github.com/controlplaneio-fluxcd/flux-operator/releases/download/v0.64.1/flux-operator_0.64.1_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/controlplaneio-fluxcd/flux-operator/releases/assets/846235029"
 provenance = "github-attestations"
 
 [tools.flux-operator."platforms.linux-x64"]
-checksum = "sha256:003ea10201e5151f9e8df42bf78738bf3ef14f9afaa1e357417b024d0b6cc8ae"
-url = "https://github.com/controlplaneio-fluxcd/flux-operator/releases/download/v0.64.0/flux-operator_0.64.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/controlplaneio-fluxcd/flux-operator/releases/assets/795873604"
+checksum = "sha256:39aad05fe29c29eb6b3aed2a63a9b213c88d38a261c797ec49af23b85264ae5e"
+url = "https://github.com/controlplaneio-fluxcd/flux-operator/releases/download/v0.64.1/flux-operator_0.64.1_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/controlplaneio-fluxcd/flux-operator/releases/assets/846235043"
 provenance = "github-attestations"
 
 [tools.flux-operator."platforms.linux-x64-musl"]
-checksum = "sha256:003ea10201e5151f9e8df42bf78738bf3ef14f9afaa1e357417b024d0b6cc8ae"
-url = "https://github.com/controlplaneio-fluxcd/flux-operator/releases/download/v0.64.0/flux-operator_0.64.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/controlplaneio-fluxcd/flux-operator/releases/assets/795873604"
+checksum = "sha256:39aad05fe29c29eb6b3aed2a63a9b213c88d38a261c797ec49af23b85264ae5e"
+url = "https://github.com/controlplaneio-fluxcd/flux-operator/releases/download/v0.64.1/flux-operator_0.64.1_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/controlplaneio-fluxcd/flux-operator/releases/assets/846235043"
 provenance = "github-attestations"
 
 [tools.flux-operator."platforms.macos-arm64"]
-checksum = "sha256:47de2e99c199c7922a8d14a4ea5ff7f3227b94617b7bf188c6143b31e87680d2"
-url = "https://github.com/controlplaneio-fluxcd/flux-operator/releases/download/v0.64.0/flux-operator_0.64.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/controlplaneio-fluxcd/flux-operator/releases/assets/795873609"
+checksum = "sha256:5bd0eade16e7288ef1d334546318ca8480597791caae59bfd22f8ac37ee48985"
+url = "https://github.com/controlplaneio-fluxcd/flux-operator/releases/download/v0.64.1/flux-operator_0.64.1_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/controlplaneio-fluxcd/flux-operator/releases/assets/846235028"
 provenance = "github-attestations"
 
 [tools.flux-operator."platforms.macos-x64"]
-checksum = "sha256:a2ddbd890d9acedf83d5932bc9796bbce521391e0b1478bc8b09d68e3c1f579d"
-url = "https://github.com/controlplaneio-fluxcd/flux-operator/releases/download/v0.64.0/flux-operator_0.64.0_darwin_amd64.tar.gz"
-url_api = "https://api.github.com/repos/controlplaneio-fluxcd/flux-operator/releases/assets/795873608"
+checksum = "sha256:6d878fe83b725e4e4843ce483fc00d67aa1d17e6e13fe072c90920a36bf90307"
+url = "https://github.com/controlplaneio-fluxcd/flux-operator/releases/download/v0.64.1/flux-operator_0.64.1_darwin_amd64.tar.gz"
+url_api = "https://api.github.com/repos/controlplaneio-fluxcd/flux-operator/releases/assets/846235032"
 provenance = "github-attestations"
 
 [[tools.flux2]]
@@ -528,33 +569,33 @@ url = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8
 url_api = "https://api.github.com/repos/gitleaks/gitleaks/releases/assets/378332053"
 
 [[tools.helm]]
-version = "4.3.2"
+version = "4.3.3"
 backend = "aqua:helm/helm"
-specifiers = ["4.3.2"]
+specifiers = ["4.3.3"]
 
 [tools.helm."platforms.linux-arm64"]
-checksum = "sha256:df31cb61680ef728f82c770e5280dd565617bee6b039d37e85c677288be4bbb0"
-url = "https://get.helm.sh/helm-v4.3.2-linux-arm64.tar.gz"
+checksum = "sha256:4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637"
+url = "https://get.helm.sh/helm-v4.3.3-linux-arm64.tar.gz"
 
 [tools.helm."platforms.linux-arm64-musl"]
-checksum = "sha256:df31cb61680ef728f82c770e5280dd565617bee6b039d37e85c677288be4bbb0"
-url = "https://get.helm.sh/helm-v4.3.2-linux-arm64.tar.gz"
+checksum = "sha256:4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637"
+url = "https://get.helm.sh/helm-v4.3.3-linux-arm64.tar.gz"
 
 [tools.helm."platforms.linux-x64"]
-checksum = "sha256:d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983"
-url = "https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz"
+checksum = "sha256:6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656"
+url = "https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz"
 
 [tools.helm."platforms.linux-x64-musl"]
-checksum = "sha256:d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983"
-url = "https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz"
+checksum = "sha256:6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656"
+url = "https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz"
 
 [tools.helm."platforms.macos-arm64"]
-checksum = "sha256:6f3421de3a8cc2ac578c8cfb33b8edde290dde2871bc1bab12e24f2e5caeaa90"
-url = "https://get.helm.sh/helm-v4.3.2-darwin-arm64.tar.gz"
+checksum = "sha256:f9159afca8952e25e7fd4f9b74b07cb402b11a6c38c5366f930cfd2ef27f5462"
+url = "https://get.helm.sh/helm-v4.3.3-darwin-arm64.tar.gz"
 
 [tools.helm."platforms.macos-x64"]
-checksum = "sha256:9e0068e9ae18c441d27388190ee7f53ae65eba44bfe910b40bdac44c4b51fa71"
-url = "https://get.helm.sh/helm-v4.3.2-darwin-amd64.tar.gz"
+checksum = "sha256:5507653dc84c6df03802241446486777b421737ea15cf16f5bc59db8b31244fe"
+url = "https://get.helm.sh/helm-v4.3.3-darwin-amd64.tar.gz"
 
 [[tools.kubeconform]]
 version = "0.8.0"
@@ -879,44 +920,44 @@ url_api = "https://api.github.com/repos/siderolabs/talos/releases/assets/7869440
 provenance = "cosign"
 
 [[tools.uv]]
-version = "0.13.10"
+version = "0.13.13"
 backend = "aqua:astral-sh/uv"
-specifiers = ["0.13.10"]
+specifiers = ["0.13.13"]
 
 [tools.uv."platforms.linux-arm64"]
-checksum = "sha256:14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/788884668"
+checksum = "sha256:0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/832743801"
 provenance = "github-attestations"
 
 [tools.uv."platforms.linux-arm64-musl"]
-checksum = "sha256:68174084fe40b6300361c5b2038066120dc62c92920c22a0f31f6fc74b066b57"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/788884695"
+checksum = "sha256:f6eab0649a3544e687ef5ecacac27130054fbbb53251f9bc97302bd10cd95fbe"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/832743832"
 provenance = "github-attestations"
 
 [tools.uv."platforms.linux-x64"]
-checksum = "sha256:bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/788885027"
+checksum = "sha256:f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/832744071"
 provenance = "github-attestations"
 
 [tools.uv."platforms.linux-x64-musl"]
-checksum = "sha256:5597970380083a340b7983af05a84824b4db1c62b7059c796935b7fd6dc95fd2"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/788885050"
+checksum = "sha256:926d1122d4033fc7ff0d710d65430d98fdb2fad1fd527ee7fb78ad244910a271"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/832744094"
 provenance = "github-attestations"
 
 [tools.uv."platforms.macos-arm64"]
-checksum = "sha256:e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a8639958d"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/788884643"
+checksum = "sha256:9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/832743768"
 provenance = "github-attestations"
 
 [tools.uv."platforms.macos-x64"]
-checksum = "sha256:153e03197588204c04fc4c81cc4bafbfa4280222a385e4ee36a87aeec0ae63b4"
-url = "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/788884988"
+checksum = "sha256:3d03adbdd9f943190a6cc21042396d084f5389a2f2fdeea947616ed8f39d90f5"
+url = "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/832744032"
 provenance = "github-attestations"
 
 [[tools.yq]]
