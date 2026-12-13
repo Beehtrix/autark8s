@@ -2,8 +2,8 @@
 
 Installs a server from its host file and sets it up to run VMs. It is a step of the runbooks that give a cluster its hosts, not a goal by itself.
 
-- **Needs:** the host's host file with a `storage` block, and its passphrase ([describe-a-host.md](describe-a-host.md), step 3). For the bridges its clusters' VMs attach to: the clusters list the host, and a cluster on a vSwitch has the host on it ([put-a-cluster-on-a-vswitch.md](put-a-cluster-on-a-vswitch.md)).
-- **Leaves:** a running host. AlmaLinux 10 with the root in the volume group `system`; every volume group the `storage` block declares; libvirt with its pools; a bridge for each cluster network, with no host address, and the daemon for the libvirt networks OpenTofu creates on it; the firewall. With an encrypted root, everything but `/boot` is LUKS under one passphrase, and the root is unlocked over SSH at every boot.
+- **Needs:** the host's host file with a `storage` block, and its passphrase ([describe-a-host.md](describe-a-host.md), step 3). The Ansible collections on your machine: `mise run ansible-deps`, once, and again after an update. For the bridges its clusters' VMs attach to: the clusters list the host, and a cluster on a vSwitch has the host on it ([put-a-cluster-on-a-vswitch.md](put-a-cluster-on-a-vswitch.md)).
+- **Leaves:** a running host. AlmaLinux 10 with the root in the volume group `system`; every volume group the `storage` block declares; libvirt with its pools; a bridge for each cluster network, with no host address, and the daemon for the libvirt networks OpenTofu creates on it; the firewall. With an [encrypted root](../concepts/encrypted-root.md), everything but `/boot` is LUKS under one passphrase, and the root is unlocked over SSH at every boot.
 
 Run every command from the repo root. `<host>` is the host's name and `<ip>` its main IPv4 address. Steps marked **(encrypted)** are only for a host with an encrypted root.
 
@@ -15,24 +15,36 @@ When a step fails or refuses, the pages in [docs/troubleshooting/](../troublesho
 
 The install starts from whatever Linux the server runs: the system installed on its drives, VMs and all, or one that runs from memory, as a provider's [rescue system](../concepts/rescue-system.md) or a network boot does. No drive is erased until the server has jumped into the installer. Before the jump the install changes one thing: it adds the packages the plan names to the running system, which is in memory on a rescue system and on the drives on an installed one.
 
-- The server's only disks are the ones its host file lists: a system booted from a USB stick or from virtual media shows that medium as a disk, and the install refuses it.
-- It needs root over SSH with your key, and `lsblk`, `findmnt`, `ip` and `wipefs`; the dry run says when one is missing. Without `pvs` it names no volume group on the drives it erases, and says so.
-- Its kernel must allow [`kexec`](../concepts/kexec.md): the install refuses a system that has it switched off (`kernel.kexec_load_disabled`).
+**Needs:**
+
+- Root over SSH with your key.
+- `lsblk`, `findmnt`, `ip` and `wipefs`; the dry run says when one is missing. Without `pvs` it names no volume group on the drives it erases, and says so.
+- `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen`: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages. A host autark8s installed has them all already.
+- A kernel that allows [`kexec`](../concepts/kexec.md): the install refuses a system that has it switched off (`kernel.kexec_load_disabled`).
+- No disks but the ones its host file lists: a system booted from a USB stick or from virtual media shows that medium as a disk, and the install refuses it.
+
+How it behaves:
+
 - The installer and the new system take the address and gateway the running system has on its uplink, as static settings: the network needs no DHCP. They ask the resolvers the running system's `/etc/resolv.conf` names, or the host's resolvers from the project ([topology.md](../project/topology.md)) where it names only its loopback, as systemd-resolved's `127.0.0.53`; `information` says so.
 - A server that is stuck, or whose system the install refuses, starts from a rescue system, where the provider has one. Without one, see [the way back](../troubleshooting/host-boot-and-unlock.md#the-way-back).
-- It needs `kexec`, `curl`, `cpio`, `sha256sum` and `ssh-keygen` too: where one is missing and the system has `apt-get` or `dnf`, the install adds its package first, as `kexec-tools` in Hetzner's rescue system, and the dry run names the packages. A host autark8s installed has them all already.
 
 To start from a rescue system instead:
 
-- **At Hetzner:**
+<!-- tabs -->
 
-  ```
-  autark8s-robot host rescue <host> --reset --confirm <host>
-  ```
+**At Hetzner**
 
-  It boots the rescue system with the admins' keys. `--confirm` is needed because the host has a host file: the reset stops whatever runs on it.
+```sh
+autark8s-robot host rescue <host> --reset --confirm <host>
+```
 
-- **Anywhere else:** boot the provider's rescue system, or a Linux from the network, with your SSH key for root.
+It boots the rescue system with the admins' keys. `--confirm` is needed because the host has a host file: the reset stops whatever runs on it.
+
+**Anywhere else**
+
+Boot the provider's rescue system, or a Linux from the network, with your SSH key for root.
+
+<!-- /tabs -->
 
 The server's host key:
 
@@ -67,7 +79,7 @@ A server whose only console is a serial port ([a screen or a serial port](../con
 
 ## 2. The install
 
-`ansible/ansible_collections/autark8s/host/playbooks/install.yml` jumps from that system into AlmaLinux's installer with `kexec`, and the installer installs the host from a kickstart the play writes from the host file. **It erases every drive of the host:** the system drives for the new system, the others so no earlier install on them boots. A system on an array has every drive of the array as its target, as a RAID 1 mirror. It installs only a server that matches its host file. Several hosts can be named: each is judged and installed by itself, and one that is refused or fails leaves the others to finish.
+`ansible/ansible_collections/autark8s/host/playbooks/install.yml` jumps from that system into AlmaLinux's installer with `kexec`, and the installer installs the host from a kickstart, the file of answers to the installer's questions, which the play writes from the host file. **It erases every drive of the host:** the system drives for the new system, the others so no earlier install on them boots. A system on an array has every drive of the array as its target, as a RAID 1 mirror. It installs only a server that matches its host file. Several hosts can be named: each is judged and installed by itself, and one that is refused or fails leaves the others to finish.
 
 1. The dry run reads the server and changes nothing:
 
@@ -106,7 +118,9 @@ autark8s-unlock <host>
 - After every reboot after the install, run it once. Nothing unlocks a host unattended.
 - `autark8s-ansible reboot <host> --apply` reboots a host and runs the unlock for you.
 
-Compare the installed host with its host file:
+## 4. The comparison
+
+Compare the installed host with its host file, encrypted or not:
 
 ```sh
 autark8s host pull <host>
@@ -114,7 +128,7 @@ autark8s host pull <host>
 
 It prints each line of the `hardware` block it changed. `memory_mib` changes by a few MiB when the new kernel counts the memory differently from the system the host file was read from; a changed drive means the host file named the wrong one. When the server's CPUs differ from `cpus.exclusive` and `cpus.shared`, it names the CPUs that differ and exits non-zero: move them into or out of the pools yourself. Commit the host file. At Hetzner, `autark8s-robot host verify <host>` compares without writing, and leaves `memory_mib` out.
 
-## 4. The setup
+## 5. The setup
 
 1. The dry run of the drives prints the plan and changes nothing:
 
@@ -130,13 +144,13 @@ It prints each line of the `hardware` block it changed. `memory_mib` changes by 
    autark8s-ansible host <host> --apply
    ```
 
-   It installs any package the host lacks, restricts SSH to the admins' keys, makes the drives match the `storage` block, sets up libvirt and its pools, a bridge for each cluster network that lists the host, the firewall, the API proxy when the host runs a control plane, the libvirt exporter, and Alloy, which sends the host's metrics and logs to the observability cluster. Alloy needs `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml`, and sends to `observability.base_remote_url` of `autark8s.yaml` or its default ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest)); it doesn't need the observability cluster to run, and retries until it does. A second run reports `changed=0`.
+   It installs any package the host lacks, restricts SSH to the admins' keys, makes the drives match the `storage` block, sets up libvirt and its pools, a bridge for each cluster network that lists the host, the firewall, the API proxy when the host runs a control plane, the libvirt exporter, and Alloy, which sends the host's metrics and logs to the observability cluster. Alloy needs `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml`, and sends to `observability.base_remote_url` of `autark8s.yaml` or its default ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest)); it doesn't need the observability cluster to run, and retries until it does. The ingest is where that cluster receives every host's and cluster's telemetry; with no observability cluster yet, set a random password: it goes into that cluster's `ingest-htpasswd` once you build it. A second run reports `changed=0`.
 
    On a new host a dry run of `host` shows each role up to the first download or unit the run only pretends to install, says so, and goes on to the next role. `storage` has a full dry run there.
 
 The same two commands apply a change to the host file or to the clusters that list the host.
 
-## 5. The reboot
+## 6. The reboot
 
 The setup opened the volumes itself; only a boot uses the boot wiring it wrote. Reboot once, before any VM depends on the host:
 

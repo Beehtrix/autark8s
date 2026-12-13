@@ -10,8 +10,9 @@ The name joins _autarkeia_, the Greek word for self-sufficiency, with k8s. Say i
 
 ## What it is
 
-autark8s creates and maintains Kubernetes clusters across different servers and providers. In a declarative way, from server disk layout to API gateways and Grafana dashboards. Run your clusters on rented or owned bare-metal servers, without a cloud provider's control plane.
-[Quickstart](docs/quickstart.md)
+autark8s creates and maintains Kubernetes clusters across different servers and providers, declaratively: from a server's disk layout to API gateways and Grafana dashboards. Run your clusters on rented or owned bare-metal servers, without a cloud provider's control plane.
+
+**Start here:** the [quickstart](docs/quickstart.md); then, for one more person, host or cluster, [setting up a workstation](docs/runbooks/set-up-a-workstation.md), [describing](docs/procedures/describe-a-host.md) and [installing a host](docs/procedures/install-a-host.md), and [creating a cluster](docs/runbooks/create-a-cluster.md). The terms they use: [a project and the platform](docs/concepts/project-and-platform.md), [hosts, clusters and nodes](docs/concepts/hosts-clusters-and-nodes.md), and [secrets](docs/concepts/secrets.md).
 
 ![Four layers and their components. Host: AlmaLinux, libvirt and KVM, LVM and LUKS, nftables, Alloy, applied by Ansible. Node: Talos Linux and Kubernetes, applied by OpenTofu. Cluster services: Cilium, Envoy Gateway, cert-manager, external-dns, TopoLVM, CloudNativePG, Alloy, OpenBao, external-secrets, applied by Flux, with the supporting services listed beneath. Apps: your workloads, the LGTM stack, Forgejo, CI runners, Zot registry, BuildKit, Radar, Valkey, applied by Flux.](design/assets/architecture-layers.svg)
 
@@ -86,6 +87,7 @@ autark8s is a young project, with limited maintainers. As we grow this list will
 - **AlmaLinux hosts.** The Ansible roles that set a host up assume AlmaLinux 10.
 - **GitHub only.** Flux fetches the repository from GitHub over SSH with a read-only deploy key, and `autark8s-tools/share/known_hosts.github` holds GitHub's host keys. The CI runners are GitHub Actions runners. Another Git host needs its own host keys and URL, and another CI system its own runners.
 - **Route 53 and Azure DNS for DNS.** They are the providers of the external-dns and certificate issuer components ([DNS and certificates](docs/capabilities/dns-and-certificates.md)). Another DNS provider needs a component of its own.
+- **A cluster spans hosts only on a vSwitch.** Without one, a cluster's node bridge, `br-local-<id>`, doesn't reach across hosts, so its VMs sit on one host; and a cluster's public addresses come from a vSwitch's subnets ([topology.md](docs/project/topology.md#the-node-network)). The procedure for a vSwitch is Hetzner's ([put-a-cluster-on-a-vswitch.md](docs/procedures/put-a-cluster-on-a-vswitch.md)).
 - **Nodes are always VMs.** Running a node directly on a host isn't supported yet.
 - **The API server doesn't see the client's address.** A cluster's API is reached through a proxy on its control-plane hosts ([api-proxy.md](design/networking/api-proxy.md)), so the Kubernetes audit log names the host. The proxy's log, in Loki, has the client's address and the time.
 - **Nothing reconciles the hosts.** Ansible sets a host up when someone runs it; there is no counterpart to Flux for hosts, and no settled design for one.

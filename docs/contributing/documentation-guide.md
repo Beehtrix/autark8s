@@ -23,14 +23,14 @@ Each section answers one kind of question. Put a page where its reader's questio
 | Runbooks        | `docs/runbooks/`            | A goal, and the path to it, written from a real run                                                                                                   | Create a cluster       |
 | Procedures      | `docs/procedures/`          | One step that several runbooks share                                                                                                                  | Install a host         |
 | Troubleshooting | `docs/troubleshooting/`     | One symptom, and how to find its cause                                                                                                                | The API is unreachable |
-| Concepts        | `docs/concepts/`            | A term the other pages use that comes from outside autark8s, explained briefly, with how to tell which applies to your servers                        | Consoles               |
+| Concepts        | `docs/concepts/`            | A term the other pages use, from outside autark8s or one of its own basic words, explained briefly, with how to tell which applies to your servers    | Consoles               |
 | Architecture    | `design/`                   | How a part works and why                                                                                                                              | Secrets                |
 
 Two tests settle most pages:
 
 - **A capability or a runbook?** A capability switches on something a cluster can do. A runbook reaches a goal that changes hosts or clusters, such as one more host or a cluster recreated.
 - **A runbook or a procedure?** A procedure is one step that more than one runbook takes. A runbook is the whole path to a goal.
-- **A concept or architecture?** Architecture is how a part of autark8s works. A concept is something outside autark8s that its pages assume the reader knows, such as a console.
+- **A concept or architecture?** Architecture is how a part of autark8s works. A concept is a term its pages assume the reader knows: something outside autark8s, such as a console, or one of its basic words, such as a host.
 
 ## 3. What the website leaves out
 

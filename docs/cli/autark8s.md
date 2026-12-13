@@ -734,7 +734,8 @@ Makes the folder a git repository if it is not in one, and writes:
 
 - `autark8s.yaml`, which marks it as a project's root;
 - `mise.toml`, with the autark8s tools;
-- `.gitignore`, `.editorconfig` and Prettier's two files;
+- `AGENTS.md`, the rules for coding agents working in the project;
+- `.gitignore`, `.editorconfig`, `.gitleaks.toml` and Prettier's two files;
 - `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values.
 
 The folder is created if it does not exist. A file already there is kept; a project file already there stops it. `autark8s generate` writes a starter file again.

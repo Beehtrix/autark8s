@@ -2,11 +2,11 @@
 
 From an empty folder to a first cluster that Flux keeps in line with your repository. Each step is short, and names the page that has the details. The Project pages describe each folder of a project, and the Capabilities pages add what a cluster can do beyond the base.
 
-A project is your own repository. It holds what is yours: the hosts, the clusters, the settings and the secrets. The platform's parts arrive by version: the `autark8s` CLI and tools, the host collection for Ansible, the OpenTofu modules, and the Kubernetes artifact Flux applies. [examples/reference/](../examples/reference/README.md) is a whole project to read beside this page.
+A project is your own repository ([a project and the platform](concepts/project-and-platform.md)). It holds what is yours: the hosts, the clusters, the settings and the secrets. The platform's parts arrive by version: the `autark8s` CLI and tools, the host collection for Ansible, the OpenTofu modules, and the Kubernetes artifact Flux applies. [examples/reference/](../examples/reference/README.md) is a whole project to read beside this page.
 
 ## What you need
 
-- **One or more servers** you can reinstall. A host runs AlmaLinux 10, which the install playbook puts on it from whatever Linux it runs.
+- **One or more servers** you can reinstall, that meet [what the install needs](procedures/install-a-host.md#1-a-system-to-start-from). A [host](concepts/hosts-clusters-and-nodes.md) runs AlmaLinux 10, which the install playbook puts on it from whatever Linux it runs.
 - **A workstation** with Linux or macOS, bash 5 or later, git and [mise](https://mise.jdx.dev/).
 - **A repository on GitHub** for the project. Flux reads it with a deploy key.
 - **An S3-compatible bucket** for the OpenTofu state, such as AWS S3, MinIO or Hetzner Object Storage.
@@ -28,7 +28,7 @@ A project is your own repository. It holds what is yours: the hosts, the cluster
    mise use -g github:a-h-i/autark8s
    ```
 
-   This installs the latest release's CLI and puts `autark8s` on your `PATH`.
+   This installs the latest release's CLI and puts `autark8s` on your `PATH`, with mise activated in your shell (`mise activate`, from [mise's install page](https://mise.jdx.dev/installing-mise.html)). The `autark8s-*` tools need it too.
 
    **Release archive**
 
@@ -45,18 +45,18 @@ A project is your own repository. It holds what is yours: the hosts, the cluster
 
    `init` writes `autark8s.yaml` (the project's settings), `mise.toml` (the tools of the CLI's release, pinned), `AGENTS.md` (the rules for coding agents working in the project), the settings under `kubernetes/settings/` and `talos/oidc.yaml` with placeholder values, and makes the folder a git repository. `mise install` brings the `autark8s-*` commands and every tool they call.
 
-3. Set your domain and the certificates' contact address in `kubernetes/settings/dns-vars.yaml`. Hosts and clusters send their metrics and logs to `https://observability.<your domain>`; if your ingest is elsewhere, set `observability.base_remote_url` in `autark8s.yaml` ([the project's settings](project/topology.md#autark8syaml-the-projects-settings)).
+3. Set your domain, `DNS_DOMAIN`, and the certificates' contact address in `kubernetes/settings/dns-vars.yaml`. Hosts and clusters send their metrics and logs to `https://observability.<your domain>`, the observability cluster, which you build later with [Observability](capabilities/observability.md); until then nothing receives them, and that is fine. If your ingest is elsewhere, set `observability.base_remote_url` in `autark8s.yaml` ([the project's settings](project/topology.md#autark8syaml-the-projects-settings)).
 4. Check the machine:
 
    ```sh
    autark8s-doctor admin
    ```
 
-   It says what is missing to decrypt secrets and run OpenTofu: your age key, `XDG_RUNTIME_DIR` in memory, `xorriso`. On macOS, `autark8s-ramdisk` makes the in-memory folder. [Setting up a workstation](runbooks/set-up-a-workstation.md) has the commands for each: [`xorriso`](runbooks/set-up-a-workstation.md#2-the-root-step-admin), [bash 5 on macOS](runbooks/set-up-a-workstation.md#3-the-tools) and [the folder in memory](runbooks/set-up-a-workstation.md#5-a-folder-in-memory-admin).
+   It says what is missing to decrypt secrets and run OpenTofu: your age key (its line fails until step 2 makes it), `XDG_RUNTIME_DIR` in memory, `xorriso`. On macOS, `autark8s-ramdisk` makes the in-memory folder. [Setting up a workstation](runbooks/set-up-a-workstation.md) has the commands for each: [`xorriso`](runbooks/set-up-a-workstation.md#2-the-root-step-admin), [bash 5 on macOS](runbooks/set-up-a-workstation.md#3-the-tools) and [the folder in memory](runbooks/set-up-a-workstation.md#5-a-folder-in-memory-admin).
 
 ## 2. Add yourself as an admin
 
-An admin can decrypt the project's secrets and log in to its hosts.
+An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to its hosts.
 
 1. Make your age key, and keep the file private and backed up:
 
@@ -86,7 +86,7 @@ An admin can decrypt the project's secrets and log in to its hosts.
    autark8s add host host-1 --address <public IPv4> --region <region> --read-hardware
    ```
 
-   It reads the server over SSH as `root` and writes `topology/hosts/host-1.yaml` with its memory, its drives and every CPU shared, and no storage. Edit it to say which CPUs VMs may pin and how the drives are used. [Topology](project/topology.md) explains every field, and [describing a host](procedures/describe-a-host.md) has the steps.
+   `--region` is a name of your choosing for where the server is, such as `fsn1.hetzner`; the nodes on the host get it as `topology.kubernetes.io/region`. The command reads the server over SSH as `root` and writes `topology/hosts/host-1.yaml` with its memory, its drives and every CPU shared, and no storage. Edit it to say which CPUs VMs may pin and how the drives are used. [Topology](project/topology.md) explains every field, and [describing a host](procedures/describe-a-host.md) has the steps.
 
 2. Give the host its disk passphrase:
 
@@ -96,28 +96,36 @@ An admin can decrypt the project's secrets and log in to its hosts.
 
    It writes `ansible/inventory/host_vars/<host>.sops.yaml`. Commit it: a lost passphrase loses the host's encrypted drives.
 
-3. Give the hosts their password for the ingest, once for all hosts. [Observability](capabilities/observability.md#the-hosts) has the command.
+3. Give the hosts their password for the ingest, once for all hosts. [Observability](capabilities/observability.md#the-hosts) has the command. With no observability cluster yet, set a random one: it goes into that cluster's `ingest-htpasswd` once you build it.
 4. Install the host and set it up:
 
    ```sh
    mise run ansible-deps
    autark8s-ansible install host-1
    autark8s-ansible install host-1 --apply
+   autark8s-unlock host-1                  # with an encrypted root
+   autark8s host pull host-1
    autark8s-ansible host host-1 --apply
+   autark8s-ansible reboot host-1 --apply
    ```
 
-   The first `install` is a dry run that prints what it would erase. **The real run erases every drive of the server.** [Hosts](project/hosts.md) describes each playbook, and [Installing a host](procedures/install-a-host.md) the whole procedure.
+   The first `install` is a dry run that prints what it would erase. **The real run erases every drive of the server.** With an encrypted root, the new system waits for its passphrase at every boot: `autark8s-unlock` gives it ([an encrypted root](concepts/encrypted-root.md)), and `reboot` unlocks for you. `host pull` compares the installed host with its file; commit what it changes. [Hosts](project/hosts.md) describes each playbook, and [Installing a host](procedures/install-a-host.md) the whole procedure.
 
 ## 4. Describe a cluster
 
-1. Write the cluster's file, and its vSwitch's if it has public addresses:
+1. Write the cluster's file:
 
    ```sh
-   autark8s add cluster:topology <cluster> --host host-1 --api-hostname k8s.<cluster>.<your zone>
-   autark8s add vswitch <name> --cluster <cluster>
+   autark8s add cluster:topology <cluster> --host host-1 --api-hostname k8s.<cluster>.<DNS_DOMAIN>
    ```
 
-   The cluster starts with one control plane node on the first host. Edit `topology/clusters/<cluster>.yaml` to add nodes, node pools and data disks ([Topology](project/topology.md)).
+   `<DNS_DOMAIN>` is the domain you set in step 1.3. The cluster starts with one control plane node on the first host. Edit `topology/clusters/<cluster>.yaml` to add nodes, node pools and data disks ([Topology](project/topology.md)). A cluster on several hosts, or with public addresses, also needs a vSwitch: [putting a cluster on a vSwitch](procedures/put-a-cluster-on-a-vswitch.md).
+
+   Then run the host's setup again: now that the cluster lists the host, it makes the cluster's bridge and, for a control plane, the API proxy the apply in step 6 goes through:
+
+   ```sh
+   autark8s-ansible host host-1 --apply
+   ```
 
 2. Make the cluster's Talos folder, its key and its Talos secrets:
 
@@ -133,11 +141,38 @@ An admin can decrypt the project's secrets and log in to its hosts.
 
    ```sh
    autark8s state set --bucket <bucket> --endpoint <https URL> --region <region>
-   autark8s add cluster:tofu <cluster> --dns route53 --dns-zone-id <zone ID>
-   autark8s-tofu-state-init <cluster>
    ```
 
-   `add cluster:tofu` takes the CLI's own release of the modules; `--modules` picks another. `state set` is once per project. `autark8s-tofu-state-init` makes the passphrase that encrypts the cluster's state: commit `state.sops.yaml`, because **a lost passphrase loses the state**. [OpenTofu](project/opentofu.md) has the bucket's and the DNS provider's credentials, Azure DNS, and other DNS providers.
+   Then the root, with the DNS provider that holds your zone, and a file for that provider's credentials:
+
+   <!-- tabs -->
+
+   **Route 53** (default)
+
+   ```sh
+   autark8s add cluster:tofu <cluster> --dns route53 --dns-zone-id <zone ID>
+   autark8s-secret-skeleton tofu/clusters/<cluster>/dns.sops.yaml access_key_id secret_access_key
+   ```
+
+   **Azure DNS**
+
+   ```sh
+   autark8s add cluster:tofu <cluster> --dns azure-dns --dns-zone <zone> --dns-resource-group <resource group>
+   autark8s-secret-skeleton tofu/clusters/<cluster>/dns.sops.yaml tenant_id subscription_id client_id client_secret
+   ```
+
+   <!-- /tabs -->
+
+   Then the state's passphrase, and the bucket's keys if your store needs them:
+
+   ```sh
+   autark8s-tofu-state-init <cluster>
+   autark8s-secret-skeleton tofu/clusters/<cluster>/backend.sops.yaml access_key_id secret_access_key
+   ```
+
+   Fill in each `autark8s-secret-skeleton` file with the `sops edit` command it prints ([the credentials](project/opentofu.md#the-credentials)).
+
+   `add cluster:tofu` takes the CLI's own release of the modules; `--modules` picks another. `state set` is once per project. `autark8s-tofu-state-init` makes the passphrase that encrypts the cluster's state: commit `state.sops.yaml`, because **a lost passphrase loses the state**. [OpenTofu](project/opentofu.md) has the bucket's and the DNS provider's credentials, and other DNS providers.
 
 ## 5. Say what the cluster runs
 

@@ -83,6 +83,9 @@ sections:
   - label: Concepts
     route: concepts
     pages:
+      - docs/concepts/project-and-platform.md
+      - docs/concepts/hosts-clusters-and-nodes.md
+      - docs/concepts/secrets.md
       - docs/concepts/encrypted-root.md
       - docs/concepts/rescue-system.md
       - docs/concepts/kexec.md
