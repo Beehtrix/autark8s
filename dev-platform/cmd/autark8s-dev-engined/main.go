@@ -47,7 +47,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("autark8s-dev-engined: %v", err)
 	}
-	e := engine.New(store, protocol.NewNetClient(protocol.NetSocket), engine.NewSysfs(), serverHost)
+	e := engine.New(store, protocol.NewNetClient(protocol.NetSocket), engine.NewSysfs(), serverHost, engine.NewServiceHost(dir, filepath.Dir(socket)))
 	if err := serve.Serve(ctx, listener, engine.NewHandler(e), engine.DefaultLimits, nil); err != nil {
 		log.Printf("autark8s-dev-engined: %v", err)
 		os.Exit(1)

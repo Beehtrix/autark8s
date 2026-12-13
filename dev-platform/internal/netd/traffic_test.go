@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
 // A vm is the far end of a tap: it writes Ethernet frames into the tap and reads what the bridge sends out of it.
@@ -463,5 +465,159 @@ func TestTheWorkstationRoutesBetweenABridgeAndItsVSwitches(t *testing.T) {
 		if !arrives(c.to, c.p) {
 			t.Errorf("%s with a source outside the network's ranges, without the rules: it did not arrive, so the check with them shows nothing", c.what)
 		}
+	}
+}
+
+// A query is an IPv4 datagram or TCP SYN from port 40000 to a port, the datagram carrying a mark.
+type query struct {
+	src, dst netip.Addr
+	port     uint16
+	tcp      bool
+	mark     string
+}
+
+func (q query) frame() []byte {
+	var segment []byte
+	protocol := byte(17)
+	if q.tcp {
+		protocol = 6
+		segment = make([]byte, 20)
+		binary.BigEndian.PutUint32(segment[4:], 1)
+		segment[12], segment[13] = 5<<4, 0x02
+		binary.BigEndian.PutUint16(segment[14:], 65535)
+	} else {
+		segment = append(make([]byte, 8), q.mark...)
+		binary.BigEndian.PutUint16(segment[4:], uint16(len(segment)))
+	}
+	binary.BigEndian.PutUint16(segment[0:], 40000)
+	binary.BigEndian.PutUint16(segment[2:], q.port)
+	pseudo := append(append(append(q.src.AsSlice(), q.dst.AsSlice()...), 0, protocol), binary.BigEndian.AppendUint16(nil, uint16(len(segment)))...)
+	checksum := internetChecksum(append(pseudo, segment...))
+	if q.tcp {
+		binary.BigEndian.PutUint16(segment[16:], checksum)
+	} else {
+		binary.BigEndian.PutUint16(segment[6:], checksum)
+	}
+	header := make([]byte, 20)
+	header[0] = 0x45
+	binary.BigEndian.PutUint16(header[2:], uint16(20+len(segment)))
+	header[8], header[9] = 64, protocol
+	copy(header[12:], q.src.AsSlice())
+	copy(header[16:], q.dst.AsSlice())
+	binary.BigEndian.PutUint16(header[10:], internetChecksum(header))
+	return append(append([]byte{0x08, 0x00}, header...), segment...)
+}
+
+func internetChecksum(data []byte) uint16 {
+	var sum uint32
+	for i := 0; i+1 < len(data); i += 2 {
+		sum += uint32(binary.BigEndian.Uint16(data[i:]))
+	}
+	if len(data)%2 == 1 {
+		sum += uint32(data[len(data)-1]) << 8
+	}
+	for sum > 0xffff {
+		sum = sum>>16 + sum&0xffff
+	}
+	return ^uint16(sum)
+}
+
+// ask writes one query from this VM to a MAC address.
+func (v *vm) ask(to net.HardwareAddr, q query) {
+	v.t.Helper()
+	frame := append(append(append([]byte{}, to...), v.mac...), q.frame()...)
+	if _, err := v.file.Write(frame); err != nil {
+		v.t.Fatalf("write to %s: %v", v.file.Name(), err)
+	}
+}
+
+// accepted waits a second for the answer to a SYN to port 40000, and says whether it is a SYN-ACK from the port.
+func (v *vm) accepted(port uint16) bool {
+	v.t.Helper()
+	must(v.t, v.file.SetReadDeadline(time.Now().Add(time.Second)))
+	buf := make([]byte, 2048)
+	for {
+		n, err := v.file.Read(buf)
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return false
+		}
+		must(v.t, err)
+		frame := buf[:n]
+		if len(frame) < 14+20+20 || binary.BigEndian.Uint16(frame[12:14]) != 0x0800 || frame[14+9] != 6 {
+			continue
+		}
+		tcp := frame[14+int(frame[14]&0x0f)*4:]
+		if binary.BigEndian.Uint16(tcp[2:]) == 40000 && binary.BigEndian.Uint16(tcp[0:]) == port {
+			return tcp[13]&0x12 == 0x12
+		}
+	}
+}
+
+// TestTheGatewaysDNSIsRedirectedOnlyFromItsNetwork sends DNS through a network's tap on the kernel of a private namespace.
+func TestTheGatewaysDNSIsRedirectedOnlyFromItsNetwork(t *testing.T) {
+	if !inNamespace(t) {
+		return
+	}
+	ctx := context.Background()
+	forwarding := "/proc/sys/net/ipv4/ip_forward"
+	must(t, os.WriteFile(forwarding, []byte("1\n"), 0o644))
+	sys := &Linux{Exec: namespaceExec, UFWConfig: t.TempDir() + "/ufw.conf", ForwardingFile: forwarding}
+	m := NewManager(sys)
+	tool := func(args ...string) {
+		t.Helper()
+		_, err := RunTool(ctx, "", args[0], args[1:]...)
+		must(t, err)
+	}
+	for network, gateway := range []string{"198.51.100.1/24", "192.0.2.1/24"} {
+		_, err := m.CreateNetwork(ctx, network, 0, networkSpec(gateway))
+		must(t, err)
+		_, err = m.CreateUplink(ctx, network, 1, 0)
+		must(t, err)
+	}
+	_, err := m.RedirectDNS(ctx, 0, 0, protocol.DNSRedirectSpec{To: netip.MustParseAddrPort("198.51.100.1:20053")})
+	must(t, err)
+	own := openTap(t, "a8s0-h1", "02:00:00:00:00:01")
+	other := openTap(t, "a8s1-h1", "02:00:00:00:00:02")
+	tool("ip", "tuntap", "add", "dev", "net0", "mode", "tap", "user", "0")
+	tool("ip", "address", "add", "203.0.113.1/24", "dev", "net0")
+	tool("ip", "link", "set", "dev", "net0", "up")
+	internet := openTap(t, "net0", "02:00:00:00:01:00")
+	tool("ip", "neighbour", "replace", "203.0.113.10", "lladdr", internet.mac.String(), "dev", "net0", "nud", "permanent")
+	tool("ip", "route", "add", "default", "via", "203.0.113.10", "dev", "net0")
+	tool("ip", "neighbour", "replace", "198.51.100.10", "lladdr", own.mac.String(), "dev", "a8s0", "nud", "permanent")
+	tool("ip", "neighbour", "replace", "192.0.2.10", "lladdr", other.mac.String(), "dev", "a8s1", "nud", "permanent")
+
+	listen := func(at string) *net.UDPConn {
+		t.Helper()
+		conn, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.MustParseAddrPort(at)))
+		must(t, err)
+		t.Cleanup(func() { conn.Close() })
+		return conn
+	}
+	high, low := listen("198.51.100.1:20053"), listen("198.51.100.1:53")
+	tcp, err := net.Listen("tcp4", "198.51.100.1:20053")
+	must(t, err)
+	t.Cleanup(func() { tcp.Close() })
+	gateway, otherGateway := netMAC(t, "a8s0"), netMAC(t, "a8s1")
+	time.Sleep(200 * time.Millisecond)
+
+	own.ask(gateway, query{addr("198.51.100.10"), addr("198.51.100.1"), 53, false, "udp-from-its-network"})
+	if !delivered(t, high, "udp-from-its-network") {
+		t.Error("UDP to the gateway's port 53 from its network did not arrive on the redirect's port")
+	}
+	own.ask(gateway, query{addr("198.51.100.10"), addr("198.51.100.1"), 53, true, ""})
+	if !own.accepted(53) {
+		t.Error("TCP to the gateway's port 53 from its network was not answered by the listener on the redirect's port")
+	}
+	own.ask(gateway, query{addr("198.51.100.10"), addr("1.1.1.1"), 53, false, "udp-to-elsewhere"})
+	if _, out := internet.receive("udp-to-elsewhere"); !out || delivered(t, high, "udp-to-elsewhere") {
+		t.Errorf("DNS to 1.1.1.1 went out %v; it must leave unchanged, not reach the redirect's port", out)
+	}
+	other.ask(otherGateway, query{addr("192.0.2.10"), addr("198.51.100.1"), 53, false, "udp-from-another-network"})
+	if !delivered(t, low, "udp-from-another-network") {
+		t.Error("DNS to the gateway from another network's bridge was rewritten or lost; it must reach port 53")
+	}
+	if delivered(t, high, "udp-from-another-network") {
+		t.Error("DNS to the gateway from another network's bridge reached the redirect's port")
 	}
 }

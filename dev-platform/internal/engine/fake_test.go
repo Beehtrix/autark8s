@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -85,6 +86,77 @@ type fakeNetd struct {
 	detachFailure *protocol.Error
 	// vswitchCreates counts the create requests for a vSwitch.
 	vswitchCreates int
+	// domains are the domains routed on each network, each to its resolver.
+	domains map[int]map[string]netip.AddrPort
+	// redirects are where each network's DNS is redirected to.
+	redirects map[int]netip.AddrPort
+	// domainRefusal: the answer to every request to route a domain.
+	domainRefusal *protocol.Error
+}
+
+// dnsHTTP answers the requests to route a domain and redirect DNS, on a network of the caller.
+func (f *fakeNetd) dnsHTTP(w http.ResponseWriter, r *http.Request) {
+	network, err := strconv.Atoi(r.PathValue("network"))
+	if err != nil {
+		http.Error(w, "bad network", http.StatusBadRequest)
+		return
+	}
+	answer := func(status int, value any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(value)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n, ok := f.networks[network]
+	if !ok || n.owner != me {
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		e := &protocol.Error{Code: protocol.CodeNotFound, Message: fmt.Sprintf("network %d does not exist", network)}
+		answer(e.Status(), protocol.ErrorBody{Error: e})
+		return
+	}
+	domain := r.PathValue("domain")
+	switch {
+	case r.Method == http.MethodPut && domain != "":
+		if f.domainRefusal != nil {
+			answer(f.domainRefusal.Status(), protocol.ErrorBody{Error: f.domainRefusal})
+			return
+		}
+		var spec protocol.DomainRouteSpec
+		if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if f.domains[network] == nil {
+			f.domains[network] = map[string]netip.AddrPort{}
+		}
+		f.domains[network][domain] = spec.Resolver
+		answer(http.StatusOK, protocol.DomainRoute{Network: network, Resolver: spec.Resolver})
+	case r.Method == http.MethodDelete && domain != "":
+		delete(f.domains[network], domain)
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodPut:
+		var spec protocol.DNSRedirectSpec
+		if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		f.redirects[network] = spec.To
+		answer(http.StatusOK, protocol.DNSRedirect{Network: network, To: spec.To})
+	default:
+		delete(f.redirects, network)
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// routed reads the domains a network routes, with their resolver, and where its DNS is redirected.
+func (f *fakeNetd) routed(network int) (map[string]netip.AddrPort, netip.AddrPort) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return maps.Clone(f.domains[network]), f.redirects[network]
 }
 
 func (f *fakeNetd) Link(name string) (bool, error) {
@@ -274,6 +346,8 @@ func (f *fakeNetd) reboot() {
 	f.uplinks = map[int]map[int]bool{}
 	f.vswitches = map[int]map[int][]netip.Prefix{}
 	f.attached = map[int]map[int]map[int]bool{}
+	f.domains = map[int]map[string]netip.AddrPort{}
+	f.redirects = map[int]netip.AddrPort{}
 }
 
 // uplinkCount is how many uplinks the network daemon holds on every network.
@@ -415,6 +489,8 @@ func (f *fakeNetd) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(f.uplinks, network)
 		delete(f.vswitches, network)
 		delete(f.attached, network)
+		delete(f.domains, network)
+		delete(f.redirects, network)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -466,6 +542,8 @@ type fakeMachines struct {
 	ignoreShutdown bool
 	// startFailure: the answer to every start.
 	startFailure error
+	// whenStarting runs as a VM's unit is started.
+	whenStarting func(unit string)
 	// shutdownFailure: the answer to every request to shut a guest down, as from a QMP socket that does not answer.
 	shutdownFailure error
 	// resetFailure: the answer to every request to reset a VM in place, as from a QMP socket that does not answer.
@@ -491,6 +569,9 @@ func (m *fakeMachines) Start(ctx context.Context, unit string, args []string) er
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.record("start", ctx)
+	if m.whenStarting != nil {
+		m.whenStarting(unit)
+	}
 	if m.startFailure != nil {
 		return m.startFailure
 	}
@@ -702,7 +783,9 @@ type world struct {
 	netSock    string
 	machines   *fakeMachines
 	images     *fakeImages
+	containers *fakeContainers
 	serverHost ServerHost
+	services   ServiceHost
 	engine     *Engine
 	client     *protocol.EngineClient
 	stop       func()
@@ -711,8 +794,9 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{t: t, dir: socketDir(t), netd: &fakeNetd{networks: map[int]fakeNetwork{}, takenFirst: map[int]bool{}, uplinks: map[int]map[int]bool{},
-		vswitches: map[int]map[int][]netip.Prefix{}, attached: map[int]map[int]map[int]bool{}, stalls: map[string]bool{}},
-		machines: &fakeMachines{vms: map[string]*fakeVM{}}, images: &fakeImages{}}
+		vswitches: map[int]map[int][]netip.Prefix{}, attached: map[int]map[int]map[int]bool{}, stalls: map[string]bool{},
+		domains: map[int]map[string]netip.AddrPort{}, redirects: map[int]netip.AddrPort{}},
+		machines: &fakeMachines{vms: map[string]*fakeVM{}}, images: &fakeImages{}, containers: newFakeContainers()}
 	w.netd.held = w.machines.holds
 	firmware := Firmware{Code: filepath.Join(w.dir, "OVMF_CODE.fd"), Vars: filepath.Join(w.dir, "OVMF_VARS.fd")}
 	for path, size := range map[string]int{firmware.Code: 4096, firmware.Vars: 1024} {
@@ -730,6 +814,12 @@ func newWorld(t *testing.T) *world {
 		MemoryMiB: 8192,
 		CPUs:      4,
 	}
+	w.services = ServiceHost{
+		Containers: w.containers,
+		Dir:        filepath.Join(w.dir, "state", "services"),
+		Free:       w.containers.free,
+		Answers:    w.containers.answers,
+	}
 	w.netSock = filepath.Join(w.dir, "net.sock")
 	listener, err := net.Listen("unix", w.netSock)
 	if err != nil {
@@ -744,6 +834,10 @@ func newWorld(t *testing.T) *world {
 	mux.HandleFunc("DELETE /v1/networks/{network}/vswitches/{vlan}", w.netd.vswitchHTTP)
 	mux.HandleFunc("PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", w.netd.vswitchHTTP)
 	mux.HandleFunc("DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}", w.netd.vswitchHTTP)
+	mux.HandleFunc("PUT /v1/networks/{network}/domains/{domain}", w.netd.dnsHTTP)
+	mux.HandleFunc("DELETE /v1/networks/{network}/domains/{domain}", w.netd.dnsHTTP)
+	mux.HandleFunc("PUT /v1/networks/{network}/dns-redirect", w.netd.dnsHTTP)
+	mux.HandleFunc("DELETE /v1/networks/{network}/dns-redirect", w.netd.dnsHTTP)
 	netd := &http.Server{Handler: mux}
 	go func() { _ = netd.Serve(listener) }()
 	t.Cleanup(func() { _ = netd.Close() })
@@ -759,7 +853,7 @@ func (w *world) start(netSock string) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.engine = New(store, protocol.NewNetClient(netSock), w.netd, w.serverHost)
+	w.engine = New(store, protocol.NewNetClient(netSock), w.netd, w.serverHost, w.services)
 	engineSock := filepath.Join(w.dir, "engine.sock")
 	listener, err := net.Listen("unix", engineSock)
 	if err != nil {
@@ -838,4 +932,218 @@ func source(err error) protocol.ErrorSource {
 		return answer.Source
 	}
 	return ""
+}
+
+// fakeService is a service's unit as the fake of systemd and Podman holds it.
+type fakeService struct {
+	state     protocol.ServiceState
+	container Container
+	reloads   int
+}
+
+// fakeContainers is Podman and systemd for services: an image store, and units that run until stopped. Each started
+// DNS service answers on its address.
+type fakeContainers struct {
+	mu sync.Mutex
+	// images are the images in the user's store.
+	images map[string]bool
+	// registry says whether a pull reaches the registry.
+	registry bool
+	// missing: Podman is not installed.
+	missing bool
+	units   map[string]*fakeService
+	// checked are the named.conf files BIND was asked to check, in order.
+	checked []string
+	// refuse: the answer to every check.
+	refuse error
+	// taken are the addresses another process holds.
+	taken map[netip.AddrPort]bool
+	// silent: a started DNS service never answers.
+	silent bool
+	// answering are the addresses where a started DNS service listens.
+	answering map[netip.AddrPort]string
+	pulls     int
+	// pulling, when set, is closed as the next pull begins, which then waits for release.
+	pulling, release chan struct{}
+}
+
+func newFakeContainers() *fakeContainers {
+	return &fakeContainers{images: map[string]bool{DNSImage: true}, registry: true, units: map[string]*fakeService{},
+		taken: map[netip.AddrPort]bool{}, answering: map[netip.AddrPort]string{}}
+}
+
+var errNoPodman = &protocol.Error{Code: protocol.CodeUnsupported, Message: "Podman is not installed"}
+
+func (c *fakeContainers) Present(_ context.Context, image string) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.missing {
+		return false, errNoPodman
+	}
+	return c.images[image], nil
+}
+
+func (c *fakeContainers) Pull(_ context.Context, image string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pulling != nil {
+		pulling, release := c.pulling, c.release
+		c.pulling = nil
+		c.mu.Unlock()
+		close(pulling)
+		<-release
+		c.mu.Lock()
+	}
+	c.pulls++
+	if !c.registry {
+		return &protocol.Error{Code: protocol.CodeUnavailable, Message: "the image " + image + " is not on this workstation and could not be pulled: no registry"}
+	}
+	c.images[image] = true
+	return nil
+}
+
+func (c *fakeContainers) Check(_ context.Context, ct Container) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.images[ct.Image] {
+		return fmt.Errorf("no image %s", ct.Image)
+	}
+	conf, err := os.ReadFile(filepath.Join(ct.Mounts[0].Host, "named.conf"))
+	if err != nil {
+		return err
+	}
+	c.checked = append(c.checked, string(conf))
+	return c.refuse
+}
+
+func (c *fakeContainers) Start(_ context.Context, unit string, ct Container) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.missing {
+		return errNoPodman
+	}
+	c.units[unit] = &fakeService{state: protocol.ServiceRunning, container: ct}
+	if !c.silent {
+		conf, err := os.ReadFile(filepath.Join(ct.Mounts[0].Host, "named.conf"))
+		if err != nil {
+			return err
+		}
+		c.answering[listenOf(string(conf))] = unit
+	}
+	return nil
+}
+
+// listenOf reads the address and port a named.conf listens on.
+func listenOf(conf string) netip.AddrPort {
+	var port int
+	var addr string
+	for _, line := range strings.Split(conf, "\n") {
+		if _, err := fmt.Sscanf(strings.TrimSpace(line), "listen-on port %d { %s", &port, &addr); err == nil {
+			return netip.AddrPortFrom(netip.MustParseAddr(strings.TrimSuffix(addr, ";")), uint16(port))
+		}
+	}
+	return netip.AddrPort{}
+}
+
+func (c *fakeContainers) Stop(_ context.Context, unit string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.units, unit)
+	for at, holder := range c.answering {
+		if holder == unit {
+			delete(c.answering, at)
+		}
+	}
+	return nil
+}
+
+func (c *fakeContainers) Reload(_ context.Context, unit string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u, ok := c.units[unit]
+	if !ok {
+		return fmt.Errorf("%s does not run", unit)
+	}
+	u.reloads++
+	return nil
+}
+
+func (c *fakeContainers) States(_ context.Context, units []string) (map[string]protocol.ServiceState, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	states := map[string]protocol.ServiceState{}
+	for _, unit := range units {
+		if u, ok := c.units[unit]; ok {
+			states[unit] = u.state
+		}
+	}
+	return states, nil
+}
+
+func (c *fakeContainers) free(at netip.AddrPort) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.taken[at] {
+		return &protocol.Error{Code: protocol.CodeConflict, Message: fmt.Sprintf("port %d on %s is taken by another process", at.Port(), at.Addr())}
+	}
+	return nil
+}
+
+func (c *fakeContainers) answers(_ context.Context, at netip.AddrPort) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.answering[at]; !ok {
+		return &protocol.Error{Code: protocol.CodeInternal, Message: fmt.Sprintf("the DNS service did not answer on %s", at)}
+	}
+	return nil
+}
+
+// running says whether a unit runs.
+func (c *fakeContainers) running(unit string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.units[unit]
+	return ok
+}
+
+// reloads counts the SIGHUPs a unit was sent.
+func (c *fakeContainers) reloads(unit string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if u, ok := c.units[unit]; ok {
+		return u.reloads
+	}
+	return 0
+}
+
+// lastChecked is the last named.conf BIND was asked to check.
+func (c *fakeContainers) lastChecked() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.checked) == 0 {
+		return ""
+	}
+	return c.checked[len(c.checked)-1]
+}
+
+// fail: a unit's container exited, as when named crashes and systemd gives up starting it again.
+func (c *fakeContainers) fail(unit string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if u, ok := c.units[unit]; ok {
+		u.state = protocol.ServiceFailed
+	}
+	for at, holder := range c.answering {
+		if holder == unit {
+			delete(c.answering, at)
+		}
+	}
+}
+
+// reboot: no unit runs, as after a restart of the workstation.
+func (c *fakeContainers) reboot() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.units = map[string]*fakeService{}
+	c.answering = map[netip.AddrPort]string{}
 }

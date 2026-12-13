@@ -5,7 +5,7 @@ Runs an autark8s project on a workstation, with local VMs as its hosts. It is on
 Three parts exist:
 
 - **The network daemon, `autark8s-dev-netd`,** the one part that runs as root: it makes a namespace's network.
-- **The engine, `autark8s-dev-engined`,** run as the user: it keeps the record of the user's namespaces and servers, asks the network daemon for their networks and uplinks, and has systemd run each server's VM.
+- **The engine, `autark8s-dev-engined`,** run as the user: it keeps the record of the user's namespaces, servers, vSwitches and services, asks the network daemon for their networks and uplinks, and has systemd run each server's VM and each service's container.
 - **The CLI, `autark8s-dev`,** which operates the engine.
 
 ## Run its tests
@@ -28,7 +28,7 @@ dev-platform/
 ├── cmd/autark8s-dev/            the CLI: a thin client of the engine's protocol
 ├── internal/serve/              the activated socket, the idle exit, the routes as JSON with a timeout each, the error envelope
 ├── internal/netd/               what the network daemon does
-│   ├── server.go                the ten requests as HTTP, the caller's user from the socket
+│   ├── server.go                the twelve requests as HTTP, the caller's user from the socket
 │   ├── manager.go               each request, held to its limit
 │   ├── ownership.go             what an interface is to the caller: missing, left over, theirs, another user's, not the daemon's
 │   ├── limits.go                the limits: names, numbers, address ranges, domains
@@ -56,7 +56,7 @@ dev-platform/
 `autark8s-dev-netd` is the only part of the dev platform that runs as root. It makes the network a project's host VMs sit on: one bridge that plays the provider's network, a tap per host, and a VLAN interface per vSwitch.
 
 - **systemd owns its socket,** `/run/autark8s-dev/net.sock`, open to the group `autark8s-dev`. A request starts the daemon; it exits 5 seconds after its last connection closes.
-- **It takes ten requests and nothing else.** A request names numbers, addresses and one domain, never an interface, a command or an argument.
+- **It takes twelve requests and nothing else.** A request names numbers, addresses and one domain, never an interface, a command or an argument.
 - **It keeps no state of its own.** What exists is what the kernel holds, so nothing is lost when the daemon exits and nothing goes stale.
 - **Every request can be repeated.** A repeated request finds what the first one made, and puts back what is missing.
 - **A request runs to its end, or to its 1 minute timeout, whether or not the caller stays.**
@@ -64,24 +64,26 @@ dev-platform/
 
 ### The requests
 
-| Request                | Method and path                                                 | Body                               | Limit                                                                                                                                                            |
-| ---------------------- | --------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Create a network       | `PUT /v1/networks/{network}`                                    | `{"gateways":["198.51.100.1/24"]}` | `network` is 0 to 99. Each gateway is in a private or documentation range and overlaps no route the workstation has. A network that exists belongs to the caller |
-| Create a host's uplink | `PUT /v1/networks/{network}/uplinks/{host}`                     | none                               | `host` is 0 to 999. Only on a network of the caller. The tap belongs to the caller                                                                               |
-| Create a vSwitch       | `PUT /v1/networks/{network}/vswitches/{vlan}`                   | `{"gateways":["192.0.2.1/29"]}`    | `vlan` is 4000 to 4091. Only on a network of the caller. Gateways as for a network                                                                               |
-| Attach a host          | `PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}`    | none                               | Only a tap and a vSwitch of a network of the caller                                                                                                              |
-| Detach a host          | `DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}` | none                               | As for attaching                                                                                                                                                 |
-| Route a domain         | `PUT /v1/networks/{network}/domains/{domain}`                   | `{"resolver":"198.51.100.1:5354"}` | Only on a network of the caller. The domain ends in `.internal`. The resolver's address is one the network's bridge holds. One resolver per network              |
-| Remove a domain        | `DELETE /v1/networks/{network}/domains/{domain}`                | none                               | Only on a network of the caller. The domain ends in `.internal`. The network's other domains keep their resolver; with the last one, the resolver goes too       |
-| Remove a host's uplink | `DELETE /v1/networks/{network}/uplinks/{host}`                  | none                               | Only a tap the daemon made on a network of the caller, and the caller's own unless they are root. Refused while a VM holds the tap open                          |
-| Remove a vSwitch       | `DELETE /v1/networks/{network}/vswitches/{vlan}`                | none                               | Only a VLAN interface the daemon made on a network of the caller. Every host is detached from it first                                                           |
-| Remove a network       | `DELETE /v1/networks/{network}`                                 | none                               | Only a network of the caller, and only what the daemon made for it                                                                                               |
+| Request                 | Method and path                                                 | Body                               | Limit                                                                                                                                                                                                                                                      |
+| ----------------------- | --------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create a network        | `PUT /v1/networks/{network}`                                    | `{"gateways":["198.51.100.1/24"]}` | `network` is 0 to 99. Each gateway is in a private or documentation range and overlaps no route the workstation has. A network that exists belongs to the caller                                                                                           |
+| Create a host's uplink  | `PUT /v1/networks/{network}/uplinks/{host}`                     | none                               | `host` is 0 to 999. Only on a network of the caller. The tap belongs to the caller                                                                                                                                                                         |
+| Create a vSwitch        | `PUT /v1/networks/{network}/vswitches/{vlan}`                   | `{"gateways":["192.0.2.1/29"]}`    | `vlan` is 4000 to 4091. Only on a network of the caller. Gateways as for a network                                                                                                                                                                         |
+| Attach a host           | `PUT /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}`    | none                               | Only a tap and a vSwitch of a network of the caller                                                                                                                                                                                                        |
+| Detach a host           | `DELETE /v1/networks/{network}/vswitches/{vlan}/uplinks/{host}` | none                               | As for attaching                                                                                                                                                                                                                                           |
+| Route a domain          | `PUT /v1/networks/{network}/domains/{domain}`                   | `{"resolver":"198.51.100.1:5354"}` | Only on a network of the caller. The domain ends in `.internal`. The resolver's address is one the network's bridge holds. One resolver per network                                                                                                        |
+| Remove a domain         | `DELETE /v1/networks/{network}/domains/{domain}`                | none                               | Only on a network of the caller. The domain ends in `.internal`. The network's other domains keep their resolver; with the last one, the resolver goes too                                                                                                 |
+| Redirect DNS            | `PUT /v1/networks/{network}/dns-redirect`                       | `{"to":"198.51.100.1:10053"}`      | Only on a network of the caller. The address is one the network's bridge holds, the port 1024 or above. DNS to that address's port 53, TCP and UDP, arriving on the bridge or its VLAN interfaces, goes to the port. One per network: a repeat replaces it |
+| Remove the DNS redirect | `DELETE /v1/networks/{network}/dns-redirect`                    | none                               | Only on a network of the caller, or one whose bridge is gone or half made                                                                                                                                                                                  |
+| Remove a host's uplink  | `DELETE /v1/networks/{network}/uplinks/{host}`                  | none                               | Only a tap the daemon made on a network of the caller, and the caller's own unless they are root. Refused while a VM holds the tap open                                                                                                                    |
+| Remove a vSwitch        | `DELETE /v1/networks/{network}/vswitches/{vlan}`                | none                               | Only a VLAN interface the daemon made on a network of the caller. Every host is detached from it first                                                                                                                                                     |
+| Remove a network        | `DELETE /v1/networks/{network}`                                 | none                               | Only a network of the caller, and only what the daemon made for it                                                                                                                                                                                         |
 
-- **Names come from the numbers.** Network 0 is the bridge `a8s0`, host 1's uplink is the tap `a8s0-h1`, vSwitch 4000 is `a8s0.4000`, and the network's nftables table is `autark8s_dev_0`.
+- **Names come from the numbers.** Network 0 is the bridge `a8s0`, host 1's uplink is the tap `a8s0-h1`, vSwitch 4000 is `a8s0.4000`, the network's nftables table is `autark8s_dev_0`, and its DNS redirect's is `autark8s_dev_0_dns`.
 - **The caller is who the kernel says is at the other end of the socket.** A request cannot name a user.
 - **A route that covers everything is not an overlap:** a default route, or the `0.0.0.0/1` and `128.0.0.0/1` a VPN replaces it with. An address the workstation holds is one, with or without a subnet route.
 - **A caller has 15 seconds to send a request,** and 32 connections are served at once; one more is closed.
-- **A repeated create of a network or a vSwitch sets its gateways to the list.** It adds the new ones and removes the missing ones, and the network's rules follow. Each new one is held to the limits of a create, and may overlap only a route of a gateway it replaces. A network keeps the gateway its domains' resolver is on: remove the domains first. The daemon knows nothing of the hosts' addresses, so it does not refuse a removal on their account. The rules stop allowing a removed range before its address goes, and allow an added one only once its address is there, so a change cut off at any step allows no range the network does not hold.
+- **A repeated create of a network or a vSwitch sets its gateways to the list.** It adds the new ones and removes the missing ones, and the network's rules follow. Each new one is held to the limits of a create, and may overlap only a route of a gateway it replaces. A network keeps the gateway its domains' resolver is on, and the one its DNS is redirected to: remove the domains or the redirect first. A network made new, its bridge gone or half made, starts with no redirect. The daemon knows nothing of the hosts' addresses, so it does not refuse a removal on their account. The rules stop allowing a removed range before its address goes, and allow an added one only once its address is there, so a change cut off at any step allows no range the network does not hold.
 - **A removal touches only what it names,** and leaves the rest of the network working. Repeated, it answers 204 again. A detach or a removal whose network, vSwitch or tap does not exist answers 204: there is nothing left to take.
 - **A tap a VM holds open is not removed.** The kernel would delete it, and QEMU would then read and write nothing but `EBADFD`: the VM keeps running with a dead network card. The daemon tells it by the tap's carrier, which is on while a process holds the tap and the tap is up. A held tap that root set down has no carrier, so it is removed; only root can set it down, and only the caller's own VM loses its card. Removing the network removes a held tap all the same.
 - **The private ranges** are `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. **The documentation ranges** are `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`. IPv4 only. **A gateway's prefix** is `/20` to `/30`, for a network and for a vSwitch.
@@ -125,7 +127,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 
 ## The engine
 
-`autark8s-dev-engined` is a local provider of namespaces, servers, vSwitches and services, driven by `autark8s-dev` as Docker is driven by `docker`. It knows nothing of autark8s projects. It keeps namespaces, servers and vSwitches, for now.
+`autark8s-dev-engined` is a local provider of namespaces, servers, vSwitches and services, driven by `autark8s-dev` as Docker is driven by `docker`. It knows nothing of autark8s projects. Its only service, for now, is DNS.
 
 - **It runs as the user,** never as root, as a unit of the user's systemd session.
 - **systemd owns its socket,** `$XDG_RUNTIME_DIR/autark8s-dev/engine.sock`, open to the user alone (mode 0600). A request starts the engine; it exits 30 seconds after its last connection closes.
@@ -138,17 +140,18 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 - **A name** is 1 to 32 lower-case letters, digits and hyphens. It starts with a letter, and does not end with a hyphen.
 - **Gateways** are given as the network daemon takes them, such as `198.51.100.1/24`: 1 to 16, IPv4, each `/20` or longer, apart from each other. The network daemon also holds each to a private or documentation range that overlaps no route of the workstation's.
 - **Two namespaces never share a range, nor a namespace and a vSwitch.** The workstation routes them all. The engine refuses the second, and names the namespace or vSwitch that holds the range.
-- **Create records the namespace, then makes its network.** A create of a namespace that already holds every gateway it names makes its network again, whatever other gateways the namespace holds; a create that names a gateway the namespace lacks is refused.
+- **Create records the namespace, then makes its network, then starts its DNS service.** When the service cannot start, as when Podman is missing, its image cannot be pulled or its port is taken, the create fails, names the cause and leaves nothing of the namespace.
+- **A create of a namespace that already holds every gateway it names** makes its network again, whatever other gateways the namespace holds; a create that names a gateway the namespace lacks is refused.
 - **When the network daemon refuses a new namespace** and made nothing, the namespace is not kept. When the outcome is not known, such as when the engine stops or the request times out, it stays as `creating`; the next create or `up` of it finishes it, and `rm` removes it.
 - **Remove removes the network, then the record,** and touches no other namespace. Removing a namespace that is not recorded succeeds. When the network daemon fails or cannot be reached, the namespace is kept, to be removed again once it answers.
 - **After a restart of the workstation** the record is there and the networks are not. The list shows each as `down`; `up` makes it again, and so does starting one of its servers.
-- **Remove removes the namespace's servers first,** each as `server rm` does, then its vSwitches, each as `vswitch rm` does, then its network.
+- **Remove removes the namespace's DNS service first,** with its zones, key and files, then its servers, each as `server rm` does, then its vSwitches, each as `vswitch rm` does, then its network.
 
 ### Servers
 
 A server is a local VM that stands in for a provider's dedicated server: hardware, a base OS image and an address go in, a provider ID such as `srv-7f3a` comes out. It exists until it is removed, and a listing shows it whether it runs or not.
 
-- **What a create takes:** a namespace whose network was made (`namespace up` makes it when its creation was cut off); a name, optional, unique in the namespace, and the guest's hostname (the ID when it has none); the image's path; memory in MiB, 256 or more and no more than the workstation has; CPUs, no more than the workstation has; 1 to 16 drives; the uplink's MAC address, made in the locally administered range `02:…` when left out; the address, in one of the namespace's ranges and not its gateway, network or broadcast address, nor another server's; a resolver, `1.1.1.1` when left out; and 1 to 16 SSH public keys for root.
+- **What a create takes:** a namespace whose network was made (`namespace up` makes it when its creation was cut off); a name, optional, unique in the namespace, and the guest's hostname (the ID when it has none); the image's path; memory in MiB, 256 or more and no more than the workstation has; CPUs, no more than the workstation has; 1 to 16 drives; the uplink's MAC address, made in the locally administered range `02:…` when left out; the address, in one of the namespace's ranges and not its gateway, network or broadcast address, nor another server's; a resolver, the namespace's first gateway when left out, where its DNS service answers; and 1 to 16 SSH public keys for root.
 - **A drive** is `nvme`, `ssd` (SATA, not rotational) or `hdd` (SATA, 7200 rpm), with a capacity in GiB, and optionally a model (up to 40 printable ASCII characters) and a serial (up to 20). A serial left out is made from the ID, such as `SRV-7F3A-1`. The guest names it as a host file does: `nvme-<model>_<serial>` or `ata-<model>_<serial>` under `/dev/disk/by-id`, with spaces as underscores. Each drive is a sparse file: it takes the workstation's disk only as the guest writes.
 - **The image** is an ordinary Linux disk image, as distributions publish for clouds: qcow2 or raw, with cloud-init, booting through UEFI, and with no backing file or external data file. The engine first copies the file into the server's folder, sharing its blocks where the file system can and keeping its holes, then checks that copy and writes it onto the first drive with `qemu-img`, so a change to the file named after the check never reaches the drive; it never changes the file named. The first drive must be at least the image's size; the guest grows its file system to the drive. A copy may take up to 30 minutes, and stops when its request ends: meanwhile the create waits, the server is listed as `creating`, and the engine answers other requests. Once the first drive holds the image, the file is no longer needed.
 - **The guest learns its address, gateway, resolver, hostname and root's keys** from cloud-init's NoCloud data source: a small read-only ISO 9660 drive labelled `cidata`, which the engine writes itself, on a SATA CD-ROM, so the guest sees no extra disk. It has no other user: log in as root with a key.
@@ -188,35 +191,63 @@ A vSwitch is a provider's virtual switch: a VLAN ID and its subnets go in, a pro
 - **Attaching, detaching and removing again does no harm.**
 - **After a restart of the workstation,** a start makes again the vSwitches its server is attached to, an attach makes its vSwitch again, and `namespace up` makes every vSwitch of the namespace again. `namespace up` tries each one, and its failure names each the network daemon refused. Until then the vSwitch shows no `interface`.
 
+### Services
+
+A service is a stand-in for an outside party, of one namespace, named by its namespace and its kind. The one kind is `dns`, and every namespace has it: it is made with the namespace, started again whenever the namespace's network is made, and removed with it. `service rm` is refused.
+
+- **It is a rootless Podman container,** run as the unit `autark8s-dev-<kind>-<namespace>.service` of the user's systemd session, on the workstation's network, with a read-only root, no capabilities and SELinux's container label. It needs Podman (tried with 6.2.1).
+- **Its image is pinned by digest:** BIND 9.20, `docker.io/internetsystemsconsortium/bind9@sha256:978201d9…`, built for amd64 only. The engine pulls it when it is missing, outside its lock, before any request that runs or reconfigures the service; with the image present every request works offline. Removing a namespace keeps the image.
+- **Its files** are in `$XDG_STATE_HOME/autark8s-dev/services/<namespace>/dns/`: `etc/` (the configuration and the key, read-only to the container) and `zones/` (each zone's file and journal). They are the user's alone (mode 0700, files 0600).
+- **It listens on the namespace's first gateway, port 10053.** The network daemon redirects DNS sent to that gateway's port 53, from the namespace's network or its vSwitches, to it; DNS sent to the namespace's other gateways or its vSwitches' gateways is not redirected. So a new server's resolver is the first gateway, also for a server whose address is in a second range or on a vSwitch's subnet, and resolves with nothing to configure.
+- **It answers the namespace's zones and forwards every other name** to the workstation's resolver, systemd-resolved at `127.0.0.53`. It answers only the namespace's ranges and its vSwitches' subnets, which hold the gateway the workstation's own queries come from, and follows them as vSwitches come and go (when it refuses a vSwitch's ranges, `vswitch create` fails saying the vSwitch was made, and the same create again finishes it); a server of another namespace reaches the port and is refused. It opens no control channel.
+- **A server resolves only its own namespace's `.internal` names.** The service answers every other name under `internal` as not existing, without asking the workstation, so namespaces stay apart and no query loops.
+- **A zone** is a name ending in `.internal`, such as `dev.internal`, of 2 or more lower-case labels. A zone belongs to one namespace: a zone equal to, under or above another namespace's is refused, naming it. Adding a zone routes it on the workstation, through systemd-resolved, to the service; removing it removes its records, its journal and the route, so a zone added again starts empty. A removal cut off is finished by the next. A zone added while the network is down is routed when the network is made; when another network routes it by then, `namespace up` and `server start` fail, naming the zone and the `zone rm` that clears it. Adding or removing one has the service read its configuration again (SIGHUP), after BIND's `named-checkconf` accepted it; a running service keeps serving meanwhile.
+- **Its records are changed with TSIG dynamic updates (RFC 2136),** such as by `nsupdate` or external-dns, with the namespace's key: named as the namespace, `hmac-sha256`, made when the service is first made. Unsigned updates are refused. `service show` prints the key's secret; no list, log or failure carries it.
+- **Stop and start** stop its unit and start it again. Starting a service whose network is missing makes the network first.
+- **systemd starts a service that failed again,** 2 seconds later, up to 5 times a minute; after that it is listed as `failed` until it is started.
+- **Before a server starts, its namespace's DNS service runs:** starting a server starts the service when it does not run, whatever the reason: a restart of the workstation, the end of the user's session, or a service that failed. After a restart of the workstation the service is stopped, as its servers are: the network is gone, and the service listens on it. `namespace up` makes the network and starts the service. A namespace recorded before services existed gets its DNS service the same way.
+- **Removing a namespace removes its DNS service last,** after its servers, vSwitches and network: a removal that fails leaves a namespace that still resolves, with its key, and the next `rm` finishes it.
+- **Logs** go to the journal: `journalctl --user -u autark8s-dev-dns-<namespace>.service`.
+
 ### The engine's requests
 
-| Request                    | Method and path                              | Body                               | Answer                        |
-| -------------------------- | -------------------------------------------- | ---------------------------------- | ----------------------------- |
-| Create a namespace         | `PUT /v1/namespaces/{name}`                  | `{"gateways":["198.51.100.1/24"]}` | The namespace                 |
-| List the namespaces        | `GET /v1/namespaces`                         | none                               | `{"namespaces":[…]}`          |
-| Read a namespace           | `GET /v1/namespaces/{name}`                  | none                               | The namespace                 |
-| Make a namespace's network | `PUT /v1/namespaces/{name}/network`          | none                               | The namespace                 |
-| Remove a namespace         | `DELETE /v1/namespaces/{name}`               | none                               | 204                           |
-| Create a server            | `POST /v1/servers`                           | The server's request               | The server                    |
-| List the servers           | `GET /v1/servers[?namespace={name}]`         | none                               | `{"servers":[…]}`             |
-| Read a server              | `GET /v1/servers/{id}`                       | none                               | The server                    |
-| Start a server             | `POST /v1/servers/{id}/start`                | none                               | The server                    |
-| Stop a server              | `POST /v1/servers/{id}/stop`                 | none                               | The server                    |
-| Reset a server             | `POST /v1/servers/{id}/reset`                | none                               | The server                    |
-| Remove a server            | `DELETE /v1/servers/{id}`                    | none                               | 204                           |
-| Create a vSwitch           | `POST /v1/vswitches`                         | The vSwitch's request              | The vSwitch                   |
-| List the vSwitches         | `GET /v1/vswitches[?namespace={name}]`       | none                               | `{"vswitches":[…]}`           |
-| Read a vSwitch             | `GET /v1/vswitches/{id}`                     | none                               | The vSwitch                   |
-| Remove a vSwitch           | `DELETE /v1/vswitches/{id}`                  | none                               | 204                           |
-| Attach a server            | `PUT /v1/vswitches/{id}/servers/{server}`    | none                               | The vSwitch                   |
-| Detach a server            | `DELETE /v1/vswitches/{id}/servers/{server}` | none                               | The vSwitch                   |
-| Read the version           | `GET /v1/version`                            | none                               | `{"protocol":1,"engine":"…"}` |
+| Request                    | Method and path                                    | Body                               | Answer                        |
+| -------------------------- | -------------------------------------------------- | ---------------------------------- | ----------------------------- |
+| Create a namespace         | `PUT /v1/namespaces/{name}`                        | `{"gateways":["198.51.100.1/24"]}` | The namespace                 |
+| List the namespaces        | `GET /v1/namespaces`                               | none                               | `{"namespaces":[…]}`          |
+| Read a namespace           | `GET /v1/namespaces/{name}`                        | none                               | The namespace                 |
+| Make a namespace's network | `PUT /v1/namespaces/{name}/network`                | none                               | The namespace                 |
+| Remove a namespace         | `DELETE /v1/namespaces/{name}`                     | none                               | 204                           |
+| Create a server            | `POST /v1/servers`                                 | The server's request               | The server                    |
+| List the servers           | `GET /v1/servers[?namespace={name}]`               | none                               | `{"servers":[…]}`             |
+| Read a server              | `GET /v1/servers/{id}`                             | none                               | The server                    |
+| Start a server             | `POST /v1/servers/{id}/start`                      | none                               | The server                    |
+| Stop a server              | `POST /v1/servers/{id}/stop`                       | none                               | The server                    |
+| Reset a server             | `POST /v1/servers/{id}/reset`                      | none                               | The server                    |
+| Remove a server            | `DELETE /v1/servers/{id}`                          | none                               | 204                           |
+| Create a vSwitch           | `POST /v1/vswitches`                               | The vSwitch's request              | The vSwitch                   |
+| List the vSwitches         | `GET /v1/vswitches[?namespace={name}]`             | none                               | `{"vswitches":[…]}`           |
+| Read a vSwitch             | `GET /v1/vswitches/{id}`                           | none                               | The vSwitch                   |
+| Remove a vSwitch           | `DELETE /v1/vswitches/{id}`                        | none                               | 204                           |
+| Attach a server            | `PUT /v1/vswitches/{id}/servers/{server}`          | none                               | The vSwitch                   |
+| Detach a server            | `DELETE /v1/vswitches/{id}/servers/{server}`       | none                               | The vSwitch                   |
+| List the services          | `GET /v1/services[?namespace={name}]`              | none                               | `{"services":[…]}`            |
+| Read a service             | `GET /v1/namespaces/{name}/services/{kind}`        | none                               | The service, with its secret  |
+| Start a service            | `POST /v1/namespaces/{name}/services/{kind}/start` | none                               | The service                   |
+| Stop a service             | `POST /v1/namespaces/{name}/services/{kind}/stop`  | none                               | The service                   |
+| Remove a service           | `DELETE /v1/namespaces/{name}/services/{kind}`     | none                               | `refused` for `dns`           |
+| List a namespace's zones   | `GET /v1/namespaces/{name}/zones`                  | none                               | `{"zones":[…]}`               |
+| Add a zone                 | `PUT /v1/namespaces/{name}/zones/{zone}`           | none                               | `{"zones":[…]}`               |
+| Remove a zone              | `DELETE /v1/namespaces/{name}/zones/{zone}`        | none                               | `{"zones":[…]}`               |
+| Read the version           | `GET /v1/version`                                  | none                               | `{"protocol":1,"engine":"…"}` |
 
 A namespace is `{"name":"dev","network":0,"gateways":["198.51.100.1/24"],"state":"created","network_exists":true}`. `state` is `creating` until its network was made once, then `created`; `network_exists` says whether its bridge is on the workstation now, as `/sys/class/net` shows it. A client accepts a `state` it does not know. `network` can change when the network is made again, as when another user's network took the number while the workstation restarted.
 
 A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian-13.qcow2","memory_mib":2048,"cpus":2,"drives":[{"type":"nvme","capacity_gib":20,"model":"EXAMPLE NVME","serial":"S0001"}],"mac":"02:00:00:00:00:01","address":"198.51.100.10","resolver":"1.1.1.1","ssh_keys":["ssh-ed25519 AAAA… me@example"]}`; `name`, `mac`, `resolver`, `model` and `serial` may be left out. A server is its request with what the engine made filled in, and `id`, `gateway` (the namespace's, with its prefix length), `state` (`creating`, `created` or `removing`), `vm` (the state systemd shows), `unit`, `uplink`, `files` and `vswitches` (the IDs of the vSwitches it is attached to). A client accepts a `state` or `vm` it does not know. The same create again answers the server it made, finishing it and starting it: the server its namespace holds by that name or, without a name, at that address. Another request for a taken name or address is refused, naming the server that holds it.
 
 A vSwitch's request is `{"namespace":"dev","name":"private","vlan":4000,"gateways":["192.0.2.1/24"]}`; `name` may be left out. A vSwitch is its request with `id`, `state` (`creating`, `created` or `removing`), `servers` (the IDs of the servers attached to it) and `interface` (its VLAN interface on the workstation, left out while it is not there). An attachment is a sub-resource of the vSwitch, named by the server's ID: `PUT` makes it and `DELETE` takes it away, each safe to repeat, and each answers the vSwitch.
+
+A service is `{"namespace":"dev","kind":"dns","state":"running","unit":"autark8s-dev-dns-dev.service","files":"…/services/dev/dns","image":"docker.io/internetsystemsconsortium/bind9@sha256:…","address":"198.51.100.1:10053","zones":["dev.internal"],"key":{"name":"dev","algorithm":"hmac-sha256","secret":"…"}}`. `state` is `running`, `starting`, `stopping`, `stopped` or `failed`, and a client accepts one it does not know. Only reading one service carries `secret`. A create of a namespace, its network made again and a service's start may pull the image, and have 10 minutes.
 
 A failure answers as the network daemon's do, with the same codes, and with a `source`: `engine` for the engine's own, `netd` for one of the network daemon's, which keeps its code and puts its message after `the network daemon:`. When the network daemon cannot be reached, the code is `unavailable` (HTTP 503), and the message says what to do. A request the engine does not know answers `not_found` with the same body.
 
@@ -244,6 +275,28 @@ autark8s-dev vswitch show <id> [--json]
 autark8s-dev vswitch attach <id> <server id> [--json]
 autark8s-dev vswitch detach <id> <server id> [--json]
 autark8s-dev vswitch rm <id> [--json]
+
+autark8s-dev service ls [--namespace <name>] [--json]
+autark8s-dev service show dns --namespace <name> [--json]
+autark8s-dev service stop dns --namespace <name> [--json]
+autark8s-dev service start dns --namespace <name> [--json]
+
+autark8s-dev zone add <zone> --namespace <name> [--json]
+autark8s-dev zone ls --namespace <name> [--json]
+autark8s-dev zone rm <zone> --namespace <name> [--json]
+```
+
+And a zone, a record in it, and its name resolved from the workstation and from a server:
+
+```sh
+autark8s-dev zone add dev.internal --namespace dev
+autark8s-dev service show dns --namespace dev
+(umask 077 && autark8s-dev service show dns --namespace dev --json |
+  jq -r '"key \"\(.key.name)\" { algorithm \(.key.algorithm); secret \"\(.key.secret)\"; };"' >dev.key)
+printf 'server 198.51.100.1 10053\nzone dev.internal\nupdate add web.dev.internal 300 A 198.51.100.10\nsend\n' |
+  nsupdate -k dev.key
+resolvectl query web.dev.internal
+ssh root@198.51.100.10 getent hosts web.dev.internal
 ```
 
 For example, a server of one NVMe drive for the image and an HDD beside it:
@@ -267,13 +320,15 @@ ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/addres
 - `namespace ls` prints a table of each namespace's name, network number, gateways and status: `up`, `down` (its network is not on the workstation) or `creating`.
 - `server ls` prints a table of each server's ID, name, namespace, address, hardware in short, and status: the VM's state, or `creating` or `removing`. `server show` prints every field of one server, with its unit, uplink, files, console and vSwitches.
 - `vswitch ls` prints a table of each vSwitch's ID, name, namespace, VLAN ID, gateways, attached servers and state. `vswitch show` prints one in full, with the ID, name and address of each server attached to it.
+- `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, zones, key name, algorithm and secret, image, unit and files.
+- `zone ls`, `zone add` and `zone rm` print the namespace's zones, one to a line.
 - `--ssh-key` reads a public key file; each line that is not empty or a comment is one key. A private key is refused.
 - `--json` prints the engine's answer as it is, for scripts, and a failure as the engine's error body on stderr.
 - It exits 0 when done, 1 when the request failed, with what to do next, and 2 when it was called wrongly.
 
 ## Install the engine
 
-On Linux with systemd, as yourself, after the network daemon (below). Servers also need KVM open to you (`/dev/kvm`), QEMU with `qemu-img` (Fedora: `qemu-kvm qemu-img`; Debian: `qemu-system-x86 qemu-utils`) and OVMF (Fedora: `edk2-ovmf`; Debian: `ovmf`). The engine reaches the network daemon with the groups your systemd user session started with. So, as with the `docker` group, after you join `autark8s-dev` start a new login session, or reboot, before the engine can reach the network daemon: until then a request that needs it answers that you may not open its socket.
+On Linux with systemd, as yourself, after the network daemon (below). Servers also need KVM open to you (`/dev/kvm`), QEMU with `qemu-img` (Fedora: `qemu-kvm qemu-img`; Debian: `qemu-system-x86 qemu-utils`) and OVMF (Fedora: `edk2-ovmf`; Debian: `ovmf`). Namespaces need rootless Podman (Fedora and Debian: `podman`), for their DNS service, on amd64. The engine reaches the network daemon with the groups your systemd user session started with. So, as with the `docker` group, after you join `autark8s-dev` start a new login session, or reboot, before the engine can reach the network daemon: until then a request that needs it answers that you may not open its socket.
 
 ```sh
 cd dev-platform
@@ -289,7 +344,7 @@ autark8s-dev namespace ls
 
 ## Remove the engine
 
-Remove each namespace first, with `autark8s-dev namespace rm <name>`, which removes its servers and vSwitches, then:
+Remove each namespace first, with `autark8s-dev namespace rm <name>`, which removes its DNS service, servers and vSwitches, then:
 
 ```sh
 systemctl --user disable --now autark8s-dev-engined.socket
@@ -297,6 +352,7 @@ rm ~/.config/systemd/user/autark8s-dev-engined.socket ~/.config/systemd/user/aut
 rm ~/.local/bin/autark8s-dev-engined ~/.local/bin/autark8s-dev
 systemctl --user daemon-reload
 rm -r ~/.local/state/autark8s-dev
+podman image rm docker.io/internetsystemsconsortium/bind9@sha256:978201d91548ec63c3b1c1befd5e6a3c9fa127f79f9058fd82d8e3493fe90ce1
 ```
 
 **A network no namespace names,** such as after the record was deleted while a namespace existed, stays until the next restart of the workstation. Your networks are the bridges whose alias names your user:
@@ -416,4 +472,4 @@ The Go tests run the engine against a fake network daemon, on a real record in a
 dev-platform/tests/engine-live/run
 ```
 
-Run it as yourself. It calls `sudo` to install the network daemon, and to make the group `autark8s-dev` and add you to it when needed. When your systemd user session is in the group, it installs the engine's user units without root, and the engine's socket starts it. When it is not, as just after joining, it starts the engine itself with `sg autark8s-dev` on the same socket, and its result says that the run does not prove socket activation with the group. It checks a namespace is refused, with the command to run, while firewalld's zone `trusted` holds `a8s+` at runtime only. It creates two namespaces, removes one, restarts the engine, makes the other's network again after removing it behind the engine, then creates servers from a real image, reaches each over SSH and checks what it shows, hangs one and resets it twice, stops and starts it. It makes a vSwitch in each namespace on the same VLAN ID, attaches servers that tag the VLAN themselves, checks who reaches whom on it and that the two namespaces' VLANs are apart, checks that a server not attached reaches an address on the VLAN through the workstation but not on the VLAN itself, detaches and attaches one while it runs, stops and starts one, removes a vSwitch and a server, and removes everything it made. The image is the path in `SERVER_IMAGE`; without it, the run fetches Debian 13's generic cloud image into `.cache/host-vm/engine-live` (or under `$HOST_VM_CACHE`) and checks it against Debian's published SHA-512 sums. Its header lists the checks. It refuses to run when the network daemon, the engine or its record is already installed; `--replace` lets it. Like the network daemon's proof, it refuses while another live proof runs.
+Run it as yourself. It calls `sudo` to install the network daemon, and to make the group `autark8s-dev` and add you to it when needed. When your systemd user session is in the group, it installs the engine's user units without root, and the engine's socket starts it. When it is not, as just after joining, it starts the engine itself with `sg autark8s-dev` on the same socket, and its result says that the run does not prove socket activation with the group. It checks a namespace is refused, with the command to run, while firewalld's zone `trusted` holds `a8s+` at runtime only. It creates two namespaces, removes one, restarts the engine, makes the other's network again after removing it behind the engine, then creates servers from a real image, reaches each over SSH and checks what it shows, hangs one and resets it twice, stops and starts it. It makes a vSwitch in each namespace on the same VLAN ID, attaches servers that tag the VLAN themselves, checks who reaches whom on it and that the two namespaces' VLANs are apart, checks that a server not attached reaches an address on the VLAN through the workstation but not on the VLAN itself, detaches and attaches one while it runs, stops and starts one, removes a vSwitch and a server, and removes everything it made. Along the way it checks each namespace's DNS service: zones resolved from the workstation and from servers through their gateway, signed and unsigned updates, the two namespaces kept apart, the service through an engine restart, a stop and a start and its network made again, and nothing of it left after removal. It pulls the DNS service's image first when it is missing, then runs the engine with its proxy set to a closed port, so every namespace is created without the registry. The image is the path in `SERVER_IMAGE`; without it, the run fetches Debian 13's generic cloud image into `.cache/host-vm/engine-live` (or under `$HOST_VM_CACHE`) and checks it against Debian's published SHA-512 sums. Its header lists the checks. It refuses to run when the network daemon, the engine or its record is already installed; `--replace` lets it. Like the network daemon's proof, it refuses while another live proof runs.

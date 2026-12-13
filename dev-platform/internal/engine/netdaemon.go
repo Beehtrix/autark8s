@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
@@ -24,6 +25,10 @@ type Networks interface {
 	Attach(ctx context.Context, network, vlan, host int) error
 	// Detach removes a vSwitch's VLAN from a host's uplink; an attachment already gone is removed.
 	Detach(ctx context.Context, network, vlan, host int) error
+	RouteDomain(ctx context.Context, network int, domain string, resolver netip.AddrPort) error
+	// RemoveDomain stops routing a domain; one not routed, or a network gone, is done.
+	RemoveDomain(ctx context.Context, network int, domain string) error
+	RedirectDNS(ctx context.Context, network int, to netip.AddrPort) error
 }
 
 // netd is Networks over the protocol's client of the network daemon.
@@ -69,6 +74,20 @@ func (n netd) Detach(ctx context.Context, network, vlan, host int) error {
 		return nil
 	}
 	return err
+}
+
+func (n netd) RouteDomain(ctx context.Context, network int, domain string, resolver netip.AddrPort) error {
+	_, err := n.client.RouteDomain(ctx, network, domain, protocol.DomainRouteSpec{Resolver: resolver})
+	return fromNetworkDaemon(err)
+}
+
+func (n netd) RemoveDomain(ctx context.Context, network int, domain string) error {
+	return fromNetworkDaemon(n.client.RemoveDomain(ctx, network, domain))
+}
+
+func (n netd) RedirectDNS(ctx context.Context, network int, to netip.AddrPort) error {
+	_, err := n.client.RedirectDNS(ctx, network, protocol.DNSRedirectSpec{To: to})
+	return fromNetworkDaemon(err)
 }
 
 // fromNetworkDaemon turns the client's failure into an error that says what to do next.

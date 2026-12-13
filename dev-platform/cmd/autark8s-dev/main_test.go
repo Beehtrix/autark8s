@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -199,7 +200,13 @@ func TestWrongUseSendsNothing(t *testing.T) {
 	requests := fakeEngine(t, answer(dev))
 	for _, args := range [][]string{
 		{},
-		{"service", "ls"},
+		{"pool", "ls"},
+		{"service", "show", "dns"},
+		{"service", "ls", "dns"},
+		{"service", "start"},
+		{"zone", "add", "dev.internal"},
+		{"zone", "ls", "--namespace", "dev", "extra"},
+		{"zone", "rm", "--namespace", "dev"},
 		{"vswitch", "ls", "extra"},
 		{"vswitch", "create", "--namespace", "dev", "--gateway", "192.0.2.1/24"},
 		{"vswitch", "create", "--namespace", "dev", "--vlan", "4000"},
@@ -486,5 +493,74 @@ func TestServerShowPrintsItsVSwitches(t *testing.T) {
 	_, stdout, _ := cli("server", "show", "srv-7f3a")
 	if !strings.Contains(stdout, "vSwitches:  vsw-91c2, vsw-04be") {
 		t.Fatalf("printed:\n%s", stdout)
+	}
+}
+
+var devDNS = protocol.Service{Namespace: "dev", Kind: protocol.ServiceDNS, State: protocol.ServiceRunning,
+	Unit: "autark8s-dev-dns-dev.service", Address: "198.51.100.1:10053", Zones: []string{"dev.internal"},
+	Key: &protocol.TSIGKey{Name: "dev", Algorithm: protocol.TSIGAlgorithm, Secret: "AAAAAAAAAAAAAAAAAAAAAA=="}}
+
+func TestServiceShowPrintsTheKeyToUpdateTheZones(t *testing.T) {
+	requests := fakeEngine(t, answer(devDNS))
+	status, stdout, stderr := cli("service", "show", "dns", "--namespace", "dev")
+	if status != 0 {
+		t.Fatalf("exit %d: %s", status, stderr)
+	}
+	for _, line := range []string{"Address:    198.51.100.1:10053", "Zones:      dev.internal", "Key name:   dev",
+		"Algorithm:  hmac-sha256", "Secret:     AAAAAAAAAAAAAAAAAAAAAA=="} {
+		if !strings.Contains(stdout, line) {
+			t.Errorf("lacks %q:\n%s", line, stdout)
+		}
+	}
+	if want := (sent{"GET", "/v1/namespaces/dev/services/dns", ""}); len(*requests) != 1 || (*requests)[0] != want {
+		t.Fatalf("sent %+v", *requests)
+	}
+}
+
+func TestServiceCommandsSendTheirRequests(t *testing.T) {
+	listed := devDNS
+	listed.Key = &protocol.TSIGKey{Name: "dev", Algorithm: protocol.TSIGAlgorithm}
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/services/"):
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(protocol.ErrorBody{Error: &protocol.Error{Code: protocol.CodeRefused, Message: "the dns service goes with its namespace"}})
+		case r.URL.Path == protocol.ServicesPath:
+			_ = json.NewEncoder(w).Encode(protocol.ServiceList{Services: []protocol.Service{listed}})
+		case strings.Contains(r.URL.Path, "/zones"):
+			_ = json.NewEncoder(w).Encode(protocol.ZoneList{Zones: []string{"dev.internal"}})
+		default:
+			_ = json.NewEncoder(w).Encode(listed)
+		}
+	})
+	status, stdout, _ := cli("service", "ls", "--namespace", "dev")
+	if status != 0 || !strings.Contains(stdout, "dev         dns       running   198.51.100.1:10053   dev.internal") {
+		t.Errorf("ls: exit %d:\n%s", status, stdout)
+	}
+	for _, args := range [][]string{
+		{"service", "stop", "dns", "--namespace", "dev"},
+		{"service", "start", "dns", "--namespace", "dev"},
+		{"zone", "add", "dev.internal", "--namespace", "dev"},
+		{"zone", "rm", "dev.internal", "--namespace", "dev"},
+		{"zone", "ls", "--namespace", "dev"},
+	} {
+		if status, _, stderr := cli(args...); status != 0 {
+			t.Errorf("%v: exit %d: %s", args, status, stderr)
+		}
+	}
+	if status, _, stderr := cli("service", "rm", "dns", "--namespace", "dev"); status != 1 || !strings.Contains(stderr, "goes with its namespace") {
+		t.Errorf("rm: exit %d: %s", status, stderr)
+	}
+	want := []sent{
+		{"GET", "/v1/services", ""},
+		{"POST", "/v1/namespaces/dev/services/dns/stop", ""},
+		{"POST", "/v1/namespaces/dev/services/dns/start", ""},
+		{"PUT", "/v1/namespaces/dev/zones/dev.internal", ""},
+		{"DELETE", "/v1/namespaces/dev/zones/dev.internal", ""},
+		{"GET", "/v1/namespaces/dev/zones", ""},
+		{"DELETE", "/v1/namespaces/dev/services/dns", ""},
+	}
+	if !slices.Equal(*requests, want) {
+		t.Fatalf("sent %+v", *requests)
 	}
 }

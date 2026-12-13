@@ -40,9 +40,6 @@ type ServerHost struct {
 	CPUs      int
 }
 
-// DefaultResolver is the DNS server a guest is given when its request names none.
-var DefaultResolver = netip.MustParseAddr("1.1.1.1")
-
 // NewServerHost runs servers as transient units of the user's systemd session, with their files in a folder of the
 // engine's state and their QMP sockets in a folder of the user's runtime.
 func NewServerHost(state, sockets string) (ServerHost, error) {
@@ -120,10 +117,7 @@ func (e *Engine) checkSpec(spec *protocol.ServerSpec) error {
 	if !spec.Address.Is4() {
 		return invalid("a server's address is an IPv4 address")
 	}
-	if !spec.Resolver.IsValid() {
-		spec.Resolver = DefaultResolver
-	}
-	if !spec.Resolver.Is4() {
+	if spec.Resolver.IsValid() && !spec.Resolver.Is4() {
 		return invalid("a resolver is an IPv4 address")
 	}
 	if len(spec.SSHKeys) == 0 || len(spec.SSHKeys) > protocol.MaxSSHKeys {
@@ -145,13 +139,17 @@ func printable(text string, most int) bool {
 	return !strings.ContainsFunc(text, func(r rune) bool { return r < ' ' || r > '~' })
 }
 
-// CreateServer records a server, makes its files, and starts it. The same request again, for a server its namespace
+// CreateServer records a server, makes its files, and starts it. A server whose request names no resolver is given its
+// namespace's first gateway, where the namespace's DNS service answers. The same request again, for a server its namespace
 // holds by name or, without a name, by address, answers that server: it finishes a creation that was cut off, and
 // starts the server when it does not run.
 func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (protocol.Server, error) {
 	spec.Drives = slices.Clone(spec.Drives)
 	spec.SSHKeys = slices.Clone(spec.SSHKeys)
 	if err := e.checkSpec(&spec); err != nil {
+		return protocol.Server{}, err
+	}
+	if err := e.pullImage(ctx); err != nil {
 		return protocol.Server{}, err
 	}
 	e.mu.Lock()
@@ -179,6 +177,13 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 			all, err := tx.servers(ctx, "")
 			if err != nil {
 				return err
+			}
+			if !spec.Resolver.IsValid() {
+				ns, found, err := tx.namespace(ctx, spec.Namespace)
+				if err != nil || !found {
+					return errors.Join(err, errNamespaceGone)
+				}
+				spec.Resolver = ns.Gateways[0].Addr()
 			}
 			if r, err = newServer(spec, held, all, e.copying); err != nil {
 				return err
@@ -313,11 +318,14 @@ func (e *Engine) copyDrive(ctx context.Context, id, image string, capacityGiB in
 	})
 }
 
-// sameSpec says whether a request asks for what a server was made with; a MAC address or serial it leaves out is
-// the one the engine made.
+// sameSpec says whether a request asks for what a server was made with; a MAC address, serial or resolver it leaves
+// out is the one the engine made.
 func sameSpec(asked, made protocol.ServerSpec) bool {
 	if asked.MAC == "" {
 		asked.MAC = made.MAC
+	}
+	if !asked.Resolver.IsValid() {
+		asked.Resolver = made.Resolver
 	}
 	if len(asked.Drives) != len(made.Drives) {
 		return false
@@ -486,8 +494,8 @@ func (e *Engine) finish(ctx context.Context, r *serverRecord) error {
 	return e.store.inTx(ctx, func(tx storeTx) error { return tx.setServerState(ctx, r.ID, r.State) })
 }
 
-// start makes the server's namespace's network and its uplink when missing, puts the uplink on the vSwitches the server
-// is attached to, and starts its VM when it does not run.
+// start makes the server's namespace's network and its uplink when missing, starts its namespace's DNS service when it
+// does not run, puts the uplink on the vSwitches the server is attached to, and starts its VM when it does not run.
 func (e *Engine) start(ctx context.Context, r serverRecord) error {
 	states, err := e.vms.States(ctx, []string{r.ID})
 	if err != nil {
@@ -498,6 +506,9 @@ func (e *Engine) start(ctx context.Context, r serverRecord) error {
 	}
 	network, err := e.ensureNetwork(ctx, r.Spec.Namespace)
 	if err != nil {
+		return err
+	}
+	if err := e.ensureService(ctx, r.Spec.Namespace); err != nil {
 		return err
 	}
 	uplink, err := e.networks.CreateUplink(ctx, network, r.Host)
@@ -581,6 +592,9 @@ func (e *Engine) Server(ctx context.Context, id string) (protocol.Server, error)
 // StartServer starts a server's VM, finishing its creation first when that was cut off. A server that runs is
 // answered as it is.
 func (e *Engine) StartServer(ctx context.Context, id string) (protocol.Server, error) {
+	if err := e.pullImage(ctx); err != nil {
+		return protocol.Server{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	r, err := e.recordedServer(ctx, id)
@@ -627,6 +641,9 @@ func (e *Engine) StopServer(ctx context.Context, id string) (protocol.Server, er
 // through its QMP socket, or when that fails, by cutting its power and starting it again. A server that does not run
 // is refused.
 func (e *Engine) ResetServer(ctx context.Context, id string) (protocol.Server, error) {
+	if err := e.pullImage(ctx); err != nil {
+		return protocol.Server{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	r, err := e.recordedServer(ctx, id)

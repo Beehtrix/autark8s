@@ -5,12 +5,24 @@
 
 # The git pre-push hook. Usage: scripts/pre-push [--install]
 #
-# Runs `mise run pre-push` on each commit being pushed,
-# in a copy of that commit's files, so nothing else in the checkout counts:
-# not an uncommitted change, not an untracked file.
+# Runs `mise run pre-push` once on the tip of each pushed ref, not on every
+# commit the push adds, in a copy of that commit's files, so nothing else in
+# the checkout counts: not an uncommitted change, not an untracked file.
 #
 # Git gives one line per pushed ref on stdin: <local ref> <local commit>
-# <remote ref> <remote commit>. A deleted ref has nothing to check.
+# <remote ref> <remote commit>. Refs with the same tip are checked once. A
+# deleted ref has nothing to check.
+#
+# A machine turns the hook off with the git config key autark8s.prePush set to
+# `off`, per checkout, per user (--global) or per machine (--system). The hook
+# then says so in one line and checks nothing; CI checks the pull request.
+#
+# One hook runs at a time on a machine, whoever's it is: the hook holds an
+# flock on /tmp/autark8s-pre-push-hook.lock (in AUTARK8S_PRE_PUSH_LOCK_DIR,
+# for tests) and waits for it, saying so every minute. It is not
+# /tmp/autark8s-pre-push.lock, which a push may hold around `git push` itself.
+# The lock goes with the hook's process, also when it is killed: the tasks it
+# starts don't hold it. Without flock (macOS) the hook runs without the lock.
 #
 # Each tree's tools come first on PATH through its mise.toml, and its checks run on the tree and on
 # its reference project.
@@ -35,6 +47,28 @@ root=$(git rev-parse --show-toplevel) || {
 # shellcheck source=../autark8s-tools/lib/lib.sh
 source "$root/autark8s-tools/lib/lib.sh"
 
+# take_lock: holds the machine's hook lock in lock_fd, waiting while another hook holds it; without it, lock_fd is /dev/null.
+take_lock() {
+  local lock=${AUTARK8S_PRE_PUSH_LOCK_DIR:-/tmp}/autark8s-pre-push-hook.lock waited=0
+  if ! command -v flock >/dev/null; then
+    echo "pre-push: flock is not installed: running without waiting for other pre-push hooks" >&2
+    exec {lock_fd}</dev/null
+    return
+  fi
+  # Readable by every user; opened without O_CREAT, which fs.protected_regular refuses on another user's file.
+  [[ -e $lock ]] || (umask 022 && : >>"$lock") 2>/dev/null
+  if ! exec {lock_fd}<"$lock"; then
+    echo "pre-push: can't open $lock: running without waiting for other pre-push hooks" >&2
+    exec {lock_fd}</dev/null
+    return
+  fi
+  until flock -n "$lock_fd"; do
+    ((waited % 60)) || echo "pre-push: waiting for another pre-push hook on this machine to finish ($lock)" >&2
+    sleep 1
+    waited=$((waited + 1))
+  done
+}
+
 if [[ ${1:-} == --install ]]; then
   hook=$(cd -- "$root" && git rev-parse --path-format=absolute --git-path hooks/pre-push) || die "not a git checkout: $root"
   run='exec mise exec -- scripts/pre-push "$@"'
@@ -45,8 +79,19 @@ if [[ ${1:-} == --install ]]; then
   exit 0
 fi
 
+if [[ $(git config --get autark8s.prePush) == off ]]; then
+  echo "pre-push: skipped: autark8s.prePush is off in the $(git config --show-scope --get autark8s.prePush | cut -f1) git config; CI checks the pull request" >&2
+  exit 0
+fi
+
 # Git may export these for the checkout; tools in the copy would then read the checkout.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+tips=" "
+while read -r _ commit _ _; do
+  [[ $commit =~ ^0+$ || $tips == *" $commit "* ]] || tips+="$commit "
+done
+[[ $tips != " " ]] || exit 0
+take_lock
 tmp=$(mktemp -d) || die "mktemp failed"
 # Stopped tests may still be writing their results when mise returns: try again until none is left.
 trap 'for _ in 1 2 3 4 5 6 7 8 9 10; do rm -rf -- "$tmp" 2>/dev/null && break; sleep 1; done' EXIT
@@ -59,15 +104,12 @@ installed=$root/ansible/collections/.installed
 if [[ -z ${ANSIBLE_COLLECTIONS_PATH:-} && -e $root/ansible/requirements.yml ]] \
   && [[ ! -e $installed || $root/ansible/requirements.yml -nt $installed ]]; then
   echo "pre-push: installing the Ansible collections (mise run ansible-deps)" >&2
-  mise -C "$root" run ansible-deps </dev/null >&2 || die "mise run ansible-deps failed: nothing was checked"
+  mise -C "$root" run ansible-deps </dev/null >&2 {lock_fd}<&- || die "mise run ansible-deps failed: nothing was checked"
   mkdir -p -- "${installed%/*}" && touch -- "$installed" || die "can't write $installed"
 fi
 
-checked=" "
 status=0
-while read -r _ commit _ _; do
-  [[ $commit =~ ^0+$ || $checked == *" $commit "* ]] && continue
-  checked+="$commit "
+for commit in $tips; do
   tree=$tmp/$commit
   mkdir -- "$tree" || die "mkdir failed"
   git -C "$root" archive --format=tar "$commit" | tar -xf - -C "$tree" || die "can't read commit $commit"
@@ -75,6 +117,6 @@ while read -r _ commit _ _; do
   ANSIBLE_COLLECTIONS_PATH=${ANSIBLE_COLLECTIONS_PATH:-$tree/ansible:$root/ansible/collections} \
     KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$root/.cache/kubeconform} MISE_TRUSTED_CONFIG_PATHS=$tree \
     TF_PLUGIN_CACHE_DIR=$providers TMPDIR=$tmp/tmp \
-    mise -C "$tree" run pre-push </dev/null || status=1
+    mise -C "$tree" run pre-push </dev/null {lock_fd}<&- || status=1
 done
 exit "$status"

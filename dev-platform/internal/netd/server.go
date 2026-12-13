@@ -123,6 +123,24 @@ func NewHandler(m *Manager) http.Handler {
 		}
 		return nil, m.RemoveDomain(r.Context(), ids[0], r.PathValue("domain"), uid)
 	})
+	handle("PUT /v1/networks/{network}/dns-redirect", func(r *http.Request, uid uint32) (any, error) {
+		var spec protocol.DNSRedirectSpec
+		ids, err := pathNumbers(r, "network")
+		if err == nil {
+			err = routes.ReadBody(r, &spec)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return m.RedirectDNS(r.Context(), ids[0], uid, spec)
+	})
+	handle("DELETE /v1/networks/{network}/dns-redirect", func(r *http.Request, uid uint32) (any, error) {
+		ids, err := pathNumbers(r, "network")
+		if err != nil {
+			return nil, err
+		}
+		return nil, m.RemoveDNSRedirect(r.Context(), ids[0], uid)
+	})
 	return routes
 }
 

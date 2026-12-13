@@ -90,6 +90,8 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 		_, err = m.CreateVSwitch(ctx, 0, 4000, 0, vswitchSpec("192.0.2.1/29"))
 		must(t, err)
 		must(t, m.Attach(ctx, 0, 4000, 1, 0))
+		_, err = m.RedirectDNS(ctx, 0, 0, protocol.DNSRedirectSpec{To: netip.MustParseAddrPort("198.51.100.1:10053")})
+		must(t, err)
 	}
 
 	links, err := sys.Links(ctx)
@@ -125,8 +127,36 @@ func TestTheRequestsOnARealKernel(t *testing.T) {
 		}
 	}
 
+	redirect := tool("nft", "list", "table", "ip", "autark8s_dev_0_dns")
+	for _, part := range []string{
+		`iifname "a8s0" ip daddr 198.51.100.1 meta l4proto { tcp, udp } th dport 53 counter packets 0 bytes 0 dnat to 198.51.100.1:10053`,
+		`iifname "a8s0.*" ip daddr 198.51.100.1 meta l4proto { tcp, udp } th dport 53 counter packets 0 bytes 0 dnat to 198.51.100.1:10053`,
+	} {
+		if !strings.Contains(redirect, part) {
+			t.Errorf("the redirect table lacks %q:\n%s", part, redirect)
+		}
+	}
+
+	if to, err := sys.DNSRedirect(ctx, "autark8s_dev_0_dns"); err != nil || to != netip.MustParseAddrPort("198.51.100.1:10053") {
+		t.Errorf("the redirect read back is %v, %v", to, err)
+	}
+	if to, err := sys.DNSRedirect(ctx, "autark8s_dev_9_dns"); err != nil || to.IsValid() {
+		t.Errorf("a missing table reads as %v, %v", to, err)
+	}
+	_, err = m.CreateNetwork(ctx, 0, 0, networkSpec("203.0.113.1/24"))
+	wantError(t, err, protocol.CodeConflict, "198.51.100.1:10053 is where network 0's DNS is redirected")
+
 	_, err = m.CreateNetwork(ctx, 1, 0, networkSpec("198.51.100.129/25"))
 	wantError(t, err, protocol.CodeConflict, "overlaps the route 198.51.100.0/24 on a8s0")
+
+	// A redirect table left by a network whose bridge was deleted behind the daemon is not inherited.
+	must(t, sys.SetDNSRedirect(ctx, "autark8s_dev_2_dns", "a8s2", netip.MustParseAddrPort("203.0.113.1:10053")))
+	_, err = m.CreateNetwork(ctx, 2, 0, networkSpec("203.0.113.1/24"))
+	must(t, err)
+	if to, err := sys.DNSRedirect(ctx, "autark8s_dev_2_dns"); err != nil || to.IsValid() {
+		t.Errorf("a new network inherited the redirect %v, %v", to, err)
+	}
+	must(t, m.RemoveNetwork(ctx, 2, 0))
 
 	must(t, m.Detach(ctx, 0, 4000, 1, 0))
 	if detached := tool("bridge", "-json", "vlan", "show", "dev", "a8s0-h1"); strings.Contains(detached, `"vlan":4000`) {

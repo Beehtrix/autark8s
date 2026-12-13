@@ -68,6 +68,17 @@ func (c *NetClient) RemoveDomain(ctx context.Context, network int, domain string
 	return c.socket.do(ctx, http.MethodDelete, DomainPath(network, domain), nil, nil)
 }
 
+// RedirectDNS sends DNS arriving on a network's gateway, from the network, to a DNS service on a high port.
+func (c *NetClient) RedirectDNS(ctx context.Context, network int, spec DNSRedirectSpec) (DNSRedirect, error) {
+	var out DNSRedirect
+	return out, c.socket.do(ctx, http.MethodPut, DNSRedirectPath(network), spec, &out)
+}
+
+// RemoveDNSRedirect stops redirecting a network's DNS.
+func (c *NetClient) RemoveDNSRedirect(ctx context.Context, network int) error {
+	return c.socket.do(ctx, http.MethodDelete, DNSRedirectPath(network), nil, nil)
+}
+
 // RemoveNetwork removes a network and everything made for it.
 func (c *NetClient) RemoveNetwork(ctx context.Context, network int) error {
 	return c.socket.do(ctx, http.MethodDelete, NetworkPath(network), nil, nil)

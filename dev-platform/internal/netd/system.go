@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package netd is the dev platform's network daemon: ten requests, each checked against its own limit.
+// Package netd is the dev platform's network daemon: twelve requests, each checked against its own limit.
 package netd
 
 import (
@@ -84,6 +84,13 @@ type System interface {
 	// IPv6 it would route out of them.
 	SetNetworkRules(ctx context.Context, table, bridge string, sources []netip.Prefix) error
 	DeleteNetworkRules(ctx context.Context, table string) error
+	// SetDNSRedirect makes a table that sends TCP and UDP to port 53 of the address in to, arriving on the bridge or
+	// its VLAN interfaces, to the address and port in to.
+	SetDNSRedirect(ctx context.Context, table, bridge string, to netip.AddrPort) error
+	// DeleteDNSRedirect deletes the table; a missing one is deleted.
+	DeleteDNSRedirect(ctx context.Context, table string) error
+	// DNSRedirect reads where the table sends DNS; without the table it is the zero AddrPort.
+	DNSRedirect(ctx context.Context, table string) (netip.AddrPort, error)
 	// AllowDockerForward lets Docker's forward chain pass a bridge's traffic; it does nothing without the chain.
 	AllowDockerForward(ctx context.Context, bridge string) error
 	DisallowDockerForward(ctx context.Context, bridge string) error

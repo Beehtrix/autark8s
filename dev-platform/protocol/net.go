@@ -73,6 +73,22 @@ type DomainRoute struct {
 	Domains  []string       `json:"domains"`
 }
 
+// MinRedirectPort is the lowest port DNS is redirected to: a port any user may bind.
+const MinRedirectPort = 1024
+
+// DNSRedirectSpec is the body of PUT /v1/networks/{network}/dns-redirect.
+type DNSRedirectSpec struct {
+	// To is the DNS service's address on the network's bridge and its port, such as 198.51.100.1:10053. DNS arriving
+	// from the network on that address's port 53 is sent there.
+	To netip.AddrPort `json:"to"`
+}
+
+// DNSRedirect is where a network's DNS on its gateway is sent.
+type DNSRedirect struct {
+	Network int            `json:"network"`
+	To      netip.AddrPort `json:"to"`
+}
+
 // NetworkPath is the path of a network.
 func NetworkPath(network int) string {
 	return fmt.Sprintf("/v1/networks/%d", network)
@@ -96,6 +112,11 @@ func AttachmentPath(network, vlan, host int) string {
 // DomainPath is the path of a domain a network routes.
 func DomainPath(network int, domain string) string {
 	return fmt.Sprintf("/v1/networks/%d/domains/%s", network, domain)
+}
+
+// DNSRedirectPath is the path of a network's DNS redirect.
+func DNSRedirectPath(network int) string {
+	return fmt.Sprintf("/v1/networks/%d/dns-redirect", network)
 }
 
 // ErrorCode says why a request was not carried out.

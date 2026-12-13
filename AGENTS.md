@@ -53,9 +53,10 @@ A script's header says what it does and how to call it. Read the header, not the
 - **Settle what is hard to reverse before building:** a name an adopter's files will carry (a setting, a component, a label, a file path). Offer two or three options with what each costs, and ask.
 - **Checks:**
   - While working, run the one that covers the change: `autark8s-check --root . --checks scripts/check.d --only <name>` for the platform's own files, `AUTARK8S_PLATFORM=$PWD/kubernetes autark8s-check --root fixture-projects/forgejo --only <name>` for a project's, on the fixture, or `bats tests/scripts/<file>.bats`.
-  - The pre-push hook runs every check and test on the commit being pushed. Don't run the full set by hand before each commit.
+  - The pre-push hook runs every check and test on the tip of each pushed branch, one hook at a time on a machine. Don't run the full set by hand before each commit.
   - The pre-commit hook refuses a commit whose staged files `mise run format` would change. It formats them in place: stage them and commit again.
   - Don't skip a hook with `--no-verify`. If it fails, fix the cause.
+  - A shared machine that relies on CI turns the pre-push hook off with `git config --global autark8s.prePush off`: there, run the check that covers the change, push, and read the pull request's checks.
   - A test or a check covers the platform's own machinery, on fixtures. None asserts what one cluster or app was configured to do.
 - **Commit messages and pull request titles:** follow [CONTRIBUTING.md](CONTRIBUTING.md#commits-and-pull-requests).
 - **Breaking changes:** say when a change makes an adopter act to take the release, or makes their project, hosts or clusters behave differently after it, and what they must do.

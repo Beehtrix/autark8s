@@ -190,7 +190,7 @@ run = "ansible-galaxy collection build ansible/ansible_collections/autark8s/host
 description = "Install the Ansible collections into ansible/collections"
 run = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections"
 
-# What CI runs, and what the git pre-push hook runs on each pushed commit
+# What CI runs, and what the git pre-push hook runs on the tip of each pushed ref
 # (scripts/pre-push). The two run in parallel: the script tests work on
 # fixtures, never on the real tree.
 [tasks.pre-push]

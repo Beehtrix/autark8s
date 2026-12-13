@@ -77,6 +77,14 @@ func (m *Manager) CreateNetwork(ctx context.Context, network int, uid uint32, sp
 	if err := m.keepsResolver(ctx, name, removed); err != nil {
 		return none, err
 	}
+	if err := m.keepsRedirect(ctx, network, removed); err != nil {
+		return none, err
+	}
+	if is != mine {
+		if err := m.sys.DeleteDNSRedirect(ctx, dnsTable(network)); err != nil {
+			return none, err
+		}
+	}
 	if err := m.present(ctx, is == mine, name, "", func() error { return m.sys.AddBridge(ctx, name, protocol.NetworkAlias(uid)) }); err != nil {
 		return none, err
 	}
@@ -259,6 +267,41 @@ func (m *Manager) RemoveDomain(ctx context.Context, network int, domain string, 
 	return m.sys.SetDomainRouting(ctx, bridge.Name, current.Resolvers[0], rest)
 }
 
+// RedirectDNS sends DNS arriving from uid's network on a gateway of its bridge to a high port of that gateway; a
+// repeated request replaces the redirect.
+func (m *Manager) RedirectDNS(ctx context.Context, network int, uid uint32, spec protocol.DNSRedirectSpec) (protocol.DNSRedirect, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var none protocol.DNSRedirect
+	if !spec.To.IsValid() || !spec.To.Addr().Is4() {
+		return none, fail(protocol.CodeInvalid, "a redirect goes to an IPv4 address and a port, such as 198.51.100.1:10053")
+	}
+	if spec.To.Port() < protocol.MinRedirectPort {
+		return none, fail(protocol.CodeRefused, "DNS is redirected only to a port from %d up, which any user may bind", protocol.MinRedirectPort)
+	}
+	_, bridge, err := m.securedNetwork(ctx, network, uid)
+	if err != nil {
+		return none, err
+	}
+	if !slices.ContainsFunc(bridge.Addresses, func(a netip.Prefix) bool { return a.Addr() == spec.To.Addr() }) {
+		return none, fail(protocol.CodeRefused, "%s is not an address of %s", spec.To.Addr(), bridge.Name)
+	}
+	if err := m.sys.SetDNSRedirect(ctx, dnsTable(network), bridge.Name, spec.To); err != nil {
+		return none, err
+	}
+	return protocol.DNSRedirect{Network: network, To: spec.To}, nil
+}
+
+// RemoveDNSRedirect stops redirecting the DNS of uid's network, also when its bridge is gone or half made.
+func (m *Manager) RemoveDNSRedirect(ctx context.Context, network int, uid uint32) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, _, _, err := m.network(ctx, network, uid); err != nil {
+		return err
+	}
+	return m.sys.DeleteDNSRedirect(ctx, dnsTable(network))
+}
+
 // RemoveUplink removes a host's tap of uid's network, detached first, unless a VM holds it; with either gone it is done.
 func (m *Manager) RemoveUplink(ctx context.Context, network, host int, uid uint32) error {
 	m.mu.Lock()
@@ -364,6 +407,9 @@ func (m *Manager) RemoveNetwork(ctx context.Context, network int, uid uint32) er
 		}
 	}
 	if err := m.sys.DisallowDockerForward(ctx, name); err != nil {
+		return err
+	}
+	if err := m.sys.DeleteDNSRedirect(ctx, dnsTable(network)); err != nil {
 		return err
 	}
 	return m.sys.DeleteNetworkRules(ctx, natTable(network))
@@ -504,6 +550,23 @@ func (m *Manager) keepsResolver(ctx context.Context, bridge string, removed []ne
 			if gateway.Addr() == resolver.Addr() {
 				return fail(protocol.CodeConflict, "%s is the resolver of the domains %s routes: remove them first", resolver, bridge)
 			}
+		}
+	}
+	return nil
+}
+
+// keepsRedirect refuses to remove the gateway that the network's DNS is redirected to.
+func (m *Manager) keepsRedirect(ctx context.Context, network int, removed []netip.Prefix) error {
+	if len(removed) == 0 {
+		return nil
+	}
+	to, err := m.sys.DNSRedirect(ctx, dnsTable(network))
+	if err != nil {
+		return err
+	}
+	for _, gateway := range removed {
+		if to.IsValid() && gateway.Addr() == to.Addr() {
+			return fail(protocol.CodeConflict, "%s is where network %d's DNS is redirected: remove the redirect first", to, network)
 		}
 	}
 	return nil

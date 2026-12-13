@@ -70,6 +70,26 @@
 # - removing the first namespace removes its server and its vSwitch, and leaves the other
 # - removing the second namespace removes its last server and leaves no bridge and an empty list
 #
+# Every namespace has its DNS service, and the run checks it along the way, with the engine kept from the registry:
+#
+# - each namespace's DNS service runs once it is created, its image present and the registry unreachable to the engine
+# - a zone added to each namespace is resolved by the workstation through systemd-resolved; a name missing from it is
+#   answered as not existing within 2 seconds; a zone under another namespace's is refused, naming it
+# - an update signed with the key `service show` prints adds a record; an unsigned one, and one signed with the other
+#   namespace's key, are refused; `service ls` prints no secret
+# - removing a namespace removes its DNS service's unit, container and files, and leaves the other's answering
+# - its network removed behind the engine and made again, the service is started again and its zone resolves
+# - a server's resolver is its namespace's gateway: through it, it resolves a record of its namespace's zone and a public
+#   name, and is told within 3 seconds that another namespace's name, and a name missing from its zone, do not exist
+# - the DNS service keeps running while the engine is stopped, and the next engine lists it running
+# - the service stopped, a server cannot resolve a name of its zone; started again, it resolves a record added before
+#   the stop
+# - a namespace created again under the same name has no zone and a new key
+# - named killed, systemd starts it again and it answers; its unit stopped behind the engine, a server's start starts it
+# - a server of the other namespace reaches the DNS service's port and is refused; a server of its own is answered
+# - after both namespaces are removed: no DNS unit or container, no services' folder, no DNS redirect table, no domain
+#   routed in systemd-resolved; the image is kept
+#
 # Then it removes what it made: its namespaces and their servers, the engine's units and binary, the record when it
 # made it, the network daemon, and the group, or your membership of it, if it added them.
 #
@@ -79,7 +99,9 @@
 # It refuses to run when the network daemon, the engine or the engine's record is already installed, since it
 # installs its own build and removes it at the end; `--replace` lets it run over the daemon's and the engine's files,
 # and then it leaves the record. It needs Go, curl, jq, KVM, QEMU with qemu-img, OVMF, ssh, `net.ipv4.ip_forward` set
-# to 1, and for the second way `sg` and systemd-socket-activate. Its files are in `.cache/engine-live`.
+# to 1, Podman, nsupdate and resolvectl, and for the second way `sg` and systemd-socket-activate. It pulls the DNS
+# service's image before it starts, when it is missing, and then keeps the registry from the engine with a proxy on a
+# closed port. Its files are in `.cache/engine-live`.
 # While another live proof runs on the workstation, whoever started it, it says who holds the lock in
 # dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
 set -uo pipefail
@@ -111,6 +133,11 @@ cache=${HOST_VM_CACHE:-$root/.cache/host-vm}/engine-live
 debian=https://cloud.debian.org/images/cloud/trixie/latest
 key=$state/id_ed25519
 made_servers=()
+dns_image=$(sed -n 's/^const DNSImage = "\(.*\)"$/\1/p' "$module/internal/engine/dns.go")
+dns_port=$(sed -n 's/^const DNSPort = \([0-9]*\)$/\1/p' "$module/internal/engine/dns.go")
+offline=http://127.0.0.1:9
+offline_dropin=$user_units/autark8s-dev-engined.service.d/engine-live-offline.conf
+za=$a.internal zb=$b.internal
 
 passed=0 failed=0
 findings=()
@@ -240,7 +267,7 @@ start_engine() {
   [[ -e $record ]] || made_record=true
   [[ -d ${engine_socket%/*} ]] || mkdir -m 0700 "${engine_socket%/*}" || return 1
   rm -f "$engine_socket"
-  command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$engine_socket" --setenv=HOME --setenv=PATH --setenv=XDG_RUNTIME_DIR)"
+  command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$engine_socket" --setenv=HOME --setenv=PATH --setenv=XDG_RUNTIME_DIR --setenv=HTTPS_PROXY="$offline" --setenv=HTTP_PROXY="$offline")"
   [[ -z ${XDG_STATE_HOME:-} ]] || command+=$(printf '%q ' --setenv=XDG_STATE_HOME)
   command+=$(printf '%q' "$state/autark8s-dev-engined")
   sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
@@ -284,6 +311,8 @@ install_engine() {
   mkdir -p "$user_bin" "$user_units" || return 1
   install -m 0755 "$state/autark8s-dev-engined" "$user_bin/autark8s-dev-engined" || return 1
   install -m 0644 "$module/systemd/autark8s-dev-engined.socket" "$module/systemd/autark8s-dev-engined.service" "$user_units/" || return 1
+  mkdir -p "${offline_dropin%/*}" || return 1
+  printf '[Service]\nEnvironment=HTTPS_PROXY=%s HTTP_PROXY=%s\n' "$offline" "$offline" >"$offline_dropin" || return 1
   systemctl --user daemon-reload || return 1
   systemctl --user enable --now autark8s-dev-engined.socket
 }
@@ -297,7 +326,8 @@ remove_engine() {
   fi
   systemctl --user disable --now autark8s-dev-engined.socket
   systemctl --user stop autark8s-dev-engined.service
-  rm -f "$user_units/autark8s-dev-engined.socket" "$user_units/autark8s-dev-engined.service" "$user_bin/autark8s-dev-engined"
+  rm -f "$user_units/autark8s-dev-engined.socket" "$user_units/autark8s-dev-engined.service" "$user_bin/autark8s-dev-engined" "$offline_dropin"
+  rmdir "${offline_dropin%/*}" 2>/dev/null
   systemctl --user daemon-reload
   systemctl --user reset-failed autark8s-dev-engined.socket autark8s-dev-engined.service 2>/dev/null
   if $made_record; then rm -rf -- "$record"; fi
@@ -737,6 +767,155 @@ stop_engine() {
   systemctl --user stop autark8s-dev-engined.service
 }
 
+# dns_unit <namespace>: the unit of a namespace's DNS service.
+dns_unit() {
+  echo "autark8s-dev-dns-$1.service"
+}
+
+# service_is <namespace> <state>: whether the engine lists a namespace's DNS service in a state.
+service_is() {
+  cli service ls --namespace "$1" --json | jq -e --arg state "$2" '.services | length == 1 and .[0].state == $state'
+}
+
+# dns_runs <namespace>: whether a namespace's DNS service is listed running, and its unit and container run.
+dns_runs() {
+  service_is "$1" running || return 1
+  systemctl --user is-active "$(dns_unit "$1")" || return 1
+  podman container exists "autark8s-dev-dns-$1"
+}
+
+# dns_gone <namespace>: whether nothing of a namespace's DNS service is left: its unit, container or files.
+dns_gone() {
+  [[ -z $(systemctl --user list-units --all --no-legend "$(dns_unit "$1")") ]] || return 1
+  ! podman container exists "autark8s-dev-dns-$1" || return 1
+  [[ ! -e $record/services/$1 ]]
+}
+
+# dns_of <namespace>: where a namespace's DNS service listens.
+dns_of() {
+  cli service show dns --namespace "$1" --json | jq -er .address
+}
+
+# key_file <namespace>: writes the TSIG key `service show` prints to a file of the run's alone, and prints its path.
+key_file() {
+  local file=$state/$1.tsig
+  (
+    umask 077
+    cli service show dns --namespace "$1" --json \
+      | jq -er '"key \"\(.key.name)\" { algorithm \(.key.algorithm); secret \"\(.key.secret)\"; };"' >"$file"
+  ) || return 1
+  echo "$file"
+}
+
+# update <address:port> <zone> <record> [key file]: sends one dynamic update adding a record, signed with the key file
+# when one is given.
+update() {
+  local at=$1 zone=$2 record=$3 args=()
+  [[ -z ${4:-} ]] || args=(-k "$4")
+  printf 'server %s %s\nzone %s\nupdate add %s\nsend\n' "${at%:*}" "${at##*:}" "$zone" "$record" | nsupdate "${args[@]}"
+}
+
+# answers_again <address:port>: whether a DNS service answers a query for its own zone's SOA within 20 seconds.
+answers_again() {
+  local deadline=$((SECONDS + 20))
+  until dig +short +time=1 +tries=1 -p "${1##*:}" "@${1%:*}" SOA internal >/dev/null 2>&1 \
+    && [[ -n $(dig +short +time=1 +tries=1 -p "${1##*:}" "@${1%:*}" SOA internal) ]]; do
+    ((SECONDS < deadline)) || return 1
+    sleep 1
+  done
+}
+
+# rcode_from <server address> <address:port> <name>: the rcode of the answer a server gets to a query for a name's A
+# record, sent straight to the address and port, or nothing when none comes.
+rcode_from() {
+  local name=$3 query='\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00' label
+  for label in ${name//./ }; do
+    query+=$(printf '\\x%02x%s' "${#label}" "$label")
+  done
+  query+='\x00\x00\x01\x00\x01'
+  on "$1" "exec 3<>/dev/udp/${2%:*}/${2##*:} && printf '$query' >&3 && timeout 3 dd bs=512 count=1 status=none <&3 | od -An -tx1 -j3 -N1 | tr -d ' \n'"
+}
+
+# refused_query <server address> <address:port> <name>: whether the DNS service answers the server REFUSED.
+refused_query() {
+  local rcode
+  rcode=$(rcode_from "$@") || return 1
+  echo "the low half of the answer's fourth byte: $rcode"
+  [[ $((16#${rcode:-ff} & 15)) == 5 ]]
+}
+
+# answered_query <server address> <address:port> <name>: whether the DNS service answers the server NOERROR.
+answered_query() {
+  local rcode
+  rcode=$(rcode_from "$@") || return 1
+  echo "the low half of the answer's fourth byte: $rcode"
+  [[ -n $rcode && $((16#$rcode & 15)) == 0 ]]
+}
+
+# no_secret_listed: whether `service ls` carries no key secret.
+no_secret_listed() {
+  local out
+  out=$(cli service ls --json) || return 1
+  echo "$out"
+  jq -e '[.services[] | select(.key.secret)] | length == 0' <<<"$out" || return 1
+  out=$(cli service ls) || return 1
+  ! grep -qi secret <<<"$out"
+}
+
+# resolves <name> <address>: whether the workstation resolves a name to an address, through systemd-resolved.
+resolves() {
+  local out
+  out=$(resolvectl query --cache=no "$1") || return 1
+  echo "$out"
+  grep -qw -- "$2" <<<"$out"
+}
+
+# unknown_here <name>: whether the workstation is told within 2 seconds that a name does not exist.
+unknown_here() {
+  local out start=$SECONDS
+  out=$(timeout 5 resolvectl query --cache=no "$1" 2>&1)
+  echo "$out"
+  [[ $out == *"not found"* || $out == *"does not exist"* ]] && ((SECONDS - start <= 2))
+}
+
+# server_resolves <address> <name> <answer>: whether a server resolves a name through its resolver to an answer.
+server_resolves() {
+  local out
+  out=$(on "$1" timeout 10 getent ahostsv4 "$2") || return 1
+  echo "$out"
+  grep -qw -- "$3" <<<"$out"
+}
+
+# server_unknown <address> <name>: whether a server is told within 3 seconds that a name does not exist.
+server_unknown() {
+  on "$1" timeout 3 getent hosts "$2"
+  [[ $? -eq 2 ]]
+}
+
+# routed_domains: the domains systemd-resolved routes to this run's namespaces.
+routed_domains() {
+  resolvectl domain | grep -o "[a-z0-9.-]*engine-live-[ab]\.internal" || true
+}
+
+# dns_tables: the network daemon's DNS redirect tables on the workstation.
+dns_tables() {
+  sudo nft list tables | grep -o 'autark8s_dev_[0-9]*_dns' || true
+}
+
+# registry_unreachable: whether a pull with the engine's proxy fails, so the engine cannot reach the registry.
+registry_unreachable() {
+  ! HTTPS_PROXY=$offline HTTP_PROXY=$offline podman pull --quiet "${dns_image%@*}:latest"
+}
+
+# refused_with <text> <CLI arguments...>: whether the CLI fails, saying the text.
+refused_with() {
+  local text=$1 out
+  shift
+  out=$(cli "$@" 2>&1) && return 1
+  echo "$out"
+  [[ $out == *"$text"* ]]
+}
+
 # undo <what> <command...>: runs one step of the cleanup, and shows its output when it fails.
 undo() {
   local what=$1 out
@@ -753,6 +932,15 @@ left_behind() {
   for id in $(systemctl --user list-units --all --no-legend --plain 'autark8s-dev-srv-*' | awk '{ print $1 }'); do
     echo "the VM $id: systemctl --user stop $id"
   done
+  for id in $(systemctl --user list-units --all --no-legend --plain 'autark8s-dev-dns-*' | awk '{ print $1 }'); do
+    echo "the DNS service $id: systemctl --user stop $id"
+  done
+  for id in $(podman ps -a --format '{{.Names}}' --filter name='^autark8s-dev-dns-' 2>/dev/null); do
+    echo "the DNS container $id: podman rm --force $id"
+  done
+  for id in $(dns_tables); do
+    echo "the DNS redirect table $id: sudo nft delete table ip $id"
+  done
   for id in $(networks_left); do
     echo "your network $id: curl --unix-socket $socket -X DELETE http://autark8s-dev/v1/networks/${id#a8s}"
   done
@@ -760,6 +948,7 @@ left_behind() {
     for file in "$user_units/autark8s-dev-engined.socket" "$user_units/autark8s-dev-engined.service" "$user_bin/autark8s-dev-engined"; do
       if [[ -e $file ]]; then echo "the engine's $file: systemctl --user disable --now autark8s-dev-engined.socket && rm $file"; fi
     done
+    if [[ -e $offline_dropin ]]; then echo "the engine's $offline_dropin: rm $offline_dropin"; fi
   fi
   if $made_record && [[ -e $record ]]; then echo "the engine's record $record: rm -r $record"; fi
   if $installed; then
@@ -791,7 +980,7 @@ cleanup() {
       systemctl --user reset-failed "autark8s-dev-$id.service" 2>/dev/null
     fi
   done
-  rm -f "$key" "$key.pub" "$state/known_hosts"
+  rm -f "$key" "$key.pub" "$state/known_hosts" "$state/$a.tsig" "$state/$b.tsig"
   if [[ -n $(networks_left) ]]; then
     say "networks of yours are left, so the network daemon and the engine stay installed"
   else
@@ -810,7 +999,7 @@ cleanup() {
 }
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
-for tool in go curl jq sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen sha512sum python3; do
+for tool in go curl jq sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen sha512sum python3 podman nsupdate resolvectl dig; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 [[ -n ${XDG_RUNTIME_DIR:-} ]] || die "XDG_RUNTIME_DIR is not set: run it in your login session"
@@ -854,6 +1043,10 @@ fi
 [[ -f $image ]] || die "SERVER_IMAGE is not a file: $image"
 image=$(realpath -- "$image")
 say "the servers boot $image"
+if ! podman image exists "$dns_image"; then
+  say "pulling the DNS service's image $dns_image"
+  podman pull --quiet "$dns_image" >/dev/null || die "the DNS service's image could not be pulled"
+fi
 rm -f "$key" "$key.pub" "$state/known_hosts"
 ssh-keygen -q -t ed25519 -N '' -C engine-live -f "$key" || die "ssh-keygen failed"
 say "building the network daemon, the engine and the CLI"
@@ -872,6 +1065,8 @@ else
   findings+=("the engine was started by its systemd socket, in a user session of the group $group")
 fi
 check "the engine's socket is $USER's, and no one else may connect to it" socket_private
+check "the registry is unreachable through the engine's proxy $offline" registry_unreachable
+findings+=("the engine ran with HTTPS_PROXY and HTTP_PROXY set to $offline, a closed port, so it could not pull: every namespace was created with its image already present")
 
 say "a namespace while firewalld's zone holds the interfaces at runtime only"
 if $bound_permanent; then
@@ -886,6 +1081,9 @@ fi
 gate "the refusal without the binding"
 
 say "two namespaces, each created twice"
+create_at=$SECONDS
+check "create $a, timed" cli namespace create "$a" --gateway "$a_gateway"
+findings+=("creating $a with its DNS service, the image present, took $((SECONDS - create_at)) seconds")
 for _ in 1 2; do
   check "create $a" cli namespace create "$a" --gateway "$a_gateway"
   check "create $b" cli namespace create "$b" --gateway "$b_gateway"
@@ -903,6 +1101,29 @@ check "the refused namespace is not recorded" not_listed engine-live-c
 check "the engine runs as $USER" test "$(engine_user)" = "$USER"
 gate "the namespaces"
 
+say "the namespaces' DNS services"
+check "$a's DNS service runs" dns_runs "$a"
+check "$b's DNS service runs" dns_runs "$b"
+dns_a=$(dns_of "$a") dns_b=$(dns_of "$b")
+check "$a's listens on its gateway, port $dns_port ($dns_a)" test "$dns_a" = "${a_gateway%/*}:$dns_port"
+check "add zone $za to $a" cli zone add "$za" --namespace "$a"
+check "add zone $za again" cli zone add "$za" --namespace "$a"
+check "add zone $zb to $b" cli zone add "$zb" --namespace "$b"
+check "a zone under $a's is refused, naming $a" refused_with "namespace $a" zone add "apps.$za" --namespace "$b"
+check "$b lists only its zone" test "$(cli zone ls --namespace "$b")" = "$zb"
+cli service ls | sed 's/^/      /'
+check "service ls prints no secret" no_secret_listed
+key_a=$(key_file "$a") key_b=$(key_file "$b")
+check "an update signed with $b's key adds web.$zb" update "$dns_b" "$zb" "web.$zb 300 A 203.0.113.10" "$key_b"
+check_not "an unsigned update is refused" update "$dns_b" "$zb" "unsigned.$zb 300 A 203.0.113.99"
+check_not "an update to $zb signed with $a's key is refused" update "$dns_b" "$zb" "other.$zb 300 A 203.0.113.98" "$key_a"
+check "an update signed with $a's key adds web.$za" update "$dns_a" "$za" "web.$za 300 A 198.51.100.10" "$key_a"
+check "the workstation resolves web.$zb" resolves "web.$zb" 203.0.113.10
+check "the workstation resolves web.$za" resolves "web.$za" 198.51.100.10
+check "the workstation is told unsigned.$zb does not exist, within 2 seconds" unknown_here "unsigned.$zb"
+check "the workstation is told other.$zb does not exist, within 2 seconds" unknown_here "other.$zb"
+gate "the DNS services"
+
 say "removing $a"
 check "remove $a" cli namespace rm "$a"
 check "remove $a again" cli namespace rm "$a"
@@ -911,6 +1132,10 @@ check_not "$a's bridge is gone" test -e "/sys/class/net/a8s$net_a"
 check "$b's bridge still holds $b_gateway" bridge_holds "$net_b" "$b_gateway"
 check "$b's firewall table is still there" sudo nft list table ip "autark8s_dev_$net_b"
 check "$b's network is made again with nothing to do" cli namespace up "$b"
+check "$a's DNS service is gone, with its files" dns_gone "$a"
+check "$b's DNS service still runs" dns_runs "$b"
+check "the workstation still resolves web.$zb" resolves "web.$zb" 203.0.113.10
+check_not "and no longer routes $za" bash -c "resolvectl domain | grep -qw '$za'"
 
 say "waiting for the engine to exit when idle"
 sleep 35
@@ -931,6 +1156,8 @@ cli namespace ls | sed 's/^/      /'
 check "namespace up makes it again" cli namespace up "$b"
 check "$b's bridge holds $b_gateway again" bridge_holds "$(network_of "$b")" "$b_gateway"
 check "$b is listed with its network" listed "$b" network_exists true
+check "$b's DNS service runs again" dns_runs "$b"
+check "the workstation resolves web.$zb again" resolves "web.$zb" 203.0.113.10
 
 say "two servers in $b, from the image"
 s1_address=203.0.113.10 s2_address=203.0.113.11 s3_address=198.51.100.10
@@ -955,7 +1182,10 @@ check "s2 shows what was asked for" shows "$s2_address" engine-live-s2 1536 2 "$
 check "s2 names its HDD by its model and serial" on "$s2_address" test -e /dev/disk/by-id/ata-ENGINE_LIVE_HDD_ELH0002
 check "s1's default route is via ${b_gateway%/*}" on "$s1_address" "ip -4 route show default | grep -q 'via ${b_gateway%/*} '"
 check "s1 reaches s2" on "$s1_address" timeout 5 bash -c "'</dev/tcp/$s2_address/22'"
-check "s1 reaches the internet by name" on "$s1_address" timeout 10 bash -c "'</dev/tcp/deb.debian.org/80'"
+check "s1's resolver is $b's gateway" test "$(cli server show "$s1" --json | jq -r .resolver)" = "${b_gateway%/*}"
+check "s1 reaches the internet by name, through the gateway" on "$s1_address" timeout 10 bash -c "'</dev/tcp/deb.debian.org/80'"
+check "s1 resolves web.$zb through the gateway" server_resolves "$s1_address" "web.$zb" 203.0.113.10
+check "s1 is told missing.$zb does not exist, within 3 seconds" server_unknown "$s1_address" "missing.$zb"
 check "s1's console is kept in its files" grep -q -a 'cloud-init' "$record/servers/$s1/console.log"
 
 say "the engine stopped while the servers run"
@@ -963,10 +1193,35 @@ check "stop the engine" stop_engine
 check "s1's VM still runs" vm_runs "$s1"
 check "s2's VM still runs" vm_runs "$s2"
 check "s1 still answers SSH" on "$s1_address" true
+check "$b's DNS service's unit still runs" systemctl --user is-active "$(dns_unit "$b")"
+check "s1 still resolves web.$zb" server_resolves "$s1_address" "web.$zb" 203.0.113.10
 if $by_sg; then check "the engine is started again with sg" start_engine; fi
 check "the next engine lists s1 running" server_is "$s1" running
 check "and s2 running" server_is "$s2" running
+check "and $b's DNS service running" dns_runs "$b"
 gate "the engine's restart"
+
+say "$b's DNS service stopped and started, asked only for names s1 has not looked up, which its cache cannot answer"
+check "an update signed with $b's key adds kept.$zb" update "$dns_b" "$zb" "kept.$zb 300 A 203.0.113.12" "$key_b"
+check "stop it" cli service stop dns --namespace "$b"
+check "stop it again" cli service stop dns --namespace "$b"
+check "it is listed as stopped" service_is "$b" stopped
+check_not "its unit is gone" systemctl --user is-active "$(dns_unit "$b")"
+check_not "s1 cannot resolve ns.$zb" server_resolves "$s1_address" "ns.$zb" "${b_gateway%/*}"
+check "start it" cli service start dns --namespace "$b"
+check "it runs" dns_runs "$b"
+check "s1 resolves kept.$zb, added before the stop" server_resolves "$s1_address" "kept.$zb" 203.0.113.12
+check "service rm is refused, naming namespace rm" refused_with "namespace rm $b" service rm dns --namespace "$b"
+check "named killed" podman kill --signal=KILL "autark8s-dev-dns-$b"
+check "systemd starts it again, and it answers within 20 seconds" answers_again "$dns_b"
+check "s1 still resolves kept.$zb" server_resolves "$s1_address" "kept.$zb" 203.0.113.12
+check "stop s2" cli server stop "$s2"
+check "the DNS service's unit stopped behind the engine" systemctl --user stop "$(dns_unit "$b")"
+check "start s2" cli server start "$s2"
+check "the server's start started the DNS service" dns_runs "$b"
+check "s2 answers SSH" wait_ssh "$s2_address"
+check "s2 resolves kept.$zb" server_resolves "$s2_address" "kept.$zb" 203.0.113.12
+gate "stopping and starting the DNS service"
 
 say "s1 hung, and reset"
 token=reset-$RANDOM$RANDOM
@@ -1077,10 +1332,23 @@ gate "stopping and starting s1"
 
 say "a server in $a again"
 check "create $a again" cli namespace create "$a" --gateway "$a_gateway"
+check "$a's DNS service runs again" dns_runs "$a"
+check "$a has no zone" test -z "$(cli zone ls --namespace "$a")"
+old_key=$(<"$key_a")
+key_a=$(key_file "$a")
+check "$a has a new key" test "$(<"$key_a")" != "$old_key"
+check "add zone $za to $a again" cli zone add "$za" --namespace "$a"
+check "an update signed with $a's new key adds web.$za" update "$dns_a" "$za" "web.$za 300 A 198.51.100.10" "$key_a"
 check "create server engine-live-s3 in $a" create_server "$a" engine-live-s3 "$s3_address" "$s3_mac" 1024 1 \
   "type=nvme,capacity_gib=8,model=ENGINE LIVE NVME,serial=ELN0003"
 s3=$(server_id engine-live-s3)
 check "s3 answers SSH on $s3_address" wait_ssh "$s3_address"
+check "s3 resolves web.$za, its own namespace's" server_resolves "$s3_address" "web.$za" 198.51.100.10
+check "s3 is told web.$zb, of $b, does not exist, within 3 seconds" server_unknown "$s3_address" "web.$zb"
+check "s1 is told web.$za, of $a, does not exist, within 3 seconds" server_unknown "$s1_address" "web.$za"
+check "s3 resolves a public name" on "$s3_address" timeout 10 getent ahostsv4 deb.debian.org
+check "s3 reaches $b's DNS service on $dns_b, which refuses it" refused_query "$s3_address" "$dns_b" "ns.$zb"
+check "s1 is still answered on $dns_b" answered_query "$s1_address" "$dns_b" "ns.$zb"
 gate "the server in $a"
 
 say "a vSwitch on VLAN $vlan in each namespace"
@@ -1215,6 +1483,14 @@ check_not "s1's VM is gone" vm_runs "$s1"
 check_not "the servers' files are gone" test -e "$record/servers/$s1"
 check "the list is empty" list_empty
 check "no server is listed" not_listed_server "$s1"
+check "no DNS service is listed" test "$(cli service ls --json | jq '.services | length')" = 0
+check "$b's DNS service is gone, with its files" dns_gone "$b"
+check "and $a's" dns_gone "$a"
+check "no services' folder is left" test -z "$(ls -A "$record/services" 2>/dev/null)"
+check "no DNS redirect table is left" test -z "$(dns_tables)"
+check "no DNS container is left" test -z "$(podman ps -a --format '{{.Names}}' --filter name='^autark8s-dev-dns-')"
+check "systemd-resolved routes no domain of theirs" test -z "$(routed_domains)"
+check "the DNS service's image is kept" podman image exists "$dns_image"
 
 engine_log
 result
