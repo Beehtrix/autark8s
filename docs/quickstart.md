@@ -18,7 +18,23 @@ A project is your own repository. It holds what is yours: the hosts, the cluster
 
 ## 1. Start a project
 
-1. Get the CLI from the [releases](https://github.com/a-h-i/autark8s/releases): the archive `autark8s-<version>-<os>-<arch>.tar.gz` holds `bin/autark8s`. Put it on your `PATH`.
+1. Get the CLI:
+
+   <!-- tabs -->
+
+   **mise** (default)
+
+   ```sh
+   mise use -g github:a-h-i/autark8s
+   ```
+
+   This installs the latest release's CLI and puts `autark8s` on your `PATH`.
+
+   **Release archive**
+
+   Get the archive `autark8s-<version>-<os>-<arch>.tar.gz` from the [releases](https://github.com/a-h-i/autark8s/releases); it holds `bin/autark8s`. Put it on your `PATH`.
+   <!-- /tabs -->
+
 2. Make the project and install its tools:
 
    ```sh
