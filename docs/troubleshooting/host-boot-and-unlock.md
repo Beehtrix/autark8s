@@ -2,7 +2,7 @@
 
 ## Healthy
 
-A host with an encrypted root boots in two stages:
+A host with an encrypted root boots in two stages ([an encrypted root, and its unlock](../concepts/encrypted-root.md)):
 
 1. About two minutes after the reboot, the initramfs answers on port 22 with the installed system's host key, and asks for the root's passphrase, and for no other volume.
 2. `autark8s-unlock <host>` prints `<ip>: passphrase accepted`. Port 22 then refuses connections for about a minute, until the system's own SSH answers. The other encrypted volume groups open by their keyfiles.
@@ -50,6 +50,6 @@ What you can do depends on what the provider gives besides SSH.
 
 - **SSH to the initramfs:** a host that reaches stage 1 is reachable as root before its root is open. From there, `cryptsetup open /dev/<root partition> root` with the passphrase typed by a person opens the root, `mount /dev/mapper/root /sysroot` mounts it, and the files on it can be read and fixed. On a mirrored system, `mdadm --assemble --scan` first; the root's LUKS volume is on the array of about `root_gib` that `cat /proc/mdstat` lists.
 - **A power cycle:** a reset or a power-off and on, from the provider's panel or API. It is the way out of a hang, and needs nothing on the host.
-- **A read-only console**, such as a serial log: it shows where the boot stops, and changes nothing.
+- **A read-only console**, such as a serial log: it shows where the boot stops, and changes nothing. A serial port shows the kernel's messages only when the host boots with `console=` naming it ([a screen or a serial port](../concepts/consoles.md)).
 - **A rescue system, or a console you can type into:** a host that never reaches stage 1, because its boot loader, its initramfs or its network there is broken, needs one of these. Boot the rescue system, open the root as above, and fix it from there. At Hetzner: `autark8s-robot host rescue <host> --reset --confirm <host>`, which stops what runs on the host.
 - **With none of these,** a host that doesn't reach stage 1 can't be fixed in place. What is left is the provider's own reinstall of its image, which erases the drives, then [install-a-host.md](../procedures/install-a-host.md) from that image. The data on the host is lost.

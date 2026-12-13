@@ -1,0 +1,73 @@
+name: backport
+# A merged pull request into main labelled backport/vX.Y gets a pull request into release/vX.Y that
+# cherry-picks its squash commit with `git cherry-pick -x`, under the same title, from a branch
+# backport/<number>-to-release/vX.Y. A label added after the merge backports to that label's branch
+# only. When the cherry-pick conflicts, or the branch is missing, the action says so in a comment
+# on the merged pull request, and the cherry-pick is made by hand. It opens the pull request with
+# the release GitHub App's token, so the gate runs on it. It runs on pull_request, so a pull request
+# from a fork has no secrets and gets no backport. The checkout is main's, and the action runs only
+# git fetch, switch, cherry-pick and push in it: no code of the pull request is run.
+on:
+  pull_request:
+    types: [closed, labeled]
+    branches: [main]
+permissions: {}
+concurrency:
+  group: backport-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  backport:
+    if: >-
+      github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action == 'closed' || startsWith(github.event.label.name, 'backport/'))
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: The release branches the labels name
+        id: targets
+        env:
+          LABELS: ${{ github.event.action == 'labeled' && toJSON(github.event.label.name) || toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          branches=$(jq -r '[.] | flatten | map(select(test("^backport/v[0-9]+\\.[0-9]+$")) | "release/" + ltrimstr("backport/")) | join(" ")' <<<"$LABELS")
+          echo "branches=$branches" >> "$GITHUB_OUTPUT"
+      # A token of the app's installation on this repository only; it expires within the hour.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        if: steps.targets.outputs.branches != ''
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      # The action pushes the backport branch with the app's token.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
+        if: steps.targets.outputs.branches != ''
+        with:
+          ref: main
+          token: ${{ steps.app.outputs.token }}
+      # The bot's user id in its address attributes the commits to the app's account.
+      - name: The app's committer
+        if: steps.targets.outputs.branches != ''
+        id: committer
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          id=$(gh api "/users/${SLUG}[bot]" --jq .id)
+          echo "name=${SLUG}[bot]" >> "$GITHUB_OUTPUT"
+          echo "email=${id}+${SLUG}[bot]@users.noreply.github.com" >> "$GITHUB_OUTPUT"
+      - uses: korthout/backport-action@ad272ff24e4a8593bf18a951a154ae6af93b26b8 # v5.0.0
+        if: steps.targets.outputs.branches != ''
+        with:
+          github_token: ${{ steps.app.outputs.token }}
+          label_pattern: ""
+          target_branches: ${{ steps.targets.outputs.branches }}
+          pull_title: ${pull_title}
+          pull_description: |-
+            Backport of #${pull_number} to `${target_branch}`, cherry-picked with `git cherry-pick -x`.
+
+            Opened by the backport workflow (`.github/workflows/backport.yaml`).
+          branch_name: backport/${pull_number}-to-${target_branch}
+          git_committer_name: ${{ steps.committer.outputs.name }}
+          git_committer_email: ${{ steps.committer.outputs.email }}

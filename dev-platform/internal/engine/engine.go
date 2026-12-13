@@ -202,7 +202,7 @@ func (e *Engine) List(ctx context.Context) ([]protocol.Namespace, error) {
 	return out, nil
 }
 
-// Remove removes a namespace's services, its servers, its vSwitches, its network, then its record. A namespace that is
+// Remove removes a namespace's servers, its vSwitches, its network, its services, then its record. A namespace that is
 // not recorded is already removed.
 func (e *Engine) Remove(ctx context.Context, name string) error {
 	if err := checkName(name); err != nil {

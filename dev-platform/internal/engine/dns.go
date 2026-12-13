@@ -107,7 +107,7 @@ func (c dnsConfig) namedConf() string {
 	max-cache-size 64m;
 	listen-on port %[2]d { %[3]s; };
 	listen-on-v6 { none; };
-	allow-query { %[4]s %[3]s/32; };
+	allow-query { %[4]s };
 	recursion yes;
 	allow-recursion { %[4]s };
 	allow-query-cache { %[4]s };

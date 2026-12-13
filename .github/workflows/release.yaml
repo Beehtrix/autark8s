@@ -8,8 +8,10 @@ name: release
 # The tag adds the upgrade test from the highest full release below the tag (host-vm with release_tag). Started by hand with a tag and `publish` off, it builds and attests a draft
 # release, checks it, and deletes it; start it on the tag itself:
 # gh workflow run release.yaml --ref <tag> -f tag=<tag>. A tag below the highest published full release
-# is published with --latest=false (scripts/release-latest). Only the website event, notes-to-main and
-# reference-update use the GitHub App: a published patch from a release/vX.Y branch gets a pull request into
+# is published with --latest=false (scripts/release-latest). Only the website event, release-branch,
+# notes-to-main and reference-update use the GitHub App. A published vX.Y.0 from main gets its branch
+# release/vX.Y, which the release-branches ruleset lets only the app and admins create, and the VM
+# workflows started on it with this workflow's own token (scripts/cut-release-branch). A published patch from a release/vX.Y branch gets a pull request into
 # main that adds its notes (scripts/notes-to-main), and a published release or candidate not below the
 # highest release gets one that moves examples/reference to it with its own `autark8s update`
 # (scripts/update-reference), each opened with the app's token so main's CI runs on it.
@@ -284,6 +286,36 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: gh api repos/a-h-i/autark8s.org/dispatches -f event_type=autark8s-release -F "client_payload[tag]=$TAG"
+  release-branch:
+    needs: [commit-ci, release]
+    if: needs.release.outputs.published == 'true' && needs.commit-ci.outputs.branch == 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      # A token of the app's installation on this repository only; it expires within the hour.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: refs/tags/${{ env.TAG }}
+      # The app's token creates the branch; the workflow's own starts the VM workflows on it.
+      - name: Cut the minor's release branch, and start the VM workflows on it
+        env:
+          BRANCH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          scripts/cut-release-branch "$TAG"
   notes-to-main:
     needs: [commit-ci, release]
     if: needs.release.outputs.published == 'true' && startsWith(needs.commit-ci.outputs.branch, 'release/')

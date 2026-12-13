@@ -965,6 +965,8 @@ type fakeContainers struct {
 	pulls     int
 	// pulling, when set, is closed as the next pull begins, which then waits for release.
 	pulling, release chan struct{}
+	// startFailure: the answer to every start, after which systemd keeps starting the unit again.
+	startFailure error
 }
 
 func newFakeContainers() *fakeContainers {
@@ -1022,6 +1024,10 @@ func (c *fakeContainers) Start(_ context.Context, unit string, ct Container) err
 	if c.missing {
 		return errNoPodman
 	}
+	if c.startFailure != nil {
+		c.units[unit] = &fakeService{state: protocol.ServiceStarting, container: ct}
+		return c.startFailure
+	}
 	c.units[unit] = &fakeService{state: protocol.ServiceRunning, container: ct}
 	if !c.silent {
 		conf, err := os.ReadFile(filepath.Join(ct.Mounts[0].Host, "named.conf"))
@@ -1061,8 +1067,8 @@ func (c *fakeContainers) Reload(_ context.Context, unit string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	u, ok := c.units[unit]
-	if !ok {
-		return fmt.Errorf("%s does not run", unit)
+	if !ok || u.state != protocol.ServiceRunning {
+		return fmt.Errorf("no container with name or ID %q found", strings.TrimSuffix(unit, ".service"))
 	}
 	u.reloads++
 	return nil
@@ -1092,8 +1098,12 @@ func (c *fakeContainers) free(at netip.AddrPort) error {
 func (c *fakeContainers) answers(_ context.Context, at netip.AddrPort) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, ok := c.answering[at]; !ok {
+	unit, ok := c.answering[at]
+	if !ok {
 		return &protocol.Error{Code: protocol.CodeInternal, Message: fmt.Sprintf("the DNS service did not answer on %s", at)}
+	}
+	if u := c.units[unit]; u != nil {
+		u.state = protocol.ServiceRunning // a container that answers has told systemd it runs
 	}
 	return nil
 }
@@ -1137,6 +1147,17 @@ func (c *fakeContainers) fail(unit string) {
 		if holder == unit {
 			delete(c.answering, at)
 		}
+	}
+}
+
+// restarting: a unit's container exited and systemd is starting it again; it answers again when comesBack says so.
+func (c *fakeContainers) restarting(unit string, at netip.AddrPort, comesBack bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.units[unit].state = protocol.ServiceStarting
+	delete(c.answering, at)
+	if comesBack {
+		c.answering[at] = unit
 	}
 }
 
