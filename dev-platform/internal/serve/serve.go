@@ -28,8 +28,9 @@ type Limits struct {
 	Connections int
 }
 
-// SystemdListener takes the one socket systemd passes to a socket-activated service from its unit, such as x.socket.
+// SystemdListener takes the one socket systemd passes from its unit, such as x.socket, and unsets systemd's variables.
 func SystemdListener(unit string) (net.Listener, error) {
+	defer unsetSystemdVariables()
 	pid, _ := strconv.Atoi(os.Getenv("LISTEN_PID"))
 	if pid != os.Getpid() || os.Getenv("LISTEN_FDS") != "1" {
 		return nil, errors.New("not started by systemd with one socket (" + unit + ")")
@@ -37,6 +38,12 @@ func SystemdListener(unit string) (net.Listener, error) {
 	file := os.NewFile(3, unit)
 	defer file.Close()
 	return net.FileListener(file)
+}
+
+func unsetSystemdVariables() {
+	for _, name := range []string{"LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES", "LISTEN_PIDFDID"} {
+		_ = os.Unsetenv(name)
+	}
 }
 
 // Serve answers on a listener until it has been idle with no connection open, or ctx ends; connContext may be nil.

@@ -11,7 +11,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -179,5 +181,51 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+const helperEnv = "SERVE_TEST_SYSTEMD_HELPER"
+
+// TestSystemdListenerHelper is the process the tests below start: it takes fd 3 as a service of a socket unit does,
+// then prints the environment of a child it starts.
+func TestSystemdListenerHelper(t *testing.T) {
+	if os.Getenv(helperEnv) == "" {
+		t.Skip("started by another test")
+	}
+	t.Setenv("LISTEN_PID", strconv.Itoa(os.Getpid()))
+	listener, err := SystemdListener("x.socket")
+	must(t, err)
+	defer listener.Close()
+	out, err := exec.Command("env").Output()
+	must(t, err)
+	_, _ = os.Stdout.Write(out)
+}
+
+func TestSystemdListenerLeavesNoSocketVariablesToChildren(t *testing.T) {
+	listener, _ := listen(t)
+	file, err := listener.(*net.UnixListener).File()
+	must(t, err)
+	defer file.Close()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSystemdListenerHelper$")
+	cmd.Env = append(os.Environ(), helperEnv+"=1", "LISTEN_FDS=1", "LISTEN_PIDFDID=7", "LISTEN_FDNAMES=x")
+	cmd.ExtraFiles = []*os.File{file}
+	out, err := cmd.CombinedOutput()
+	must(t, err)
+	if strings.Contains(string(out), "LISTEN_") {
+		t.Fatalf("a child of the service inherited systemd's variables:\n%s", out)
+	}
+	if !strings.Contains(string(out), helperEnv+"=1") {
+		t.Fatalf("the child's environment lost the rest of the service's:\n%s", out)
+	}
+}
+
+func TestSystemdListenerRefusesAProcessSystemdDidNotStart(t *testing.T) {
+	t.Setenv("LISTEN_PID", "1")
+	t.Setenv("LISTEN_FDS", "1")
+	if _, err := SystemdListener("x.socket"); err == nil {
+		t.Fatal("a listener was taken by a process systemd did not start")
+	}
+	if os.Getenv("LISTEN_FDS") != "" {
+		t.Fatal("systemd's variables stayed in the environment")
 	}
 }
