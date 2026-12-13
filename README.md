@@ -92,6 +92,12 @@ autark8s is a young project, with limited maintainers. As we grow this list will
 - **The API server doesn't see the client's address.** A cluster's API is reached through a proxy on its control-plane hosts ([api-proxy.md](design/networking/api-proxy.md)), so the Kubernetes audit log names the host. The proxy's log, in Loki, has the client's address and the time.
 - **Nothing reconciles the hosts.** Ansible sets a host up when someone runs it; there is no counterpart to Flux for hosts, and no settled design for one.
 
+## Contributing
+
+- **[CONTRIBUTING.md](CONTRIBUTING.md):** how to work on autark8s.
+- **[Code of Conduct](CODE_OF_CONDUCT.md):** what everyone who takes part agrees to, and how to report a problem.
+- **[SECURITY.md](SECURITY.md):** how to report a vulnerability.
+
 ## Licence
 
 Copyright (c) 2026 the autark8s authors, listed in [AUTHORS](AUTHORS).

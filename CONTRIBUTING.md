@@ -1,5 +1,7 @@
 # Contributing
 
+Everyone who takes part in autark8s follows its [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Setting up
 
 A machine for autark8s itself needs what a project's `repo` role needs ([setting up a workstation](docs/runbooks/set-up-a-workstation.md), steps 3 and 6), from this repo's root, and:
