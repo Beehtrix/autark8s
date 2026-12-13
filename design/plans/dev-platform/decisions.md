@@ -466,3 +466,20 @@ Append-only. Each entry: what was decided, why, what was rejected, who decided.
 ## 2026-12-13: the serial console arguments are given as JSON
 
 - **Correction to the decision of 2026-12-12:** the second argument there is split by Ansible at its space. A host install on the dev platform passes `-e 'install_installer_args=console=ttyS0,115200n8' -e '{"install_system_args": "console=tty0 console=ttyS0,115200n8"}'`. Found by the rc.4 trial.
+
+## 2026-12-13: the cluster spike uses no real credentials and no certificates
+
+- **Decided (Ahmed, on the lead's recommendation), for the spike of step 8 (#403):**
+  - **No real credentials.** The Git host is a throwaway repository served over SSH from the workstation. OpenTofu's state is on local disk, if the roots allow it. The platform comes from the public registry.
+  - **No certificates.** A public CA issues nothing for an `.internal` name, and a real domain would bring in a real DNS provider in place of the dev platform's DNS service. The spike runs without certificates and records what breaks.
+- **The lead's call:** the spike's project is a new one made by `autark8s init`, as a stranger's would be, with two hosts and one cluster.
+
+## 2026-12-13: correction, the pre-push hook checks the tip only
+
+- **Corrects** the entry "three unpushed commits were redone once" above. Its reason was wrong: the hook checked only the tip of each pushed branch, then as now (#396 showed it; only the hook's header and the docs said "each commit"). The redo was not needed. The rule it left in place is unchanged: commits are not rewritten, and a hook is not skipped.
+
+## 2026-12-13: on the test laptop the pre-push hook is off
+
+- **Decided (Ahmed):** on the shared test laptop the pre-push hook is turned off with the git config key `autark8s.prePush` (#396), for the user. Workers there run the check that covers their change, push, and read the pull request's checks before they report.
+  - **Why:** three hooks at once, each using every core, took the laptop to a load of 105. CI runs the same checks on every pull request.
+- **Decided (Ahmed):** the key's name is `autark8s.prePush`, with the value `off`.
