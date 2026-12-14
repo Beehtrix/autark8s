@@ -13,7 +13,8 @@
 #   vm_boot_image <image dir>  a copy-on-write copy of a built image, launched
 #   vm_unlock <tree>           opens the encrypted root over SSH with that tree's `autark8s host unlock`
 #   vm_wait_ssh <seconds>      waits for the installed system's SSH server
-#   vm_reboot <tree>           reboots the installed system, opens its root again, and waits until its boot has ended well
+#   vm_reboot <tree>           reboots the installed system with that tree's `autark8s host reboot`, which opens its root again,
+#                              and waits until its boot has ended well
 #   vm_ssh <command...>        runs a command on the VM as root
 #   vm_stop                    stops the VM, if one runs
 #   vm_repo_files <root> [path...]  the files of a repo under those paths, NUL-separated: git's list in a
@@ -187,10 +188,17 @@ vm_wait_ssh() {
 }
 
 vm_reboot() {
-  local state
-  vm_say "rebooting the host"
-  vm_ssh systemctl reboot 2>/dev/null || true
-  vm_unlock "$1"
+  local tree=$1 state options
+  vm_say "rebooting the host with autark8s host reboot"
+  mapfile -t options < <(vm_ssh_options)
+  tree_connection
+  python3 -c 'import json, sys; print(json.dumps({"ansible_host": "127.0.0.1", "reboot_ssh_port": int(sys.argv[1]), "reboot_ssh_args": sys.argv[2:]}))' \
+    "$VM_PORT" "${options[@]}" >"$HOST_VM_STATE/reboot.json"
+  tree_exec "$tree" ansible reboot "$HOST_VM_NAME" --apply -- -e "@$(tree_fixture "$tree")/vars.yml" \
+    -e "@$HOST_VM_STATE/connection.yml" -e "@$HOST_VM_STATE/reboot.json" >"$HOST_VM_STATE/reboot.log" 2>&1 || {
+      tail -n 40 "$HOST_VM_STATE/reboot.log" >&2
+      vm_fail "autark8s host reboot failed ($HOST_VM_STATE/reboot.log)"
+    }
   vm_wait_ssh 300
   # SSH answers before the boot has opened the other volumes.
   state=$(vm_ssh systemctl is-system-running --wait 2>/dev/null || true)

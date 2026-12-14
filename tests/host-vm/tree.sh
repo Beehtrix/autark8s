@@ -12,6 +12,7 @@
 #                                        a variant other than uefi (vm.sh) brings its own host file
 #   tree_fixture <tree>                  the fixture that tree uses: its own commit's, or the working tree's
 #   tree_env <command...>                runs a command with the repo's tools and no ANSIBLE_ variable of the caller's
+#   tree_connection                      writes connection.yml, the variables that reach the VM's SSH
 #   tree_play <tree> <playbook> <log> [--apply]  that tree's playbook against the installed VM, through its `autark8s host` verb
 #                                        (its autark8s-ansible in an older tree),
 #                                        with the packages repo.sh built for that tree, when it built any
@@ -131,10 +132,8 @@ tree_host() {
   tree_env bash -c 'PATH=$1/autark8s-tools/bin:$2:$PATH exec "$2/autark8s" --project "$1" host "${@:3}"' _ "$tree" "$bin" "$@" </dev/null
 }
 
-tree_play() {
-  local tree=$1 playbook=$2 log=$3 packages
-  shift 3
-  mapfile -t packages < <(repo_use "${tree##*/tree-}")
+# tree_connection: writes $HOST_VM_STATE/connection.yml, the variables that reach the VM's SSH through QEMU's port forward.
+tree_connection() {
   cat >"$HOST_VM_STATE/connection.yml" <<VARS
 ansible_port: $VM_PORT
 ansible_ssh_private_key_file: $HOST_VM_STATE/id_ed25519
@@ -143,6 +142,13 @@ ansible_ssh_common_args: >-
   -o HostKeyAlias=$HOST_VM_NAME -o StrictHostKeyChecking=yes
   -o UserKnownHostsFile=$HOST_VM_STATE/known_hosts -o GlobalKnownHostsFile=/dev/null
 VARS
+}
+
+tree_play() {
+  local tree=$1 playbook=$2 log=$3 packages
+  shift 3
+  mapfile -t packages < <(repo_use "${tree##*/tree-}")
+  tree_connection
   tree_exec "$tree" ansible "$playbook" "$HOST_VM_NAME" "$@" -- \
     -e "@$(tree_fixture "$tree")/vars.yml" -e "@$HOST_VM_STATE/connection.yml" "${packages[@]}" >"$log" 2>&1
 }

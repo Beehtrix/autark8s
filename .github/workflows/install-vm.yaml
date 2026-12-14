@@ -12,6 +12,7 @@ on:
       - ansible/ansible_collections/autark8s/host/plugins/filter/**
       - ansible/ansible_collections/autark8s/host/playbooks/install.yml
       - ansible/ansible_collections/autark8s/host/playbooks/host.yml
+      - ansible/ansible_collections/autark8s/host/playbooks/reboot.yml
       - autark8s-tools/lib/inventory
       - ansible/requirements.yml
       - autark8s-tools/lib/lib.sh
