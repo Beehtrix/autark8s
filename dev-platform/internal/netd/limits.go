@@ -16,16 +16,6 @@ import (
 // vswitchAlias marks a VLAN interface as made by the daemon; only root can set one.
 const vswitchAlias = "autark8s-dev vswitch"
 
-// allowedRanges are the private ranges and the documentation ranges.
-var allowedRanges = []netip.Prefix{
-	netip.MustParsePrefix("10.0.0.0/8"),
-	netip.MustParsePrefix("172.16.0.0/12"),
-	netip.MustParsePrefix("192.168.0.0/16"),
-	netip.MustParsePrefix("192.0.2.0/24"),
-	netip.MustParsePrefix("198.51.100.0/24"),
-	netip.MustParsePrefix("203.0.113.0/24"),
-}
-
 var domainLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // interfaceWildcard is firewalld's name for every interface the daemon makes.
@@ -69,7 +59,7 @@ func checkGateway(gateway netip.Prefix) *protocol.Error {
 		return fail(protocol.CodeInvalid, "%s: a gateway's prefix is /30 or shorter", gateway)
 	}
 	allowed := false
-	for _, r := range allowedRanges {
+	for _, r := range protocol.AllowedRanges() {
 		if r.Bits() <= gateway.Bits() && r.Contains(gateway.Addr()) {
 			allowed = true
 		}
@@ -136,7 +126,7 @@ func checkDomain(domain string) *protocol.Error {
 			return fail(protocol.CodeInvalid, "%q is not a domain name in lowercase", domain)
 		}
 	}
-	if !strings.HasSuffix(domain, ".internal") {
+	if !strings.HasSuffix(domain, "."+protocol.TopDomain) {
 		return fail(protocol.CodeRefused, "only a domain ending in .internal is routed")
 	}
 	return nil

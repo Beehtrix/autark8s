@@ -25,6 +25,21 @@ const (
 	WidestGateway = 20
 )
 
+// TopDomain is the only top-level domain the platform routes and serves.
+const TopDomain = "internal"
+
+// AllowedRanges returns the private ranges and the documentation ranges, the only addresses a network may use.
+func AllowedRanges() []netip.Prefix {
+	return []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("172.16.0.0/12"),
+		netip.MustParsePrefix("192.168.0.0/16"),
+		netip.MustParsePrefix("192.0.2.0/24"),
+		netip.MustParsePrefix("198.51.100.0/24"),
+		netip.MustParsePrefix("203.0.113.0/24"),
+	}
+}
+
 // NetworkSpec is the body of PUT /v1/networks/{network}.
 type NetworkSpec struct {
 	// Gateways are the hosts' gateway addresses with their prefix lengths, such as 198.51.100.1/24.

@@ -45,7 +45,7 @@ var zoneLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 // checkZone holds a zone's name to lower-case labels under .internal.
 func checkZone(zone string) error {
 	labels := strings.Split(zone, ".")
-	if len(zone) > protocol.MaxZoneName || len(labels) < 2 || labels[len(labels)-1] != "internal" {
+	if len(zone) > protocol.MaxZoneName || len(labels) < 2 || labels[len(labels)-1] != protocol.TopDomain {
 		return fail(protocol.CodeInvalid, "%q is not a zone's name: lower-case labels ending in .internal, such as dev.internal, up to %d characters",
 			zone, protocol.MaxZoneName)
 	}
@@ -84,9 +84,9 @@ type dnsConfig struct {
 // files are the configuration folder's files, by name. A zone's own file is written once, when it is added.
 func (c dnsConfig) files() map[string]string {
 	return map[string]string{
-		"named.conf":  c.namedConf(),
-		"key.conf":    fmt.Sprintf("key %q {\n\talgorithm %s;\n\tsecret %q;\n};\n", c.KeyName, protocol.TSIGAlgorithm, c.Secret),
-		"internal.db": zoneFile("internal", c.Listen),
+		"named.conf":               c.namedConf(),
+		"key.conf":                 fmt.Sprintf("key %q {\n\talgorithm %s;\n\tsecret %q;\n};\n", c.KeyName, protocol.TSIGAlgorithm, c.Secret),
+		protocol.TopDomain + ".db": zoneFile(protocol.TopDomain, c.Listen),
 	}
 }
 
@@ -118,7 +118,7 @@ func (c dnsConfig) namedConf() string {
 	notify no;
 };
 `, dnsZonesDir, DNSPort, c.Listen, strings.Join(ranges, " "), dnsForwarder)
-	fmt.Fprintf(&b, "zone \"internal\" { type primary; file %q; };\n", dnsConfDir+"/internal.db")
+	fmt.Fprintf(&b, "zone %q { type primary; file %q; };\n", protocol.TopDomain, dnsConfDir+"/"+protocol.TopDomain+".db")
 	for _, zone := range c.Zones {
 		records, _ := zoneFiles(zone)
 		fmt.Fprintf(&b, "zone %q { type primary; file %q; update-policy { grant %q zonesub ANY; }; };\n",
