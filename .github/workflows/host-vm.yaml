@@ -17,9 +17,23 @@ on:
       - autark8s-tools/lib/lib.sh
       - cli/go.mod
       - cli/go.sum
+      - cli/autark8s/*.go
+      - cli/autark8s/cmd/*.go
       - cli/autark8s/cmd/host/**
+      - cli/autark8s/cmd/flags/**
+      - cli/autark8s/cmd/interact/**
+      - cli/autark8s/cmd/report/**
       - cli/internal/ansible/**
+      - cli/internal/buildinfo/**
+      - cli/internal/component/**
+      - cli/internal/homepath/**
+      - cli/internal/kustomization/**
+      - cli/internal/project/**
+      - cli/internal/release/**
+      - cli/internal/secrets/**
+      - cli/internal/topology/**
       - cli/internal/unlock/**
+      - cli/internal/yamledit/**
       - autark8s-tools/share/schemas/**
       - tests/host-vm/**
       - "!tests/host-vm/install"
@@ -100,7 +114,7 @@ jobs:
           persist-credentials: false
       - name: The image's cache key, new each week so the image follows AlmaLinux
         id: key
-        run: echo "key=host-vm-image-${{ hashFiles('ansible/ansible_collections/autark8s/host/roles/install/**', 'ansible/ansible_collections/autark8s/host/playbooks/install.yml', 'ansible/ansible_collections/autark8s/host/plugins/filter/**', 'autark8s-tools/lib/inventory', 'ansible/requirements.yml', 'mise.toml', 'mise.lock', 'autark8s-tools/lib/lib.sh', 'cli/go.mod', 'cli/go.sum', 'cli/autark8s/cmd/host/**', 'cli/internal/ansible/**', 'cli/internal/unlock/**', 'tests/host-vm/image', 'tests/host-vm/installer.sh', 'tests/host-vm/check-install', 'tests/host-vm/vm.sh', 'tests/host-vm/tree.sh', 'tests/host-vm/repo.sh', 'packaging/**', 'selinux/**', 'images/alma-build-tools/**', 'tests/host-vm/fixture/topology/**', 'tests/host-vm/fixture/vars.yml') }}-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+        run: echo "key=host-vm-image-${{ hashFiles('ansible/ansible_collections/autark8s/host/roles/install/**', 'ansible/ansible_collections/autark8s/host/playbooks/install.yml', 'ansible/ansible_collections/autark8s/host/plugins/filter/**', 'autark8s-tools/lib/inventory', 'ansible/requirements.yml', 'mise.toml', 'mise.lock', 'autark8s-tools/lib/lib.sh', 'cli/go.mod', 'cli/go.sum', 'cli/autark8s/*.go', 'cli/autark8s/cmd/*.go', 'cli/autark8s/cmd/host/**', 'cli/autark8s/cmd/flags/**', 'cli/autark8s/cmd/interact/**', 'cli/autark8s/cmd/report/**', 'cli/internal/ansible/**', 'cli/internal/buildinfo/**', 'cli/internal/component/**', 'cli/internal/homepath/**', 'cli/internal/kustomization/**', 'cli/internal/project/**', 'cli/internal/release/**', 'cli/internal/secrets/**', 'cli/internal/topology/**', 'cli/internal/unlock/**', 'cli/internal/yamledit/**', 'tests/host-vm/image', 'tests/host-vm/installer.sh', 'tests/host-vm/check-install', 'tests/host-vm/vm.sh', 'tests/host-vm/tree.sh', 'tests/host-vm/repo.sh', 'packaging/**', 'selinux/**', 'images/alma-build-tools/**', 'tests/host-vm/fixture/topology/**', 'tests/host-vm/fixture/vars.yml') }}-$(date +%G-%V)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:

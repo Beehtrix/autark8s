@@ -17,9 +17,23 @@ on:
       - autark8s-tools/lib/lib.sh
       - cli/go.mod
       - cli/go.sum
+      - cli/autark8s/*.go
+      - cli/autark8s/cmd/*.go
       - cli/autark8s/cmd/host/**
+      - cli/autark8s/cmd/flags/**
+      - cli/autark8s/cmd/interact/**
+      - cli/autark8s/cmd/report/**
       - cli/internal/ansible/**
+      - cli/internal/buildinfo/**
+      - cli/internal/component/**
+      - cli/internal/homepath/**
+      - cli/internal/kustomization/**
+      - cli/internal/project/**
+      - cli/internal/release/**
+      - cli/internal/secrets/**
+      - cli/internal/topology/**
       - cli/internal/unlock/**
+      - cli/internal/yamledit/**
       - autark8s-tools/bin/autark8s-prove-mirror
       - autark8s-tools/share/schemas/**
       - tests/host-vm/**
