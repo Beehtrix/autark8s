@@ -7,9 +7,10 @@
 #
 # Runs each Go module's tests and prints its statement coverage as a Markdown
 # table: one row per package, then the module's total. A line counts as covered
-# when any test of its module runs it (`-coverpkg=./...`); a block that several
-# test binaries report is counted once. With COVERAGE_MARKDOWN set, the tables
-# are also written to that file, a section per module.
+# when any test of its module runs it (`-coverpkg`); a block that several test
+# binaries report is counted once. Packages under the module's `tests/` folder
+# are not measured. With COVERAGE_MARKDOWN set, the tables are also written to
+# that file, a section per module.
 #
 # Every module runs, even after one fails; the script then exits 1, and the
 # tables hold only the modules whose tests passed. The profiles go in a
@@ -30,7 +31,8 @@ failed=0
 for dir in "$@"; do
   module=$(cd "$dir" && go list -m)
   profile=$work/profile
-  if ! (cd "$dir" && go test -coverpkg=./... -coverprofile="$profile" ./...); then
+  measured=$(cd "$dir" && go list ./... | grep -Ev "^$module/tests(/|\$)" | paste -sd, -)
+  if ! (cd "$dir" && go test -coverpkg="$measured" -coverprofile="$profile" ./...); then
     failed=1
     continue
   fi
