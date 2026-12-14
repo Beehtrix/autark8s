@@ -15,6 +15,8 @@ How you know that what you install from autark8s is what its maintainers release
 
 A signature from the release workflow is trusted only when that run is on a release tag, `vX.Y.Z` or `vX.Y.Z-rc.N`. The tools also ask GitHub which commit the tag names, refuse the release unless that commit is on `main` or on the release branch of the tag's own minor line, `release/vX.Y`, and take only a signature made at that commit. Both change only by review (the `main` ruleset covers `release/*`), so the workflow that signed is a reviewed one. A `release/*` branch can also be created without review, by an admin or by the release GitHub App (the `release-branches` ruleset), and the release workflow creates `release/vX.Y` only at the commit of a published `vX.Y.0` tag on `main`.
 
+The packages on `rpm.autark8s.org` belong to no release. The repository is one stream: a host on any release installs the newest version of each package, so a package built for one release would still reach every host. CI signs and publishes a package version once it is merged to `main`. Review on `main` is the gate, not a signed tag. What keeps a new version safe for hosts on older releases is the packages' own rule: a package only gains requirements and keeps every file and unit a released role uses ([hosts.md](../hosts.md#3-what-runs-on-a-host)).
+
 ## 2. Who holds the keys
 
 - **Tag signing keys:** each maintainer who may release holds their own. Their public keys are in `.github/release-signing-keys/`, and the gate reads the folder as it stands on `main`: a key removed there signs no new release.

@@ -129,6 +129,30 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 - **Needs from autark8s:** a Git host that is not GitHub, for the bootstrap's host keys and for image automation's push (#429).
 - **Decided (Ahmed):** one of the services is an OCI registry, which serves the platform to Flux. (2026-12-12; closed Q15) Which software, and whether it mirrors the public registries: Q10.
 
+### A private CA: one root in the engine, trusted by the workstation
+
+- **Decided (Ahmed):** the workstation trusts the root automatically. Using the dev platform needs no trust step by the user. (2026-12-14)
+- **Decided (Ahmed, on the lead's recommendation):** the engine is the CA. It makes one root per user's engine with Go's standard library and keeps the key in its record, as it keeps the TSIG secret. (2026-12-14)
+  - **Why:** a service's certificate must exist before the service starts, and the engine is what starts it. No container, image or API is added.
+  - **Rejected:** step-ca as the CA of everything, which would run in every namespace from the start to sign one certificate.
+- **Decided (Ahmed, on the lead's recommendation):** the root is shared by all of a user's namespaces. (2026-12-14)
+  - **Why:** a running program keeps the roots it loaded, so a root per namespace would leave each new namespace untrusted by whatever already runs. A shared root is installed once.
+  - **Cost:** one user's namespaces trust each other's certificates.
+  - **Rejected:** a root per namespace, removed with it (the lead's proposal before the spike).
+- **Decided (Ahmed):** the root is removed only by an explicit command or by removing the dev platform, never with a namespace. (2026-12-14)
+- **Decided (Ahmed, on the lead's recommendation):** the root daemon installs the root in the system trust store, and takes only a root limited by a critical name constraint to names under `.internal` and to the allowed address ranges. (2026-12-14)
+  - **Why:** the root's key sits in a user's record. Without the limit a member of the group could sign for any site, for every user of the workstation, which is more than the group gives.
+  - **Proven (lead, from a spike):** every client tried enforces the limit, and the address ranges must be in it (findings.md, "A private root in the system trust store, tried").
+- **Decided (Ahmed):** the allowed ranges and the top domain are written once in the module, in the `protocol` package, and the rule for what a root may be lives once, in one package: the engine builds the root with it and the root daemon checks with it. (2026-12-14)
+- **Decided (Ahmed):** the ACME service is step-ca, one per namespace, started on demand. It is the intermediate CA: the engine signs an intermediate for it and it never holds the root's key. (2026-12-14; part of Q10)
+  - **Not tried:** step-ca with a given intermediate, and cert-manager against it. A spike comes before its build.
+- **Decided (Ahmed, on the lead's recommendation):** the engine signs its own services' certificates straight from the root. An intermediate exists only for an ACME service. (2026-12-14)
+  - **Why:** otherwise the engine and step-ca would hold the same intermediate key.
+- **Decided (Ahmed, on the lead's proposal):** `autark8s-dev ca show` prints the root, and `autark8s-dev ca rm` removes it from the engine and the trust store. The root is made and installed when the first HTTPS service needs it, by no command. (2026-12-14)
+- **Decided (Ahmed):** the first build covers the system trust store only. Browsers on Debian and Ubuntu, which do not read it, wait until someone reports the need or we want it. (2026-12-14)
+  - **Cost:** there a browser warns on a cluster's pages until the user trusts the root in it by hand.
+- **Needs from autark8s:** a way to hand a private root to each part of a cluster that calls an HTTPS stand-in (Q19; findings.md, "Which parts of autark8s need a private root").
+
 ## The root daemon
 
 ### Names
@@ -287,6 +311,8 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 | `vswitch attach\|detach <vSwitch ID> <server ID>`                                                             | Attach and detach                          | Ahmed (#281)                                                                      |
 
 - **Why `reset`:** it is a provider's word for a hardware reset and QEMU's own. `restart` would suggest a clean reboot.
+
+**Decided (Ahmed):** every `autark8s-dev` command is a noun, then a verb, as in the `autark8s` CLI: `ca show`, `ca rm`. (2026-12-14)
 
 ### The engine's shape
 

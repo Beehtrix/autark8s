@@ -256,3 +256,35 @@ Tried on the test laptop: Soft Serve v0.12.4 (`docker.io/charmcli/soft-serve`, b
 - **Flux pushes to it:** an ImageUpdateAutomation committed through a second GitRepository with a write key over SSH and no `provider: github`. With a read key in its place the source stayed Ready and the push failed as not authorized, with no commit. Proven.
 - **sshd with `git-shell` and an 11-line forced-command wrapper** passed the same access checks, on the workstation and not in a container. It needs an image with sshd and git.
 - **Not tried:** a cluster on a dev platform host with the Flux Operator, and Soft Serve's data across an upgrade.
+
+## A private root in the system trust store, tried (2026-12-14)
+
+Tried in rootless Podman containers of Fedora 45, Debian 13 and Ubuntu 26.04, with a root made by Go's `crypto/x509`: a critical name constraint permitting names under `internal` and the allowed address ranges. The program and logs are on the test laptop, in `.planning/dev-platform-private-ca/spike/`.
+
+- **Trusted with no setting, once the store is rebuilt:** curl, a Go program, OpenTofu 1.13.11, git, Python and Podman, on all three.
+- **The limit is enforced by every client tried,** directly and through an intermediate: a certificate for `x.dev.internal` or an allowed address is accepted, one for `example.com` or an outside address is refused. No client refused the root for the critical extension.
+- **The address ranges must be in the limit.** With the name limit alone, a certificate for any address is accepted.
+- **An intermediate need not repeat the limit.**
+- **A certificate's subject must be empty or a DNS name.** GnuTLS, which Debian's git uses, refused one with another common name under the limit.
+- **The store differs by family,** about 2 seconds each:
+  - Fedora: `trust anchor`, or a file in `anchors/` and `update-ca-trust`.
+  - Debian and Ubuntu: a file in `/usr/local/share/ca-certificates/` and `update-ca-certificates`, with `--fresh` on removal. `trust anchor` fails there.
+- **Removal works for all.** A running Go or Python program keeps the roots it loaded until it restarts; a Go program also misses an added root until then.
+- **Browsers:** Firefox and Chromium trust the system store on Fedora. On Debian neither does: each needs a write to a per-user NSS store, which needs no root, or for Firefox a policy file, which does. Firefox's switch for enterprise roots did not work there.
+
+Not tried: browsers on Ubuntu, which are snaps; a running browser seeing a change; a real registry pull or provider download, since only the TLS step ran; certificates from a real ACME server; Node and Java clients; other distributions.
+
+## Which parts of autark8s need a private root (2026-12-14)
+
+Read in the repository and in upstream sources at the pinned versions, not run. A pod does not read its node's trust store: each image carries its own.
+
+- **The platform sets a private CA nowhere today,** and nothing spreads a CA bundle through a cluster: no trust-manager, no shared ConfigMap.
+- **Talos:** the authenticator the Talos patch renders has no `certificateAuthority`; the field exists at Kubernetes v1.37. Talos v1.14.7 has a trusted roots document for the node, which serves image pulls; the module renders none.
+- **Flux:** the OCI source of the platform artifact takes a CA through `certSecretRef`.
+- **cert-manager:** the issuer's `caBundle` (#147).
+- **Object storage clients, each with a key of its own:** Loki, Mimir and Tempo take a file path; the Postgres backups take a Secret reference, `endpointCA`; the OpenBao snapshot job has no key and would take an environment variable.
+- **Sign-in clients:** Radar's chart has `auth.oidc.caCert`; OpenBao takes a PEM, written only when a cluster is new; Grafana's key was not confirmed; Forgejo's sign-in is set in the project, with no key found.
+- **Hosts and remote clusters:** Alloy sends to the cluster's ingest over HTTPS with no TLS setting, and no role manages a host's trust store.
+- **The workstation's tools read the system store.** `flux pull artifact` and `cosign verify` have no CA flag at the pinned versions.
+
+Not checked: Mimir's and Tempo's keys at the pinned versions, read on `main` only; Alloy's field names; the snapshot job's variable.
