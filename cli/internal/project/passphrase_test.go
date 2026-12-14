@@ -159,3 +159,17 @@ func TestAddHostWritesNoHostFileWhenThePassphraseCantBeEncrypted(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanPassphraseSaysWhatItWouldDoAndWritesNothing(t *testing.T) {
+	args := stubSOPS(t)
+	root := t.TempDir()
+	if got, err := PlanPassphrase(root, "host-1"); err != nil || got.Status != PassphraseCreated {
+		t.Fatalf("%v, %s", err, got.Status)
+	}
+	if _, err := os.Stat(filepath.Join(root, HostVarsSecrets("host-1"))); err == nil {
+		t.Error("the plan wrote the file")
+	}
+	if _, err := os.Stat(args); err == nil {
+		t.Error("the plan ran sops")
+	}
+}

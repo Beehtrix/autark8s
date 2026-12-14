@@ -10,8 +10,11 @@ import "github.com/spf13/cobra"
 func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "host",
-		Short: "Describe the project's hosts",
+		Short: "Describe, install and run the project's hosts",
 	}
 	cmd.AddCommand(addCommand(), pullCommand())
+	for _, v := range playVerbs {
+		cmd.AddCommand(playCommand(v))
+	}
 	return cmd
 }

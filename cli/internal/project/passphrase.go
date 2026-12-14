@@ -39,51 +39,67 @@ func HostVarsSecrets(host string) string {
 	return filepath.Join("ansible", "inventory", "host_vars", host+".sops.yaml")
 }
 
+// PlanPassphrase says what HostPassphrase would do for the host, and changes nothing.
+func PlanPassphrase(root, host string) (Passphrase, error) {
+	p, _, err := planPassphrase(root, host)
+	return p, err
+}
+
 // HostPassphrase gives the host a random LUKS passphrase in its encrypted host variables unless it has one; it never
 // replaces one, which can't be recovered once lost.
 func HostPassphrase(root, host string) (Passphrase, error) {
-	if err := checkName(host); err != nil {
-		return Passphrase{}, err
+	planned, rel, err := planPassphrase(root, host)
+	if err != nil || planned.Status == PassphraseKept {
+		return planned, err
 	}
-	rel := HostVarsSecrets(host)
-	path := filepath.Join(root, rel)
-	result := Passphrase{Path: path}
-	raw, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return result, err
-	}
+	done := Passphrase{Path: planned.Path}
 	passphrase, err := luksPassphrase()
 	if err != nil {
-		return result, err
+		return done, err
 	}
-	if raw == nil {
+	if planned.Status == PassphraseCreated {
 		plain, err := yaml.Marshal(map[string]string{passphraseKey: passphrase})
 		if err != nil {
-			return result, err
+			return done, err
 		}
 		encrypted, err := secrets.Encrypt(root, rel, plain)
 		if err != nil {
-			return result, noPassphrase(err)
+			return done, noPassphrase(err)
 		}
-		if err := writeNew(path, encrypted); err != nil {
-			return result, err
+		if err := writeNew(planned.Path, encrypted); err != nil {
+			return done, err
 		}
-		result.Status = PassphraseCreated
-		return result, nil
+	} else if err := secrets.Set(root, rel, passphraseKey, passphrase); err != nil {
+		return done, noPassphrase(err)
+	}
+	return planned, nil
+}
+
+// planPassphrase reads the host's secrets file: Created when there is none, Added when it lacks the key, Kept else.
+func planPassphrase(root, host string) (Passphrase, string, error) {
+	if err := checkName(host); err != nil {
+		return Passphrase{}, "", err
+	}
+	rel := HostVarsSecrets(host)
+	p := Passphrase{Path: filepath.Join(root, rel)}
+	raw, err := os.ReadFile(p.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		p.Status = PassphraseCreated
+		return p, rel, nil
+	}
+	if err != nil {
+		return p, rel, err
 	}
 	var vars map[string]any
 	if err := yaml.Unmarshal(raw, &vars); err != nil {
-		return result, fmt.Errorf("%s: %w", rel, err)
+		return p, rel, fmt.Errorf("%s: %w", rel, err)
 	}
 	if _, ok := vars[passphraseKey]; ok {
-		result.Status = PassphraseKept
-		return result, nil
+		p.Status = PassphraseKept
+	} else {
+		p.Status = PassphraseAdded
 	}
-	if err := secrets.Set(root, rel, passphraseKey, passphrase); err != nil {
-		return result, noPassphrase(err)
-	}
-	result.Status = PassphraseAdded
-	return result, nil
+	return p, rel, nil
 }
 
 func noPassphrase(err error) error {
