@@ -13,8 +13,9 @@ import (
 )
 
 func TestAddHostWritesTheStarter(t *testing.T) {
+	stubSOPS(t)
 	root := t.TempDir()
-	path, err := AddHost(root, Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: CPUsUpTo(4), Hardware: Hardware{MemoryMiB: 65536}})
+	path, _, err := AddHost(root, Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: CPUsUpTo(4), Hardware: Hardware{MemoryMiB: 65536}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,16 +41,17 @@ func TestAddHostWritesTheStarter(t *testing.T) {
 }
 
 func TestAddHostKeepsAnExistingFile(t *testing.T) {
+	stubSOPS(t)
 	root := t.TempDir()
 	h := Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: CPUsUpTo(4), Hardware: Hardware{MemoryMiB: 65536}}
-	path, err := AddHost(root, h)
+	path, _, err := AddHost(root, h)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte("edited\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AddHost(root, h); !errors.Is(err, ErrExists) {
+	if _, _, err := AddHost(root, h); !errors.Is(err, ErrExists) {
 		t.Fatalf("got %v, want ErrExists", err)
 	}
 	if got, _ := os.ReadFile(path); string(got) != "edited\n" {
@@ -74,7 +76,7 @@ func TestAddHostRefusesWhatTheSchemaWould(t *testing.T) {
 		root := t.TempDir()
 		h := good
 		change(&h)
-		if _, err := AddHost(root, h); err == nil {
+		if _, _, err := AddHost(root, h); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 		if entries, _ := os.ReadDir(root); len(entries) != 0 {

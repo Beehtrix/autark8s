@@ -23,6 +23,7 @@ func addCommand() *cobra.Command {
 		Use:   "add <name>",
 		Short: "Add a host's starter file to the topology",
 		Long: "Writes `topology/hosts/<name>.yaml` with every CPU shared and no storage. Edit it to say which CPUs are exclusive and how the drives are used.\n\n" +
+			"It gives the host a random LUKS passphrase in `ansible/inventory/host_vars/<name>.sops.yaml`, encrypted to the admins' age keys by `.sops.yaml`, unless that file holds one; it never prints it.\n\n" +
 			"With `--read-hardware` it reads the server's memory, CPUs, uplink and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. " +
 			"The first time `ssh` meets the server it asks you to accept its host key and keeps it in `~/.ssh/known_hosts`, where the install checks it. " +
 			"Without it, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.",
@@ -58,12 +59,13 @@ func addCommand() *cobra.Command {
 			} else {
 				host.CPUs = project.CPUsUpTo(cpus)
 			}
-			path, err := project.AddHost(root, host)
+			path, passphrase, err := project.AddHost(root, host)
+			report.Passphrase(cmd.OutOrStdout(), root, passphrase)
 			if err != nil {
 				return err
 			}
 			report.Created(cmd.OutOrStdout(), root, path)
-			fmt.Fprintln(cmd.OutOrStdout(), "next, once the file describes the host:\n  autark8s-host-luks-init: gives the host its disk passphrase, in ansible/inventory/host_vars/"+name+".sops.yaml\n  add ansible/inventory/group_vars/hosts.sops.yaml once, for every host: alloy_ingest_password")
+			fmt.Fprintln(cmd.OutOrStdout(), "next, once the file describes the host:\n  add ansible/inventory/group_vars/hosts.sops.yaml once, for every host: alloy_ingest_password\n  autark8s host install "+name+": shows what the install would erase, then installs")
 			return nil
 		},
 	}

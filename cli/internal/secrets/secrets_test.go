@@ -150,3 +150,34 @@ func TestDeployKeyIsAnEd25519KeyWhosePublicHalfMatchesItsPrivateHalf(t *testing.
 		t.Fatalf("public key %q does not match the private key, or its comment is not flux-demo", public)
 	}
 }
+
+func TestSetAddsAKeyBesideTheOthersAndLeavesItEncrypted(t *testing.T) {
+	identity, recipient := newKey(t)
+	root := project(t, identity, recipient)
+	out, err := Encrypt(root, "secrets/a.sops.yaml", []byte("other: x\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "secrets", "a.sops.yaml")
+	write(t, path, string(out))
+	if err := Set(root, "secrets/a.sops.yaml", "added", sentinel); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), sentinel) {
+		t.Fatal("the value is in the encrypted file")
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc["added"]; !ok {
+		t.Fatalf("no key added in %s", raw)
+	}
+	if _, ok := doc["other"]; !ok {
+		t.Fatalf("the other key is gone from %s", raw)
+	}
+}

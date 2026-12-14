@@ -94,17 +94,25 @@ func checkIPv4(address string) error {
 	return nil
 }
 
-// AddHost writes the host's starter file into the project at root, and never overwrites one.
-func AddHost(root string, h Host) (string, error) {
+// AddHost writes the host's starter file into the project at root, and never overwrites one. It gives the host its
+// LUKS passphrase first, so a host file is never left without one.
+func AddHost(root string, h Host) (string, Passphrase, error) {
 	if err := h.validate(); err != nil {
-		return "", err
+		return "", Passphrase{}, err
 	}
 	var out bytes.Buffer
 	if err := hostTemplate.Execute(&out, h); err != nil {
-		return "", err
+		return "", Passphrase{}, err
 	}
 	path := topology.HostFile(root, h.Name)
-	return path, writeNew(path, out.Bytes())
+	if _, err := os.Lstat(path); err == nil {
+		return path, Passphrase{}, fmt.Errorf("%s: %w", path, ErrExists)
+	}
+	passphrase, err := HostPassphrase(root, h.Name)
+	if err != nil {
+		return path, passphrase, err
+	}
+	return path, passphrase, writeNew(path, out.Bytes())
 }
 
 // writeNew writes a file that must not exist yet, creating its folder: to a temporary file beside it, then linked into place, so a file that appears meanwhile is never replaced.

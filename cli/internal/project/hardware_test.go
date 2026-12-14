@@ -127,11 +127,12 @@ func TestParseHardwareRefusesOutputItCannotRead(t *testing.T) {
 var dedicatedHardwareBlock string
 
 func TestAddHostWritesTheHardwareItWasGiven(t *testing.T) {
+	stubSOPS(t)
 	hw, cpus, err := parseHardware(dedicatedServer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, err := AddHost(t.TempDir(), Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: cpus, Hardware: hw})
+	path, _, err := AddHost(t.TempDir(), Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: cpus, Hardware: hw})
 	if err != nil {
 		t.Fatal(err)
 	}

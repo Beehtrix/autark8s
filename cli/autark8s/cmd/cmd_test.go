@@ -60,7 +60,21 @@ func runBuild(t *testing.T, version string, verify update.Verifier, args ...stri
 	return out.String(), err
 }
 
+// sopsStub stands in for sops where a test's subject is not encryption: it writes a stand-in for an encrypted file.
+const sopsStub = "#!/bin/sh\ncat >/dev/null\n[ \"$3\" = encrypt ] && printf 'luks_passphrase: ENC[stub]\\n'\nexit 0\n"
+
+// stubTool puts first on PATH a tool name that runs script.
+func stubTool(t *testing.T, name, script string) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
 func TestACommandFindsTheProjectFromAFolderInsideIt(t *testing.T) {
+	stubTool(t, "sops", sopsStub)
 	root := t.TempDir()
 	if _, err := run(t, "init", root); err != nil {
 		t.Fatal(err)
@@ -105,6 +119,7 @@ func pathsUnderRoot(t *testing.T, root, out string) {
 }
 
 func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
+	stubTool(t, "sops", sopsStub)
 	root := t.TempDir()
 	out, err := run(t, "init", root)
 	if err != nil {
@@ -148,6 +163,7 @@ func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
 }
 
 func TestAddClusterKubernetesWarnsOnlyWhenItCannotVerifyTheArtifact(t *testing.T) {
+	stubTool(t, "sops", sopsStub)
 	root := t.TempDir()
 	if _, err := run(t, "init", root); err != nil {
 		t.Fatal(err)
@@ -182,6 +198,7 @@ func TestAddClusterKubernetesWarnsOnlyWhenItCannotVerifyTheArtifact(t *testing.T
 // tofuProject makes a project with one host and the state's bucket, ready for a cluster's OpenTofu root.
 func tofuProject(t *testing.T) string {
 	t.Helper()
+	stubTool(t, "sops", sopsStub)
 	root := t.TempDir()
 	if _, err := run(t, "init", root); err != nil {
 		t.Fatal(err)
@@ -356,6 +373,7 @@ func TestAddHostRefusesFlagsThatDoNotFitTogether(t *testing.T) {
 }
 
 func TestAddHostReadsTheHardwareOverSSHOnlyWithReadHardware(t *testing.T) {
+	stubTool(t, "sops", sopsStub)
 	server, err := os.ReadFile(filepath.Join("..", "..", "internal", "project", "testdata", "hardware-dedicated.txt"))
 	if err != nil {
 		t.Fatal(err)
