@@ -36,6 +36,7 @@ The project was born to cut costs and dependence on cloud providers while stayin
 - **Rigorous testing.** Everything tested, statically, on VMs, in CI and on real servers.
 - **Updates you control.** New versions and migrations are tested, changes documented, you control when to update.
 - **Not everything is flexible.** We test the core and base layers extensively, to have every component swappable is simply not maintainable at that level of rigor.
+- **You state the facts; the rest follows.** Your hosts, clusters and settings are files you write, checked by a strict schema. What follows from them is derived, and what changes a live system shows its dry run first ([the project model](design/the-project-model.md)).
 - **The way out stays open.** An autark8s project is plain files for standard tools: Ansible, OpenTofu, Talos, Flux and Kubernetes manifests. Nothing in it needs a service of ours to keep running, and no management cluster sits above your clusters.
 
 ## What autark8s decides, and what stays yours

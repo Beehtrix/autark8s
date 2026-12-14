@@ -16,6 +16,7 @@ Every page sorts what it says into three kinds, so you know what you may change:
 
 | Page                                                                         | What it covers                                                                                                                        |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| [the-project-model.md](the-project-model.md)                                 | What you state, what follows from it, and what acts on hosts and clusters: the model every command and check is built to              |
 | [security/README.md](security/README.md)                                     | What autark8s protects, layer by layer, and what it leaves to you                                                                     |
 | [settings-and-configuration.md](settings-and-configuration.md)               | Where a value is set, which tool makes one cluster differ from another, and the gotchas                                               |
 | [bootstrap.md](bootstrap.md)                                                 | What a new cluster needs before Flux can run, in which order, and how Flux takes it over                                              |

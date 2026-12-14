@@ -6,6 +6,8 @@ A plan, not a description of the repo: nothing here is built yet.
 
 **Tracked by:** [#313](https://github.com/a-h-i/autark8s/issues/313), and [#429](https://github.com/a-h-i/autark8s/issues/429) for the repository on any Git host. The iterations: [iterations.md](iterations.md).
 
+**Guided by:** [the project model](../../the-project-model.md): what you state, what follows from it, and what acts. Each rule below applies it to the CLI.
+
 **State:** decided in outline (below); the open questions are at the end.
 
 ## The problem

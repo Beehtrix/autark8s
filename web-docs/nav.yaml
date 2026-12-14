@@ -101,6 +101,7 @@ sections:
     route: architecture
     index: design/README.md
     pages:
+      - design/the-project-model.md
       - design/settings-and-configuration.md
       - design/bootstrap.md
       - design/secrets.md

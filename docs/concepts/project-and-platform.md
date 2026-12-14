@@ -7,6 +7,7 @@ autark8s comes in two parts: your project, which you own and change, and the pla
 - Your own Git repository, made by `autark8s init`.
 - It holds what is yours: the hosts and clusters in `topology/`, the settings, each cluster's folders and the secrets, encrypted.
 - [examples/reference/](../../examples/reference/README.md) is a whole one to read.
+- Some of its files you write, and others commands derive from them: [the project model](../../design/the-project-model.md).
 
 ## The platform
 
