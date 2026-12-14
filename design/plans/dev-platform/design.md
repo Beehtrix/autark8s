@@ -75,20 +75,22 @@ Tried on one workstation: [findings.md](findings.md).
 
 **The root daemon's requests, all of them:**
 
-| Request                | Does                                                                      | Limit it checks                                                     |
-| ---------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Create a network       | The bridge with the hosts' gateway address, its firewall zone and its NAT | A name of its own; a range on the allow-list that overlaps no route |
-| Create a host's uplink | A tap on the bridge, owned by the calling user                            | Only on a bridge it made                                            |
-| Create a vSwitch       | A VLAN interface of the bridge with each subnet's gateway                 | A VLAN ID in the provider's range; ranges as above                  |
-| Attach, detach         | Adds or removes a vSwitch's VLAN on a host's tap                          | Only its own taps and vSwitches                                     |
-| Route a domain         | Sends one domain's names to the local DNS server                          | Only `.internal` domains; only a resolver address on its own bridge |
-| Remove a domain        | Stops sending one domain's names to the local DNS server                  | Only `.internal` domains; only on its own bridge                    |
-| Redirect DNS           | Sends DNS on the gateway's port 53, from the network, to the DNS service  | Only to an address of its own bridge, on a port of 1024 or above    |
-| Remove the redirect    | Stops redirecting the network's DNS                                       | Only on its own bridge                                              |
-| Remove a host's uplink | The tap, detached from every vSwitch first                                | Only its own taps; not while a VM holds the tap open                |
-| Remove a vSwitch       | The VLAN interface, its gateways and every host's attachment to it        | Only its own vSwitches                                              |
-| Change the ranges      | A repeated create sets a network's or a vSwitch's gateways to its list    | Each added range as above; not the gateway of the domains' resolver |
-| Remove a network       | Everything the requests above made for it                                 | Only what it made                                                   |
+| Request                | Does                                                                            | Limit it checks                                                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create a network       | The bridge with the hosts' gateway address, its firewall zone and its NAT       | A name of its own; a range on the allow-list that overlaps no route                                                                                                                 |
+| Create a host's uplink | A tap on the bridge, owned by the calling user                                  | Only on a bridge it made                                                                                                                                                            |
+| Create a vSwitch       | A VLAN interface of the bridge with each subnet's gateway                       | A VLAN ID in the provider's range; ranges as above                                                                                                                                  |
+| Attach, detach         | Adds or removes a vSwitch's VLAN on a host's tap                                | Only its own taps and vSwitches                                                                                                                                                     |
+| Route a domain         | Sends one domain's names to the local DNS server                                | Only `.internal` domains; only a resolver address on its own bridge                                                                                                                 |
+| Remove a domain        | Stops sending one domain's names to the local DNS server                        | Only `.internal` domains; only on its own bridge                                                                                                                                    |
+| Redirect DNS           | Sends DNS on the gateway's port 53, from the network, to the DNS service        | Only to an address of its own bridge, on a port of 1024 or above                                                                                                                    |
+| Remove the redirect    | Stops redirecting the network's DNS                                             | Only on its own bridge                                                                                                                                                              |
+| Remove a host's uplink | The tap, detached from every vSwitch first                                      | Only its own taps; not while a VM holds the tap open                                                                                                                                |
+| Remove a vSwitch       | The VLAN interface, its gateways and every host's attachment to it              | Only its own vSwitches                                                                                                                                                              |
+| Change the ranges      | A repeated create sets a network's or a vSwitch's gateways to its list          | Each added range as above; not the gateway of the domains' resolver                                                                                                                 |
+| Remove a network       | Everything the requests above made for it                                       | Only what it made                                                                                                                                                                   |
+| Trust a root           | Puts the caller's root CA in the system trust store, in place of their last one | One certificate the rule in `internal/rootca` passes: a self-signed CA, limited by a critical name constraint to `.internal` and the allowed ranges, whose subject names the caller |
+| Untrust a root         | Takes the caller's root CA out of the system trust store                        | Only the caller's own                                                                                                                                                               |
 
 ## 5. How clusters use the local DNS and CA
 
@@ -165,18 +167,18 @@ Creating a project's servers on the dev platform is ordering its hardware: the s
 
 Which pieces are in the first iteration is proposed, not decided (Q9). The steps below are approved; the order of the services in step 9 comes from the cluster spike, step 8 ([decisions.md](decisions.md), "The engine's design and its steps").
 
-| Piece         | Does one thing                                                                                                          | First iteration |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------- |
-| Root daemon   | The workstation's network for a project: bridge, taps, VLAN interfaces, gateways, NAT, the resolver's route             | Yes             |
-| Engine daemon | Holds the record of namespaces, servers, vSwitches and services; starts and stops them as the user; speaks the protocol | Yes             |
-| DNS server    | Authoritative for the project's `.internal` zones                                                                       | Yes             |
-| ACME CA       | step-ca: issues certificates to a namespace's clusters, under an intermediate of the engine's root                      | Yes             |
-| S3 stand-in   | Buckets for state and observability                                                                                     | Yes             |
-| Git service   | Hosts the repositories Flux syncs from and image automation pushes to                                                   | Yes             |
-| OCI registry  | Serves the platform, as an OCI artifact, to Flux                                                                        | Yes             |
-| CLI           | Operates the engine                                                                                                     | Yes             |
-| Web server    | Shows the platform's state                                                                                              | Later           |
-| OIDC stand-in | A ready-made mock OIDC server; one issuer, a signing key of the engine's                                                | Yes             |
+| Piece         | Does one thing                                                                                                                                          | First iteration |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| Root daemon   | The workstation's network for a project: bridge, taps, VLAN interfaces, gateways, NAT, the resolver's route; a user's root CA in the system trust store | Yes             |
+| Engine daemon | Holds the record of namespaces, servers, vSwitches and services; starts and stops them as the user; speaks the protocol                                 | Yes             |
+| DNS server    | Authoritative for the project's `.internal` zones                                                                                                       | Yes             |
+| ACME CA       | step-ca: issues certificates to a namespace's clusters, under an intermediate of the engine's root                                                      | Yes             |
+| S3 stand-in   | Buckets for state and observability                                                                                                                     | Yes             |
+| Git service   | Hosts the repositories Flux syncs from and image automation pushes to                                                                                   | Yes             |
+| OCI registry  | Serves the platform, as an OCI artifact, to Flux                                                                                                        | Yes             |
+| CLI           | Operates the engine                                                                                                                                     | Yes             |
+| Web server    | Shows the platform's state                                                                                                                              | Later           |
+| OIDC stand-in | A ready-made mock OIDC server; one issuer, a signing key of the engine's                                                                                | Yes             |
 
 Written in Go, like the `autark8s` CLI, as a module of its own in `dev-platform/`, on one shared protocol package. The root daemon is `autark8s-dev-netd`, on the socket `/run/autark8s-dev/net.sock` (#208). The daemons are systemd units: the root daemon a system unit, the rest user units.
 
