@@ -2,12 +2,12 @@
 
 Installs a server from its host file and sets it up to run VMs. It is a step of the runbooks that give a cluster its hosts, not a goal by itself.
 
-- **Needs:** the host's host file with a `storage` block, and its passphrase ([describe-a-host.md](describe-a-host.md), step 3). The Ansible collections on your machine: `mise run ansible-deps`, once, and again after an update. For the bridges its clusters' VMs attach to: the clusters list the host, and a cluster on a vSwitch has the host on it ([put-a-cluster-on-a-vswitch.md](put-a-cluster-on-a-vswitch.md)).
+- **Needs:** the host's host file with a `storage` block ([describe-a-host.md](describe-a-host.md)). The Ansible collections on your machine: `mise run ansible-deps`, once, and again after an update. For the bridges its clusters' VMs attach to: the clusters list the host, and a cluster on a vSwitch has the host on it ([put-a-cluster-on-a-vswitch.md](put-a-cluster-on-a-vswitch.md)).
 - **Leaves:** a running host. AlmaLinux 10 with the root in the volume group `system`; every volume group the `storage` block declares; libvirt with its pools; a bridge for each cluster network, with no host address, and the daemon for the libvirt networks OpenTofu creates on it; the firewall. With an [encrypted root](../concepts/encrypted-root.md), everything but `/boot` is LUKS under one passphrase, and the root is unlocked over SSH at every boot.
 
-Run every command from the repo root. `<host>` is the host's name and `<ip>` its main IPv4 address. Steps marked **(encrypted)** are only for a host with an encrypted root.
+Run every command from inside the project. `<host>` is the host's name and `<ip>` its main IPv4 address. Steps marked **(encrypted)** are only for a host with an encrypted root.
 
-`autark8s-ansible <playbook> <host>...` is a dry run, of one host or several. `--apply` makes it real, and arguments after `--` go to `ansible-playbook`. What each playbook does, step by step, and where it can stop: [install](../reference/playbooks/install.md), [storage](../reference/playbooks/storage.md), [host](../reference/playbooks/host.md), [reboot](../reference/playbooks/reboot.md).
+`autark8s host install`, `configure` and `reboot` show a dry run, of one host or several, then ask in a terminal whether to make the change. `--apply` makes it without asking, and arguments after `--` go to `ansible-playbook` ([hosts.md](../project/hosts.md)). What each playbook does, step by step, and where it can stop: [install](../reference/playbooks/install.md), [host](../reference/playbooks/host.md) (run by `configure`), [reboot](../reference/playbooks/reboot.md).
 
 When a step fails or refuses, the pages in [docs/troubleshooting/](../troubleshooting/README.md) say what to look at.
 
@@ -50,7 +50,7 @@ The server's host key:
 
 - When your `~/.ssh/known_hosts` holds a key for `<ip>` (`[<ip>]:<port>` when SSH listens on another port than 22), the install checks the server against it before it sends anything, and stops when the server answers with another key.
 - It reads only that file and that name, not `/etc/ssh/ssh_known_hosts`, the files or the host names your `~/.ssh/config` sets, or `@cert-authority` lines: a key held only there is not checked.
-- A rescue system or a network boot has a key of its own. Install from one with `-- -e install_accept_new_host_key=true` added to the commands of step 2: the run then trusts the key the server first answers with, as it does for a server with no key in `known_hosts`.
+- A rescue system or a network boot has a key of its own. Install from one with `-- -e install_accept_new_host_key=true` added to the command of step 2: the run then trusts the key the server first answers with, as it does for a server with no key in `known_hosts`.
 - A host that may be compromised is installed from a rescue system: an install from its running system trusts that system, which prepares the jump into the installer and could keep the passphrase.
 
 Your own SSH options:
@@ -59,16 +59,16 @@ Your own SSH options:
 - To add options, such as a jump host or a key, pass them as `install_ssh_args`, as JSON when they hold a space:
 
   ```sh
-  autark8s-ansible install <host> --apply -- -e '{"install_ssh_args": "-o ProxyJump=admin@bastion.example.com"}'
+  autark8s host install <host> -- -e '{"install_ssh_args": "-o ProxyJump=admin@bastion.example.com"}'
   ```
 
 A server whose only console is a serial port ([a screen or a serial port](../concepts/consoles.md)):
 
 - The installer's kernel and the new system's get no `console=` argument, so a serial console shows nothing after GRUB, the passphrase prompt at boot included. The passphrase is still asked over SSH (step 3).
-- To see them on the serial port, add the arguments to the commands of step 2, with the port and speed of your server:
+- To see them on the serial port, add the arguments to the command of step 2, with the port and speed of your server:
 
   ```sh
-  autark8s-ansible install <host> --apply -- \
+  autark8s host install <host> -- \
     -e 'install_installer_args=console=ttyS0,115200n8' \
     -e '{"install_system_args": "console=tty0 console=ttyS0,115200n8"}'
   ```
@@ -83,23 +83,22 @@ A server whose only console is a serial port ([a screen or a serial port](../con
 
 1. The dry run reads the server and changes nothing:
 
-   ```
-   autark8s-ansible install <host>
+   ```sh
+   autark8s host install <host>
    ```
 
-   "Show the plan" prints the `targets` (every system drive: one, or each drive of the system array, in the order of the host file), everything `destroyed` on them, the `installer` it would download, and the `kickstart`, with the passphrase left out. What it found is in three lists:
+   It first names the host's LUKS passphrase file when the host has none: `would create ansible/inventory/host_vars/<host>.sops.yaml`. The real run makes it, encrypted to the admins' age keys, and never prints it. Then "Show the plan" prints the `targets` (every system drive: one, or each drive of the system array, in the order of the host file), everything `destroyed` on them, the `installer` it would download, and the `kickstart`, with the passphrase left out. What it found is in three lists:
 
    - `refusals`: why the install can't go on. It must be empty, and nothing overrides one.
-   - `warnings`: VMs run on the server, and the install ends them. The real run halts for a warning unless `--yes` is given. Only QEMU's VMs are seen, by their process's name (`qemu-system-*`, `qemu-kvm`, or `kvm` as on Proxmox); a VM of another hypervisor gives no warning.
+   - `warnings`: VMs run on the server, and the install ends them. The real run installs over them. Only QEMU's VMs are seen, by their process's name (`qemu-system-*`, `qemu-kvm`, or `kvm` as on Proxmox); a VM of another hypervisor gives no warning.
    - `information`: what else the server holds, such as the other drives it erases, the system it runs from its drives and what is mounted.
 
-2. The install:
+2. The install: answer `y` after the dry run, or outside a terminal:
 
-   ```
-   autark8s-ansible install <host> --apply
+   ```sh
+   autark8s host install <host> --apply
    ```
 
-   - On a host with running VMs it halts before any change and names the warning. To install all the same, run the same command with `--yes`.
    - The server downloads the installer from `install_tree`, AlmaLinux's public mirror unless you set another, checks it against the tree's checksums, and jumps into it. Nothing on a drive has changed until then.
    - The new system then installs its packages itself, with `autark8s-host` from `rpm.autark8s.org` and what that requires from AlmaLinux's and EPEL's mirrors: the server must reach them during the install.
    - It takes about five minutes. The play follows the installer over SSH and prints nothing meanwhile; when the install fails it prints the installer's last lines, and the server stays in the installer.
@@ -110,13 +109,13 @@ A server whose only console is a serial port ([a screen or a serial port](../con
 
 The install ends when the new system's initramfs asks for the passphrase over SSH ([an encrypted root, and its unlock](../concepts/encrypted-root.md)):
 
-```
-autark8s-unlock <host>
+```sh
+autark8s host unlock <host>
 ```
 
 - It prints `<ip>: passphrase accepted`. For about a minute afterwards port 22 refuses connections, until the system's own SSH starts.
 - After every reboot after the install, run it once. Nothing unlocks a host unattended.
-- `autark8s-ansible reboot <host> --apply` reboots a host and runs the unlock for you.
+- `autark8s host reboot <host>` reboots a host and runs the unlock for you.
 
 ## 4. The comparison
 
@@ -130,32 +129,22 @@ It prints each line of the `hardware` block it changed. `memory_mib` changes by 
 
 ## 5. The setup
 
-1. The dry run of the drives prints the plan and changes nothing:
+```sh
+autark8s host configure <host>
+```
 
-   ```
-   autark8s-ansible storage <host>
-   ```
+1. The dry run comes first and changes nothing. Its storage plan is complete on a new host: read `erases`, every action that loses data, and `actions`, what is erased, resized and created so the host matches the host file's `storage` block. `refusals` must be empty. After the storage plan, the dry run shows each role up to the first download or unit the run only pretends to install, says so, and goes on to the next role.
 
-   Read `actions`: it lists what is erased, resized and created so the host matches the host file's `storage` block. `refusals` must be empty.
+2. Answer `y`, or run it with `--apply`. It installs any package the host lacks, restricts SSH to the admins' keys, makes the drives match the `storage` block, sets up libvirt and its pools, a bridge for each cluster network that lists the host, the firewall, the API proxy when the host runs a control plane, the libvirt exporter, and Alloy, which sends the host's metrics and logs to the observability cluster. Alloy needs `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml`, and sends to `observability.base_remote_url` of `autark8s.yaml` or its default ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest)); it doesn't need the observability cluster to run, and retries until it does. The ingest is where that cluster receives every host's and cluster's telemetry; with no observability cluster yet, set a random password: it goes into that cluster's `ingest-htpasswd` once you build it. A second run reports `changed=0`.
 
-2. The setup:
-
-   ```
-   autark8s-ansible host <host> --apply
-   ```
-
-   It installs any package the host lacks, restricts SSH to the admins' keys, makes the drives match the `storage` block, sets up libvirt and its pools, a bridge for each cluster network that lists the host, the firewall, the API proxy when the host runs a control plane, the libvirt exporter, and Alloy, which sends the host's metrics and logs to the observability cluster. Alloy needs `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml`, and sends to `observability.base_remote_url` of `autark8s.yaml` or its default ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest)); it doesn't need the observability cluster to run, and retries until it does. The ingest is where that cluster receives every host's and cluster's telemetry; with no observability cluster yet, set a random password: it goes into that cluster's `ingest-htpasswd` once you build it. A second run reports `changed=0`.
-
-   On a new host a dry run of `host` shows each role up to the first download or unit the run only pretends to install, says so, and goes on to the next role. `storage` has a full dry run there.
-
-The same two commands apply a change to the host file or to the clusters that list the host.
+The same command applies a change to the host file or to the clusters that list the host.
 
 ## 6. The reboot
 
 The setup opened the volumes itself; only a boot uses the boot wiring it wrote. Reboot once, before any VM depends on the host:
 
-```
-autark8s-ansible reboot <host> --apply      # reboots, unlocks, and waits until the host answers
+```sh
+autark8s host reboot <host>      # lists the VMs that stop, then reboots, unlocks, and waits until the host answers
 ssh root@<ip> systemctl is-system-running
 ```
 

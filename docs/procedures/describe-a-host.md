@@ -68,7 +68,7 @@ storage:
 ```
 
 - Without `size_gib`, a volume group takes the rest of the drive.
-- With `encrypted: true`, the host waits at every boot until a person gives its passphrase with `autark8s-unlock` ([an encrypted root](../concepts/encrypted-root.md)).
+- With `encrypted: true`, the host waits at every boot until a person gives its passphrase with `autark8s host unlock` ([an encrypted root](../concepts/encrypted-root.md)).
 
 For a system on a mirror of two or more drives, name the array in `system.on` and list its drives. The volume groups for VMs can sit on the same array:
 
@@ -87,10 +87,4 @@ Check it: `autark8s-check --only topology-schema --only host-capacity`.
 
 ## 3. The passphrase (person)
 
-Every host has one, even with nothing encrypted:
-
-```sh
-autark8s-host-luks-init
-```
-
-It gives every host in `topology/hosts/` that has none a random `luks_passphrase`, in `ansible/inventory/host_vars/<host>.sops.yaml`, and never replaces one. By hand, `sops edit ansible/inventory/host_vars/<host>.sops.yaml` with the one key `luks_passphrase`: one line, at least 20 characters, and without `PASSWD` anywhere in it. The install, the `storage` role and `autark8s-unlock` all read it from there.
+Every host has one, even with nothing encrypted. `autark8s host add` gives the host a random `luks_passphrase`, in `ansible/inventory/host_vars/<host>.sops.yaml`, encrypted to the admins' age keys; a host file written another way, as `autark8s-robot host probe --write` does, gets one from `autark8s host install`, when it is applied. Neither replaces a passphrase, nor prints one. By hand, `sops edit ansible/inventory/host_vars/<host>.sops.yaml` with the one key `luks_passphrase`: one line, at least 20 characters, and without `PASSWD` anywhere in it. The install, `autark8s host configure` and `autark8s host unlock` all read it from there.

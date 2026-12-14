@@ -63,7 +63,7 @@ description = "Check the admins' and clusters' age keys (autark8s admin check --
 sources = ["autark8s.yaml"]
 run = "autark8s admin check --age"
 
-# `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml, which autark8s-ansible runs.
+# `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml, which `autark8s host` runs.
 [tasks.ansible-deps]
 description = "Install the Ansible collections into ansible/collections"
 run = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections"

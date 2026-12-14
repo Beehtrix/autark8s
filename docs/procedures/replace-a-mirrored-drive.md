@@ -12,7 +12,7 @@ Run the commands marked `ssh` on the host, as root, in one shell kept open from 
 
 **The host runs on one drive until step 9 ends.** If that drive fails too, the data is lost. A rebuild takes as long as the arrays are big. On HDDs, `/boot`, the root and a 20 GiB volume group together take a few minutes, and a volume group that takes the rest of two 6 TB drives takes 9 to 14 hours: it syncs at 112 MB/s at its start and 175 MB/s at 28%. The pools stay usable meanwhile, and a reboot only pauses the rebuild. Until step 8 is done, though, a reboot may not come back: step 5 copies GRUB's boot code to the new drive and empties its BIOS boot partition, which stays empty until step 8, so if the firmware tries the new drive first it finds no core image. Whether it then falls through to the good drive is untested. Avoid a reboot until step 8; if one happens and the host doesn't come back, boot a rescue system, and step 8 run from there is the way back. A provider without one has no way back here but a reinstall ([the way back](../troubleshooting/host-boot-and-unlock.md#the-way-back)).
 
-While a big array rebuilds, a `autark8s-ansible storage` or `host` run is slow, not hung. The storage dry run takes several minutes where it takes 37 seconds otherwise, because `mdadm --examine` of each whole drive waits on the HDDs' heads. What each playbook does, step by step: [storage](../reference/playbooks/storage.md), [host](../reference/playbooks/host.md).
+While a big array rebuilds, an `autark8s host configure` run is slow, not hung. Its storage plan takes several minutes where it takes 37 seconds otherwise, because `mdadm --examine` of each whole drive waits on the HDDs' heads. What the playbook does, step by step: [host](../reference/playbooks/host.md).
 
 When a step fails or refuses, [host-storage.md](../troubleshooting/host-storage.md) and [host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md) say what to look at.
 
@@ -78,7 +78,7 @@ Then `cat /proc/mdstat` shows every array with one member, `[2/1]`, and none `(F
 
 Skip this step if the provider has already done it. Ask the provider to replace the drive, naming the host and the drive's serial from step 1; at Hetzner, ask support in Robot and name the host by `provider_id` in the host file. Ask for the same model or a drive at least as big. The host is powered down for it.
 
-- When the host is back, unlock it: `autark8s-unlock <host>`. It reaches the unlock as fast as usual, since the members removed in step 2 are not waited for. The initramfs waits only for a member the arrays still expect, such as a drive that died between a shutdown and the boot, and then starts the root's array without it (dracut's `rd.retry`; that wait is not measured).
+- When the host is back, unlock it: `autark8s host unlock <host>`. It reaches the unlock as fast as usual, since the members removed in step 2 are not waited for. The initramfs waits only for a member the arrays still expect, such as a drive that died between a shutdown and the boot, and then starts the root's array without it (dracut's `rd.retry`; that wait is not measured).
 - Open a new shell, and run the naming lines and the check of step 2 again, with the same ids: the check must print `ok`, since `$BAD` is gone and `$GOOD` must still be the drive with the members. Then check that `cat /proc/mdstat` shows every array with one member.
 - The removal commands of step 2 are not needed again.
 

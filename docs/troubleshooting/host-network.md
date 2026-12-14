@@ -2,7 +2,7 @@
 
 The `network` role builds a bridge for each cluster network on a host: `br-vlan<vlan>`, with the port `vlan<vlan>` on the uplink, for clusters on a vSwitch, and `br-local-<id>`, with no port, otherwise. The examples use VLAN 4000. `<mac>` is the host file's `hardware.uplink.mac`.
 
-The role refuses before any change when the host isn't as it expects, and says what it found. `autark8s-ansible host <host> -- --diff` shows the profiles it would write and what differs, on a host that has been set up once.
+The role refuses before any change when the host isn't as it expects, and says what it found. `autark8s host configure <host> -- --diff` shows the profiles it would write and what differs, on a host that has been set up once.
 
 ## Healthy
 

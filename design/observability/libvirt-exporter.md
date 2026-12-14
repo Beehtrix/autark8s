@@ -1,6 +1,6 @@
 # The libvirt exporter's metrics
 
-What the metrics of `prometheus-libvirt-exporter` mean on the hosts. Each host runs the exporter, Alloy scrapes it, and the series land in the tenant `hosts` under the job `libvirt` ([docs/project/hosts.md](../../docs/project/hosts.md#host) says what the `host` playbook sets up).
+What the metrics of `prometheus-libvirt-exporter` mean on the hosts. Each host runs the exporter, Alloy scrapes it, and the series land in the tenant `hosts` under the job `libvirt` ([docs/project/hosts.md](../../docs/project/hosts.md#host-configure) says what `autark8s host configure` sets up).
 
 This page holds only what has been checked, against the exporter's source (v2.6.2) and libvirt's API reference. A metric that isn't here hasn't been looked at.
 

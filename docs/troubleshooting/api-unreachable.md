@@ -38,7 +38,7 @@ None of these has been seen on a running host; move one up to "Causes seen" when
 
 - **`dig` lacks a host:** the root's DNS wasn't applied after the topology changed. `autark8s-tofu ci plan` shows the record set changing.
 - **The log shows `<NOSRV>` for every connection:** the client sent another server name, or none. The kubeconfig's and talosconfig's server must be the API name, not an address.
-- **The proxy doesn't know the cluster:** the host playbook didn't run since the cluster got a control plane there. `grep k8s.ci.infra.example.com /etc/haproxy/haproxy.cfg` finds nothing; run `autark8s-ansible host <host> --apply`.
+- **The proxy doesn't know the cluster:** the host playbook didn't run since the cluster got a control plane there. `grep k8s.ci.infra.example.com /etc/haproxy/haproxy.cfg` finds nothing; run `autark8s host configure <host> --apply`.
 - **Every server is down, and the control plane runs:** Talos's firewall refuses the host. Compare `ip -4 addr show br-out-<id>` on the host (`10.33.<id>.1`) with the control plane's rules: `talosctl -n <node ip> get machineconfig -o yaml | grep -A8 'name: kube-apiserver$'` lists that address. Also `curl -sk https://10.33.<id>.<ip_last_octet>:6443/readyz` from the host should print `ok`.
 - **The service doesn't start:** `journalctl -u haproxy -b` names the line of the config or the address it can't bind. The config binds the host's own address, so the address must be up when the service starts.
 - **SELinux denies a bind or a connection:** `ausearch -m AVC -c haproxy` shows it. `semanage port -l | grep http_port_t` must list 6443, 50000 and 8405; the role labels them.

@@ -40,7 +40,7 @@ One commit, on `main`, not pushed until step 9: a push deploys the Kubernetes pa
 
 ## 6. The setup
 
-[install-a-host.md](../procedures/install-a-host.md), steps 5 and 6, the setup and the reboot. The setup builds the host's bridge for the cluster from step 3's topology, and its API proxy when the host runs a control plane. When it does, also run `autark8s-ansible host <other host> --apply` on each other host that runs one of the cluster's control planes: each lists the new host as a backup ([api-proxy.md](../../design/networking/api-proxy.md)). It needn't wait for step 5's `ready`: the bridge and its VLAN port are the host's own, and its check reads only the host.
+[install-a-host.md](../procedures/install-a-host.md), steps 5 and 6, the setup and the reboot. The setup builds the host's bridge for the cluster from step 3's topology, and its API proxy when the host runs a control plane. When it does, also run `autark8s host configure <other host> --apply` on each other host that runs one of the cluster's control planes: each lists the new host as a backup ([api-proxy.md](../../design/networking/api-proxy.md)). It needn't wait for step 5's `ready`: the bridge and its VLAN port are the host's own, and its check reads only the host.
 
 ## 7. The VMs
 

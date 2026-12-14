@@ -103,7 +103,7 @@ What happens to the branch is yours: merge it, squash it, open a pull request, o
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | Every cluster's Kubernetes release | The branch is merged to the branch Flux follows (`main`): Flux fetches the new artifact on its next interval |
 | Each cluster's OpenTofu modules    | After the merge, run `autark8s-tofu <cluster> init`, `plan` and `apply`, as the notes say                    |
-| The hosts' collection              | `mise run ansible-deps` installs it; the hosts follow at their next `autark8s-ansible` run                   |
+| The hosts' collection              | `mise run ansible-deps` installs it; the hosts follow at their next `autark8s host` run                      |
 | The tools                          | `mise install` installs them                                                                                 |
 
 Check: `mise run check`, then the release notes' own steps for each version.

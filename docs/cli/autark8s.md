@@ -33,7 +33,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s admin](#autark8s-admin)	 - Manage the project's admins
 * [autark8s cluster](#autark8s-cluster)	 - Manage a cluster's settings in the project
 * [autark8s generate](#autark8s-generate)	 - Write one of init's starter files again
-* [autark8s host](#autark8s-host)	 - Describe the project's hosts
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s sops](#autark8s-sops)	 - Manage the project's SOPS configuration
 * [autark8s state](#autark8s-state)	 - Manage where the clusters' OpenTofu state is kept
@@ -527,7 +527,7 @@ autark8s generate <file>... [flags]
 
 ## autark8s host
 
-Describe the project's hosts
+Describe, install and run the project's hosts
 
 **Options**
 
@@ -545,7 +545,12 @@ Describe the project's hosts
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s host add](#autark8s-host-add)	 - Add a host's starter file to the topology
+* [autark8s host configure](#autark8s-host-configure)	 - Set up hosts as their files describe them, their drives included
+* [autark8s host install](#autark8s-host-install)	 - Install hosts from scratch, erasing every drive
 * [autark8s host pull](#autark8s-host-pull)	 - Replace a host file's hardware block with what its server has
+* [autark8s host reboot](#autark8s-host-reboot)	 - Reboot hosts one after another, unlocking each
+* [autark8s host unlock](#autark8s-host-unlock)	 - Unlock the encrypted root of rebooted hosts
+* [autark8s host update](#autark8s-host-update)	 - Update every package of hosts
 
 ## autark8s host add
 
@@ -554,6 +559,8 @@ Add a host's starter file to the topology
 **Synopsis**
 
 Writes `topology/hosts/<name>.yaml` with every CPU shared and no storage. Edit it to say which CPUs are exclusive and how the drives are used.
+
+It gives the host a random LUKS passphrase in `ansible/inventory/host_vars/<name>.sops.yaml`, encrypted to the admins' age keys by `.sops.yaml`, unless that file holds one; it never prints it.
 
 With `--read-hardware` it reads the server's memory, CPUs, uplink and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. The first time `ssh` meets the server it asks you to accept its host key and keeps it in `~/.ssh/known_hosts`, where the install checks it. Without it, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
 
@@ -587,7 +594,88 @@ autark8s host add <name> [flags]
 
 **SEE ALSO**
 
-* [autark8s host](#autark8s-host)	 - Describe the project's hosts
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+
+## autark8s host configure
+
+Set up hosts as their files describe them, their drives included
+
+**Synopsis**
+
+Installs each host's packages, makes its drives match its `storage` block, and sets up SSH, libvirt, the bridges and VLANs of its clusters, the firewall, the API proxy and the exporters. The dry run shows the storage plan first, what it would erase, resize and create, then what each role would change.
+
+Read the storage plan before applying: making the drives match can erase them. In a terminal it then asks; outside one it changes the hosts only with `--apply`.
+
+Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+
+```text
+autark8s host configure <host>... [-- <ansible-playbook args>] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host configure host-1 host-2
+  autark8s host configure host-1 -- --diff
+  autark8s host configure host-1 --apply
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for configure
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+
+## autark8s host install
+
+Install hosts from scratch, erasing every drive
+
+**Synopsis**
+
+Installs AlmaLinux on each host from whatever Linux it runs, its installed system or a provider's rescue system, as its host file describes it. **It erases every drive of the server.**
+
+The dry run prints, per host, the kickstart, the drives it would erase and what they hold, the VMs that run there, and what it found as refusals, warnings and information, and says which host gets its LUKS passphrase made, in `ansible/inventory/host_vars/<host>.sops.yaml`. In a terminal it then asks; outside one it installs only with `--apply`, which makes the missing passphrases and installs over running VMs. A host that is refused, or fails, leaves the others to finish.
+
+Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+
+```text
+autark8s host install <host>... [-- <ansible-playbook args>] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host install host-1
+  autark8s host install host-1 host-2 --apply
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for install
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 
 ## autark8s host pull
 
@@ -623,7 +711,122 @@ autark8s host pull <name> [flags]
 
 **SEE ALSO**
 
-* [autark8s host](#autark8s-host)	 - Describe the project's hosts
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+
+## autark8s host reboot
+
+Reboot hosts one after another, unlocking each
+
+**Synopsis**
+
+Reboots each host, unlocks its encrypted root with `autark8s host unlock`, and waits until it answers, before the next goes down. Every VM on a host stops while it reboots.
+
+The dry run lists, per host, the VMs that will stop. In a terminal it then asks; outside one it reboots only with `--apply`.
+
+Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+
+```text
+autark8s host reboot <host>... [-- <ansible-playbook args>] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host reboot host-1
+  autark8s host reboot host-1 host-2 --apply
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for reboot
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+
+## autark8s host unlock
+
+Unlock the encrypted root of rebooted hosts
+
+**Synopsis**
+
+Answers the passphrase prompt of each host's initramfs over SSH with `luks_passphrase` from `ansible/inventory/host_vars/<host>.sops.yaml`, one host after another. The passphrase is held in memory only, and is typed after the prompt appears: an initramfs that answers before it asks is waited for, up to a minute. It fails when the initramfs still asks for a passphrase afterwards.
+
+The host must answer with a key in `known_hosts`: a host with an unknown key gets no passphrase. Options after `--` go to `ssh` as they are.
+
+```text
+autark8s host unlock <host>... [-- <ssh options>] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host unlock host-1
+  autark8s host unlock host-1 host-2
+```
+
+**Options**
+
+```text
+  -h, --help   help for unlock
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+
+## autark8s host update
+
+Update every package of hosts
+
+**Synopsis**
+
+Updates every package on each host to the newest its repositories have. The dry run lists what would change; in a terminal it then asks, outside one it updates only with `--apply`.
+
+Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+
+```text
+autark8s host update <host>... [-- <ansible-playbook args>] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host update host-1
+  autark8s host update host-1 host-2 --apply
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for update
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 
 ## autark8s init
 

@@ -11,10 +11,10 @@ A host autark8s installs keeps its system on an encrypted drive. Someone who tak
 ## How a boot goes
 
 1. **The initramfs** starts: a small system the kernel runs from memory before the root is open. It brings the network up with the host's address and starts an SSH server (dracut-sshd) with the installed system's host key, so it answers as the host does.
-2. **It waits for the passphrase.** `autark8s-unlock <host>` sends it over SSH and prints `<ip>: passphrase accepted`.
+2. **It waits for the passphrase.** `autark8s host unlock <host>` sends it over SSH and prints `<ip>: passphrase accepted`.
 3. **The root opens,** the system starts from it, and its own SSH server takes over port 22 about a minute later.
 
-Nothing unlocks a host without a person: there is no key on the server or the network that opens the root. After every reboot, run `autark8s-unlock <host>`, or reboot with `autark8s-ansible reboot <host> --apply`, which unlocks for you.
+Nothing unlocks a host without a person: there is no key on the server or the network that opens the root. After every reboot, run `autark8s host unlock <host>`, or reboot with `autark8s host reboot <host> --apply`, which unlocks for you.
 
 ## Where to go next
 

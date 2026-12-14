@@ -87,28 +87,21 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 
    `--region` is a name of your choosing for where the server is, such as `fsn1.hetzner`; the nodes on the host get it as `topology.kubernetes.io/region`. The command reads the server over SSH as `root` and writes `topology/hosts/host-1.yaml` with its memory, its drives and every CPU shared, and no storage. Edit it to say which CPUs VMs may pin and how the drives are used. [Topology](project/topology.md) explains every field, and [describing a host](procedures/describe-a-host.md) has the steps.
 
-2. Give the host its disk passphrase:
+   It also gives the host its disk passphrase, in `ansible/inventory/host_vars/host-1.sops.yaml`, encrypted to the admins' age keys. Commit it: a lost passphrase loses the host's encrypted drives.
 
-   ```sh
-   autark8s-host-luks-init
-   ```
-
-   It writes `ansible/inventory/host_vars/<host>.sops.yaml`. Commit it: a lost passphrase loses the host's encrypted drives.
-
-3. Give the hosts their password for the ingest, once for all hosts. [Observability](capabilities/observability.md#the-hosts) has the command. With no observability cluster yet, set a random one: it goes into that cluster's `ingest-htpasswd` once you build it.
-4. Install the host and set it up:
+2. Give the hosts their password for the ingest, once for all hosts. [Observability](capabilities/observability.md#the-hosts) has the command. With no observability cluster yet, set a random one: it goes into that cluster's `ingest-htpasswd` once you build it.
+3. Install the host and set it up:
 
    ```sh
    mise run ansible-deps
-   autark8s-ansible install host-1
-   autark8s-ansible install host-1 --apply
-   autark8s-unlock host-1                  # with an encrypted root
+   autark8s host install host-1
+   autark8s host unlock host-1                  # with an encrypted root
    autark8s host pull host-1
-   autark8s-ansible host host-1 --apply
-   autark8s-ansible reboot host-1 --apply
+   autark8s host configure host-1
+   autark8s host reboot host-1
    ```
 
-   The first `install` is a dry run that prints what it would erase. **The real run erases every drive of the server.** With an encrypted root, the new system waits for its passphrase at every boot: `autark8s-unlock` gives it ([an encrypted root](concepts/encrypted-root.md)), and `reboot` unlocks for you. `host pull` compares the installed host with its file; commit what it changes. [Hosts](project/hosts.md) describes each playbook, and [Installing a host](procedures/install-a-host.md) the whole procedure.
+   Each of `install`, `configure` and `reboot` shows a dry run, then asks before it changes anything. The dry run of `install` prints what it would erase. **The real install erases every drive of the server.** With an encrypted root, the new system waits for its passphrase at every boot: `host unlock` gives it ([an encrypted root](concepts/encrypted-root.md)), and `host reboot` unlocks for you. `host pull` compares the installed host with its file; commit what it changes. [Hosts](project/hosts.md) describes each playbook, and [Installing a host](procedures/install-a-host.md) the whole procedure.
 
 ## 4. Describe a cluster
 
@@ -123,7 +116,7 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
    Then run the host's setup again: now that the cluster lists the host, it makes the cluster's bridge and, for a control plane, the API proxy the apply in step 6 goes through:
 
    ```sh
-   autark8s-ansible host host-1 --apply
+   autark8s host configure host-1
    ```
 
 2. Make the cluster's [Talos](concepts/talos-linux.md) folder, its key and its Talos secrets:

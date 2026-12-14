@@ -1,6 +1,6 @@
 # The install playbook refuses, or the install fails
 
-`autark8s-ansible install <host>` is the dry run: it reads the server, prints the plan with every refusal, warning and line of information, and changes nothing. Start there.
+`autark8s host install <host>` is the dry run: it reads the server, prints the plan with every refusal, warning and line of information, and changes nothing. Start there.
 
 ## Healthy
 
@@ -10,11 +10,11 @@
 
 ## A refusal
 
-The play lists every reason at once, and has changed nothing. Nothing overrides a refusal, `--yes` included. With several hosts named, a refused host leaves the others to be installed.
+The play lists every reason at once, and has changed nothing. Nothing overrides a refusal. With several hosts named, a refused host leaves the others to be installed.
 
 | The play says                                                                                                                        | Look at                                                                                                                                                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "No host is named"                                                                                                                   | Bare `ansible-playbook` was run with no `--limit`. `autark8s-ansible install <host>...` names the hosts                                                                                                                                                                                                                                                                 |
+| "No host is named"                                                                                                                   | Bare `ansible-playbook` was run with no `--limit`. `autark8s host install <host>...` names the hosts                                                                                                                                                                                                                                                                    |
 | `G2 running system`: "the kernel has kexec switched off", "loads no other kernel" or "has no kexec"                                  | `sysctl kernel.kexec_load_disabled kernel.kexec_load_limit_reboot` on the server. Neither can be set back while the system runs: boot the server again, or boot its rescue system; at Hetzner, `autark8s-robot host rescue <host> --reset --confirm <host>`                                                                                                             |
 | `G2 running system`: "`<tool>` isn't on the server"                                                                                  | The running system lacks `kexec`, `curl`, `cpio`, `sha256sum` or `ssh-keygen`, and has no `apt-get` or `dnf` to install it with. Install it there, or boot another system                                                                                                                                                                                               |
 | `G3 hardware`: a drive "isn't on the server", or a disk "isn't in the host file's hardware.drives"                                   | `ls -l /dev/disk/by-id/` on the server against `hardware.drives` in the host file. Every drive of the server is listed, and nothing else. A replaced drive has a new id. A disk that is the medium the running system booted from, such as a USB stick or virtual media, doesn't belong in the host file: boot the server from the network or its rescue system instead |
@@ -36,7 +36,7 @@ The play lists every reason at once, and has changed nothing. Nothing overrides 
 
 ## A halt for a warning
 
-"`<n>` VMs run on the server ...: the install ends them. Nothing was changed.": the real run stops for that host before any change. `virsh list` on the server shows the VMs, or `qm list` on Proxmox. Only QEMU's VMs are seen: no warning does not mean no VM of another hypervisor. Run the same command again with `--yes` to install all the same; the dry run shows the warning without halting.
+"`<n>` VMs run on the server ...: the install ends them. Nothing was changed.": the real run stops for that host before any change. `virsh list` on the server shows the VMs, or `qm list` on Proxmox. Only QEMU's VMs are seen: no warning does not mean no VM of another hypervisor. `autark8s host install` answers the warning with the yes after its dry run, or `--apply`, and installs over the VMs; the dry run shows the warning without halting. A bare `ansible-playbook` run halts unless `autark8s_yes` is set.
 
 ## The jump fails
 

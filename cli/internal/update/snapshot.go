@@ -53,9 +53,9 @@ var registered = Snapshots{
 }
 
 // commandRenames moves the command names in the files a project holds, from the names v0.1.0 ships to v0.2.0's:
-// the admin key checks in mise.toml's tasks, and the admin commands the header of autark8s.yaml names.
+// the admin key checks in mise.toml's tasks and its comment on ansible-deps, and the admin commands the header of autark8s.yaml names.
 var commandRenames = []Step{
-	RenameText{Path: miseFile, Pairs: [][2]string{{"admin check:ssh", "admin check --ssh"}, {"admin check:age", "admin check --age"}}},
+	RenameText{Path: miseFile, Pairs: [][2]string{{"admin check:ssh", "admin check --ssh"}, {"admin check:age", "admin check --age"}, {"which autark8s-ansible runs.", "which `autark8s host` runs."}}},
 	RenameText{Path: "autark8s.yaml", Pairs: [][2]string{{"admin add:ssh", "admin add --ssh"}, {"admin add:age", "admin add --age"}}},
 }
 

@@ -4,7 +4,7 @@ Connects a cluster's hosts through a vSwitch, a provider's private network betwe
 
 - **Needs:** each of the cluster's hosts has a host file ([describe-a-host.md](describe-a-host.md)) and is listed in `topology/clusters/<cluster>.yaml`.
 - **Leaves:** `topology/vswitches/<vswitch>.yaml` naming the cluster, every host of the cluster connected to the vSwitch, and, for a running cluster, its VMs on the vSwitch's bridge.
-- **A new cluster** stops after step 3: each host's bridge appears with its next `autark8s-ansible host <host> --apply`, before any VM exists. **A running cluster** also takes step 4, which moves its VMs off their old bridge, and is down for about a minute in it.
+- **A new cluster** stops after step 3: each host's bridge appears with its next `autark8s host configure <host> --apply`, before any VM exists. **A running cluster** also takes step 4, which moves its VMs off their old bridge, and is down for about a minute in it.
 
 Run every command from the repo root. `<cluster>` is the cluster, `<id>` its ID, `<vswitch>` the vSwitch and `<vlan>` its VLAN. [docs/project/topology.md](../project/topology.md#vswitchesnameyaml-one-per-vswitch) has every field of the file. What the `host` playbook does, step by step: [host](../reference/playbooks/host.md).
 
@@ -70,7 +70,7 @@ In the provider's panel or API, connect each host of the vSwitch's clusters to t
 
 ## 4. A running cluster's VMs
 
-1. **The new bridges:** `autark8s-ansible host <each host> --apply`.
+1. **The new bridges:** `autark8s host configure <each host> --apply`.
    - Expected: `br-vlan<vlan>` exists, with the port `vlan<vlan>` on the uplink, MTU 1400.
    - The old bridge, such as `br-local-<id>`, stays: the role keeps a bridge the topology dropped while VMs have ports on it, and only removes its addresses. It has none, so the running VMs and the forwarded API ports are untouched.
 2. **(person)** Tell the cluster's users that it goes down for a few minutes.
@@ -93,7 +93,7 @@ In the provider's panel or API, connect each host of the vSwitch's clusters to t
    - Expected: every node `Ready` and both DaemonSets rolled out. The workers showed `NotReady` for about a minute while their NICs moved; that is the downtime.
    - `kubectl -n kube-system exec <cilium pod> -c cilium-agent -- cilium-dbg status` shows WireGuard with one peer for each other node.
 
-6. **The old bridge:** `autark8s-ansible host <each host> --apply` deletes it, as no VM uses it any more. Without this, it stays, empty.
+6. **The old bridge:** `autark8s host configure <each host> --apply` deletes it, as no VM uses it any more. Without this, it stays, empty.
 7. **Public addresses,** when the cluster takes them from the vSwitch: `autark8s-prove-public-reply <cluster> <hostname>` prints `PASS` for each; [public-address-not-answering.md](../troubleshooting/public-address-not-answering.md) says what a healthy address looks like and how to read a capture.
 
 When it doesn't work: [cross-vswitch-connectivity.md](../troubleshooting/cross-vswitch-connectivity.md).

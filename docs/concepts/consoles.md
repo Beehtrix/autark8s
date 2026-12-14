@@ -34,4 +34,4 @@ A server shows its boot on a console, and asks there for what it needs from a pe
 
 - The install adds no `console=`, so the installer and the installed system use the screen. That suits a server whose console is a screen.
 - A server whose only console is a serial port needs `console=` added at install: [install-a-host.md](../procedures/install-a-host.md#1-a-system-to-start-from) shows how.
-- Either way, a host is unlocked over SSH with `autark8s-unlock`, so a normal boot needs no console. A console is how you see a boot that stops before SSH answers: [host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md).
+- Either way, a host is unlocked over SSH with `autark8s host unlock`, so a normal boot needs no console. A console is how you see a boot that stops before SSH answers: [host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md).

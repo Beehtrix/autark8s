@@ -1,6 +1,6 @@
 # A volume group, LUKS volume, mirror or libvirt pool is missing, or the storage plan refuses
 
-The host file's `storage` block says what a host's drives hold. `autark8s-ansible storage <host>` is the dry run: it reads the host, prints the plan that would make it match, and changes nothing. An empty `actions` list means the host matches.
+The host file's `storage` block says what a host's drives hold. `autark8s host configure <host>` shows the storage plan first in its dry run: it reads the host, prints the plan that would make it match, with `erases` for every action that loses data, and changes nothing. An empty `actions` list means the host matches.
 
 ## Healthy
 
@@ -77,14 +77,14 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 - Each drive has the same partitions, at the same numbers and sectors: 1 the EFI partition or, on BIOS, the BIOS boot partition, 2 `/boot`, 3 the root, then one per volume group on the array, named after it.
 - `/etc/mdadm.conf` holds the install's `ARRAY` lines, one per array it made, and one per volume group's array between `# BEGIN storage role` and `# END storage role`. `mdmonitor` is `active`.
 - The kernel command line has `rd.md.uuid=<the root's array>`, and the initramfs holds `mdraid`.
-- `autark8s-ansible storage <host>` plans nothing.
+- The storage plan of `autark8s host configure <host>` has no `actions`.
 
 **Degraded:** a drive failed, was removed from the arrays, isn't on the host any more, or is on it and blank, such as a new drive before the replacement procedure copies the partition table to it.
 
 - The arrays show `[U_]` or `[_U]`, and the alert `ArrayDegraded` fires.
 - The host keeps running from the other drive, and a reboot still reaches the unlock ([host-boot-and-unlock.md](host-boot-and-unlock.md)).
 - The plan's note says "the system array <name> isn't whole", naming a blank drive, and each array and what it has left.
-- `autark8s-ansible host <host> --apply` still runs through, unless the plan would change something on the system drives. That is a refusal that names each change and points at the procedure below, until the array is whole again. Such a change is:
+- `autark8s host configure <host> --apply` still runs through, unless the plan would change something on the system drives. That is a refusal that names each change and points at the procedure below, until the array is whole again. Such a change is:
   - a volume group on the system array added, removed, resized, or encrypted differently;
   - a stray partition on a system drive, which the plan would delete.
 - **A failing drive that still answers but reads badly** refuses the whole plan instead of holding it, and the `host` play stops at the storage role. The refusals say two tools disagree about a device on that drive, such as "wipefs finds a partition table (…) on /dev/<drive>, and sfdisk reads none", or "mdadm --detail of /dev/<array> names …, and mdadm --examine --scan names …". The device they name is on the failing drive. Nothing is changed while the plan refuses. Take its members out of the arrays (step 2 of the procedure), and have it swapped or wipe it: once the drive is gone or blank, the plan holds with its note and the play runs.
@@ -98,7 +98,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 
 ## Causes seen
 
-- **`degraded` after a reboot, with a volume group missing:** its LUKS volume didn't open. `journalctl -b -u "systemd-cryptsetup@*"` says why; the keyfile or its `crypttab` line is missing. `autark8s-ansible host <host> --apply` writes both again.
+- **`degraded` after a reboot, with a volume group missing:** its LUKS volume didn't open. `journalctl -b -u "systemd-cryptsetup@*"` says why; the keyfile or its `crypttab` line is missing. `autark8s host configure <host> --apply` writes both again.
 - **A host installed over an older install asks for the old volume's passphrase at boot:** see [host-boot-and-unlock.md](host-boot-and-unlock.md).
 
 ## Checking the passphrase stays off the host's disk
@@ -106,7 +106,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 A storage run sends the passphrase over SSH's input, never as a file. To see it on a run that formats a LUKS volume:
 
 ```
-autark8s-ansible storage <host> --apply -- -vvv > /tmp/storage-run.log 2>&1
+autark8s host configure <host> --apply -- -vvv > /tmp/storage-run.log 2>&1
 grep -c 'AnsiballZ_' /tmp/storage-run.log
 rm /tmp/storage-run.log
 ```
