@@ -105,73 +105,47 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 
 ## 4. Describe a cluster
 
-1. Write the cluster's file:
-
-   ```sh
-   autark8s add cluster:topology <cluster> --host host-1 --api-hostname k8s.<cluster>.<DNS_DOMAIN>
-   ```
-
-   `<DNS_DOMAIN>` is the domain you set in step 1.3. The cluster starts with one control plane node on the first host. Edit `topology/clusters/<cluster>.yaml` to add nodes, node pools and data disks ([Topology](project/topology.md)). A cluster on several hosts, or with public addresses, also needs a [vSwitch](concepts/networks.md): [putting a cluster on a vSwitch](procedures/put-a-cluster-on-a-vswitch.md).
-
-   Then run the host's setup again: now that the cluster lists the host, it makes the cluster's bridge and, for a control plane, the API proxy the apply in step 6 goes through:
-
-   ```sh
-   autark8s host configure host-1
-   ```
-
-2. Make the cluster's [Talos](concepts/talos-linux.md) folder, its key and its Talos secrets:
-
-   ```sh
-   autark8s add cluster:talos <cluster>
-   autark8s-cluster-key-init <cluster>
-   autark8s-talos-secrets-init <cluster>
-   ```
-
-   The cluster's key lets it decrypt its own secrets and nobody else's. [Talos](project/talos.md) covers the folder, patches of the machine configs, and sign-in to the API through your identity provider.
-
-3. Make the cluster's OpenTofu root:
-
-   ```sh
-   autark8s state set --bucket <bucket> --endpoint <https URL> --region <region>
-   ```
-
-   Then the root, with the DNS provider that holds your zone, and a file for that provider's credentials:
+1. Add the cluster: its topology, Talos, OpenTofu and Kubernetes folders, its keys and its secrets, in one command. Name the DNS provider that holds your zone and the S3-compatible bucket that keeps the cluster's OpenTofu state:
 
    <!-- tabs -->
 
    **Route 53** (default)
 
    ```sh
-   autark8s add cluster:tofu <cluster> --dns route53 --dns-zone-id <zone ID>
-   autark8s-secret-skeleton tofu/clusters/<cluster>/dns.sops.yaml access_key_id secret_access_key
+   autark8s cluster add <cluster> --host host-1 --api-hostname k8s.<cluster>.<DNS_DOMAIN> \
+     --dns route53 --dns-zone-id <zone ID> \
+     --state-s3-bucket <bucket> --state-s3-endpoint <https URL> --state-s3-region <region>
    ```
 
    **Azure DNS**
 
    ```sh
-   autark8s add cluster:tofu <cluster> --dns azure-dns --dns-zone <zone> --dns-resource-group <resource group>
-   autark8s-secret-skeleton tofu/clusters/<cluster>/dns.sops.yaml tenant_id subscription_id client_id client_secret
+   autark8s cluster add <cluster> --host host-1 --api-hostname k8s.<cluster>.<DNS_DOMAIN> \
+     --dns azure-dns --dns-zone <zone> --dns-resource-group <resource group> \
+     --state-s3-bucket <bucket> --state-s3-endpoint <https URL> --state-s3-region <region>
    ```
 
    <!-- /tabs -->
 
-   Then the state's passphrase, and the bucket's keys if your store needs them:
+   `<DNS_DOMAIN>` is the domain you set in step 1.3. In a terminal, `cluster add` asks for what you leave out. The first cluster's bucket becomes the project's default, `state.default` in `autark8s.yaml`, so the next cluster needs no `--state-s3-*` flags.
+
+   The cluster starts with one control plane node on the first host. Edit `topology/clusters/<cluster>.yaml` to add nodes, node pools and data disks ([Topology](project/topology.md)). A cluster on several hosts, or with public addresses, also needs a [vSwitch](concepts/networks.md): [putting a cluster on a vSwitch](procedures/put-a-cluster-on-a-vswitch.md).
+
+   `cluster add` makes the cluster's age key, which lets it decrypt its own secrets and nobody else's, its [Talos](concepts/talos-linux.md) secrets, the passphrase that encrypts its OpenTofu state, and its Flux deploy key, each encrypted to the admins. Commit them: **a lost passphrase loses the state**. It takes the CLI's own release of the modules and the platform; `--modules` and `--tag` pick another. [Talos](project/talos.md) and [OpenTofu](project/opentofu.md) describe the folders.
+
+2. Fill in the credentials it left empty, with the `sops edit` commands it prints: the DNS provider's in `dns.sops.yaml`, and the bucket's in `backend.sops.yaml` ([the credentials](project/opentofu.md#the-credentials)). A store that needs no keys needs no `backend.sops.yaml`: delete it. `mise run check` fails on a value left empty.
+
+3. Run the host's setup again: now that the cluster lists the host, it makes the cluster's bridge and, for a control plane, the API proxy the apply in step 6 goes through:
 
    ```sh
-   autark8s-tofu-state-init <cluster>
-   autark8s-secret-skeleton tofu/clusters/<cluster>/backend.sops.yaml access_key_id secret_access_key
+   autark8s host configure host-1
    ```
-
-   Fill in each `autark8s-secret-skeleton` file with the `sops edit` command it prints ([the credentials](project/opentofu.md#the-credentials)).
-
-   `add cluster:tofu` takes the CLI's own release of the modules; `--modules` picks another. `state set` is once per project. `autark8s-tofu-state-init` makes the passphrase that encrypts the cluster's state: commit `state.sops.yaml`, because **a lost passphrase loses the state**. [OpenTofu](project/opentofu.md) has the bucket's and the DNS provider's credentials, and other DNS providers.
 
 ## 5. Say what the cluster runs
 
-1. Make the cluster's Kubernetes folder, pinned to the CLI's own release of the platform (`--tag` picks another):
+1. Write the cluster's variables into the Kubernetes folder `cluster add` made:
 
    ```sh
-   autark8s add cluster:kubernetes <cluster>
    autark8s-render-cluster-vars <cluster>
    ```
 
@@ -215,13 +189,7 @@ The wrapper decrypts the state's passphrase and the bucket's keys, and mints a s
 
 Flux can't install itself, and nothing schedules on a new cluster until it has a network. The bootstrap does what comes in between, once per cluster.
 
-1. Make the cluster's deploy key, and add the public key it prints to your GitHub repository (Settings, Deploy keys), read-only, with the title `flux-<cluster>`:
-
-   ```sh
-   autark8s-deploy-key-init <cluster>
-   ```
-
-   Commit `talos/<cluster>/bootstrap.sops.yaml`.
+1. Add the cluster's deploy key to your GitHub repository (Settings, Deploy keys), read-only, with the title `flux-<cluster>`. `cluster add` printed its public key; it is also in plain text in `talos/<cluster>/bootstrap.sops.yaml`, as `flux_deploy_key_pub_unencrypted`.
 
 2. Run the bootstrap:
 

@@ -74,6 +74,17 @@ type Cluster struct {
 // ReadCluster reads the topology file of the cluster in the project at root.
 func ReadCluster(root, cluster string) (Cluster, error) {
 	path := ClusterFile(root, cluster)
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return Cluster{}, fmt.Errorf("the project has no cluster %s (%s)", cluster, path)
+	} else if err != nil {
+		return Cluster{}, err
+	}
+	return ParseCluster(path, raw)
+}
+
+// ParseCluster reads a cluster's topology file from raw, the content of the file at path.
+func ParseCluster(path string, raw []byte) (Cluster, error) {
 	var file struct {
 		Name      string `yaml:"name"`
 		ID        int    `yaml:"id"`
@@ -83,10 +94,8 @@ func ReadCluster(root, cluster string) (Cluster, error) {
 			} `yaml:"nodes"`
 		} `yaml:"node_pools"`
 	}
-	if err := read(path, &file); errors.Is(err, os.ErrNotExist) {
-		return Cluster{}, fmt.Errorf("the project has no cluster %s (%s)", cluster, path)
-	} else if err != nil {
-		return Cluster{}, err
+	if err := yaml.Unmarshal(raw, &file); err != nil {
+		return Cluster{}, fmt.Errorf("%s: %w", path, err)
 	}
 	c := Cluster{Name: file.Name, ID: file.ID, Pools: make([]string, 0, len(file.NodePools))}
 	for pool, p := range file.NodePools {

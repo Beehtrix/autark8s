@@ -38,10 +38,6 @@ autark8s-host-capacity
 autark8s-prove-mirror
 autark8s-hetzner-auction-watch
 ## A cluster'"'"'s keys and secrets
-autark8s-cluster-key-init
-autark8s-talos-secrets-init
-autark8s-tofu-state-init
-autark8s-deploy-key-init
 autark8s-kubernetes-ca
 autark8s-secret-skeleton
 ## Creating a cluster

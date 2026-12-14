@@ -89,7 +89,7 @@ mise run ansible-deps
    ```
 
 2. Send its public key, and your SSH public key, to an admin.
-3. The admin adds them as [adding an admin](../procedures/add-an-admin.md) says: both keys under `admins` in `autark8s.yaml` with `autark8s admin`, which rewrites `.sops.yaml`, then `sops updatekeys` on every encrypted file.
+3. The admin adds them as [adding an admin](../procedures/add-an-admin.md) says: both keys under `admins` in `autark8s.yaml` with `autark8s admin add`, which rewrites `.sops.yaml` and re-encrypts every secrets file to the new list.
 
 ## 5. A folder in memory (admin)
 

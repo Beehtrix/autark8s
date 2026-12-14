@@ -160,60 +160,6 @@ Its guide: [autark8s-hetzner-auction-watch](autark8s-hetzner-auction-watch.md).
 
 ## A cluster's keys and secrets
 
-### autark8s-cluster-key-init
-
-```sh
-autark8s-cluster-key-init <cluster>
-```
-
-Creates the cluster's age key and stores it in `talos/<cluster>/bootstrap.sops.yaml`,
-encrypted to admins only, as `cluster_age_key` and `cluster_age_recipient`.
-Adds the recipient to the project with `autark8s cluster add:age`; without the autark8s CLI
-installed, prints that command.
-
-Refuses if the file already exists. The plaintext key exists only on tmpfs,
-and only while the script runs.
-
-### autark8s-talos-secrets-init
-
-```sh
-autark8s-talos-secrets-init <cluster>
-```
-
-Generates the cluster's Talos secrets bundle (`talosctl gen secrets`) for the
-Talos contract in `topology/clusters/<cluster>.yaml`, and stores it in
-`talos/<cluster>/secrets.sops.yaml`, encrypted to admins, and the public
-Kubernetes CA certificate in `talos/<cluster>/kubernetes-ca.crt`.
-
-Refuses if the secrets file already exists. The plaintext exists only on
-tmpfs, and only while the script runs.
-
-### autark8s-tofu-state-init
-
-```sh
-autark8s-tofu-state-init <cluster>
-```
-
-Creates `tofu/clusters/<cluster>/state.sops.yaml` with a random `passphrase`,
-encrypted by the rules in `.sops.yaml`. `autark8s-tofu` encrypts the cluster's
-state and plans with it. It refuses to replace the file: with the passphrase
-lost, the state can't be read. Plain text goes to `sops` on its standard input,
-never to a file.
-
-### autark8s-deploy-key-init
-
-```sh
-autark8s-deploy-key-init <cluster>
-```
-
-Creates the cluster's Flux deploy key (ed25519) and stores it as
-`flux_deploy_key` in `talos/<cluster>/bootstrap.sops.yaml`, encrypted to
-admins, with its public half in plain text as `flux_deploy_key_pub_unencrypted`.
-Prints the public key: add it to the GitHub repo as a READ-ONLY deploy key.
-
-Refuses if the cluster already has one. The private key exists only on tmpfs,
-and only while the script runs.
-
 ### autark8s-kubernetes-ca
 
 ```sh

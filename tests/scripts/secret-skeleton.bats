@@ -44,7 +44,7 @@ setup() {
   "$repo/autark8s-tools/bin/autark8s-secret-skeleton" --secret my-app/db kubernetes/ci/apps/my-app/db.sops.yaml password
   run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only sops-encrypted
   [ "$status" -eq 1 ]
-  [[ "$output" == *"db.sops.yaml: stringData.password is not encrypted"* ]]
+  [[ "$output" == *"db.sops.yaml: stringData.password is empty: fill it in with sops edit kubernetes/ci/apps/my-app/db.sops.yaml"* ]]
 }
 
 @test "refuses a file that exists, and leaves it as it is" {

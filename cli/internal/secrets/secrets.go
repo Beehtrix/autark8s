@@ -10,9 +10,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,18 +24,12 @@ const sopsConfig = ".sops.yaml"
 // Encrypt returns plain, a YAML document, encrypted by the rule of the project's .sops.yaml that matches rel, the
 // path it will have in the project at root.
 func Encrypt(root, rel string, plain []byte) ([]byte, error) {
-	out, err := run(root, plain, "sops", "--config", filepath.Join(root, sopsConfig), "encrypt",
+	out, err := run(ToolEnv(root), root, plain, "sops", "--config", filepath.Join(root, sopsConfig), "encrypt",
 		"--filename-override", filepath.ToSlash(rel), "--input-type", "yaml", "--output-type", "yaml", "/dev/stdin")
 	if err != nil {
 		return nil, fmt.Errorf("encrypt %s: %w", rel, err)
 	}
 	return out, nil
-}
-
-// UpdateKeys re-encrypts the file at rel, in the project at root, to the recipients its rule now names.
-func UpdateKeys(root, rel string) error {
-	_, err := run(root, nil, "sops", "--config", filepath.Join(root, sopsConfig), "updatekeys", "-y", filepath.ToSlash(rel))
-	return err
 }
 
 // Set sets key, at the top of the encrypted file at rel in the project at root, to value; the value reaches sops on stdin.
@@ -48,7 +42,7 @@ func Set(root, rel, key, value string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := run(root, quoted, "sops", "--config", filepath.Join(root, sopsConfig), "set", "--value-stdin", filepath.ToSlash(rel), string(path)); err != nil {
+	if _, err := run(ToolEnv(root), root, quoted, "sops", "--config", filepath.Join(root, sopsConfig), "set", "--value-stdin", filepath.ToSlash(rel), string(path)); err != nil {
 		return fmt.Errorf("set %s in %s: %w", key, rel, err)
 	}
 	return nil
@@ -60,17 +54,25 @@ type Failure struct {
 	Err  error
 }
 
-// ReEncrypt re-encrypts every secrets file of the project at root to the recipients .sops.yaml names. It returns
-// the files it re-encrypted and those it could not, each relative to root and in order.
-func ReEncrypt(root string) ([]string, []Failure, error) {
+// ReEncrypt re-encrypts every secrets file git lists in the project at root, tracked or not yet added, to the
+// recipients .sops.yaml names. With newDataKey, each file also gets a new data key, so a recipient taken off can't
+// read it with the key it had. It returns the files it re-encrypted and those it could not, relative to root and in
+// order.
+func ReEncrypt(root string, newDataKey bool) ([]string, []Failure, error) {
 	files, err := secretFiles(root)
 	if err != nil {
 		return nil, nil, err
 	}
+	env := ToolEnv(root)
+	config := filepath.Join(root, sopsConfig)
 	var done []string
 	var failed []Failure
 	for _, rel := range files {
-		if err := UpdateKeys(root, rel); err != nil {
+		_, err := run(env, root, nil, "sops", "--config", config, "updatekeys", "-y", rel)
+		if err == nil && newDataKey {
+			_, err = run(env, root, nil, "sops", "--config", config, "rotate", "-i", rel)
+		}
+		if err != nil {
 			failed = append(failed, Failure{rel, err})
 			continue
 		}
@@ -79,33 +81,30 @@ func ReEncrypt(root string) ([]string, []Failure, error) {
 	return done, failed, nil
 }
 
-// secretFiles lists the project's *.sops.yaml files, relative to root and sorted, outside hidden folders.
+// secretFiles lists the *.sops.yaml files git knows in the project at root, tracked or untracked but not ignored,
+// relative to root and sorted.
 func secretFiles(root string) ([]string, error) {
+	out, err := exec.Command("git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+		"--", "*.sops.yaml", "*.sops.yml").Output()
+	if err != nil {
+		return nil, fmt.Errorf("list the secrets files with git in %s: %w", root, err)
+	}
 	var files []string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() && path != root && strings.HasPrefix(d.Name(), ".") {
-			return filepath.SkipDir
-		}
-		if !d.IsDir() && d.Name() != sopsConfig && (strings.HasSuffix(d.Name(), ".sops.yaml") || strings.HasSuffix(d.Name(), ".sops.yml")) {
-			rel, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
+	for _, rel := range strings.Split(string(out), "\x00") {
+		if rel != "" && path.Base(rel) != sopsConfig {
+			if _, err := os.Stat(filepath.Join(root, rel)); err == nil {
+				files = append(files, rel)
 			}
-			files = append(files, rel)
 		}
-		return nil
-	})
+	}
 	slices.Sort(files)
-	return files, err
+	return files, nil
 }
 
-// run runs a tool in the project at root with stdin, returning its stdout; its stderr is in the error.
-func run(root string, stdin []byte, name string, args ...string) ([]byte, error) {
+// run runs a tool with env in the project at root with stdin, returning its stdout; its stderr is in the error.
+func run(env []string, root string, stdin []byte, name string, args ...string) ([]byte, error) {
 	cmd := exec.Command(name, args...)
-	cmd.Dir, cmd.Env = root, ToolEnv(root)
+	cmd.Dir, cmd.Env = root, env
 	cmd.Stdin = bytes.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

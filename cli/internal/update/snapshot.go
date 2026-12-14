@@ -53,10 +53,17 @@ var registered = Snapshots{
 }
 
 // commandRenames moves the command names in the files a project holds, from the names v0.1.0 ships to v0.2.0's:
-// the admin key checks in mise.toml's tasks and its comment on ansible-deps, and the admin commands the header of autark8s.yaml names.
+// the admin key checks in mise.toml's tasks and its comment on ansible-deps, and the commands the header of autark8s.yaml names; then it moves the
+// state bucket under state.default.s3.
 var commandRenames = []Step{
 	RenameText{Path: miseFile, Pairs: [][2]string{{"admin check:ssh", "admin check --ssh"}, {"admin check:age", "admin check --age"}, {"which autark8s-ansible runs.", "which `autark8s host` runs."}}},
-	RenameText{Path: "autark8s.yaml", Pairs: [][2]string{{"admin add:ssh", "admin add --ssh"}, {"admin add:age", "admin add --age"}}},
+	RenameText{Path: projectFile, Pairs: [][2]string{
+		{"admin add:ssh", "admin add --ssh"}, {"admin add:age", "admin add --age"},
+		{"# state: the S3-compatible bucket that holds every cluster's OpenTofu state; `autark8s state set` sets it.",
+			"# state.default.s3: the S3-compatible bucket a new cluster keeps its OpenTofu state in, unless `autark8s cluster add` is given another; the first cluster sets it."},
+		{"`autark8s cluster add:age` sets it", "`autark8s cluster add` sets it"},
+	}},
+	StateDefault{},
 }
 
 // releaseAgeExcludes exempts the release's own tools from mise's minimum release age, as v0.1.0's init writes it.

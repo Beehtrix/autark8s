@@ -52,3 +52,13 @@ module() {
   [ "$status" -eq 2 ]
   [[ $output == *usage* ]]
 }
+
+@test "leaves out the packages under the module's tests folder, from the table and the total" {
+  module m example.com/m
+  mkdir -p m/tests/live
+  printf 'package main\n\nfunc main() { println(1) }\n' >m/tests/live/main.go
+  run "$repo/scripts/go-coverage" m
+  [ "$status" -eq 0 ]
+  [[ $output != *'| `tests/live`'* ]]
+  [[ $output == *'| **Total** | **3** | **2** | **66.7%** |'* ]]
+}

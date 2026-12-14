@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/secrets"
 )
 
 // Path is path relative to the project's root, with forward slashes; path itself when it is not under root.
@@ -46,16 +47,39 @@ func Passphrase(w io.Writer, root string, p project.Passphrase) {
 	}
 }
 
-// SOPS prints what a rewrite of the SOPS configuration did, and what a person does next.
-func SOPS(w io.Writer, change project.SOPSChange) {
+// SOPS prints what a rewrite of the SOPS configuration of the project at root did. When it changed a rule's
+// recipients, it re-encrypts every secret to them, with a new data key when newDataKey is set, and fails naming
+// each file it could not.
+func SOPS(w io.Writer, root string, change project.SOPSChange, newDataKey bool) error {
 	switch change {
 	case project.SOPSUnchanged:
 		fmt.Fprintf(w, "%s is current\n", project.SOPSFile)
+		return nil
 	case project.SOPSRewritten:
 		fmt.Fprintf(w, "wrote %s: every path keeps its recipients, so no secret needs re-encrypting\n", project.SOPSFile)
-	default:
-		fmt.Fprintf(w, "wrote %s\n", project.SOPSFile)
-		fmt.Fprintln(w, "next: re-encrypt every secret to the new recipients, as an admin who can decrypt them:")
-		fmt.Fprintln(w, "  git ls-files -z '*.sops.yaml' ':!:.sops.yaml' | xargs -0 -n1 sops updatekeys -y")
+		return nil
 	}
+	fmt.Fprintf(w, "wrote %s\n", project.SOPSFile)
+	done, failed, err := secrets.ReEncrypt(root, newDataKey)
+	if err != nil {
+		return err
+	}
+	for _, path := range done {
+		fmt.Fprintf(w, "re-encrypted %s\n", filepath.ToSlash(path))
+	}
+	if len(failed) == 0 {
+		return nil
+	}
+	for _, f := range failed {
+		fmt.Fprintf(w, "could not re-encrypt %s: %v\n", filepath.ToSlash(f.Path), f.Err)
+	}
+	fmt.Fprintln(w, "next: re-encrypt them as an admin who can decrypt them:")
+	for _, f := range failed {
+		fix := "sops updatekeys -y " + filepath.ToSlash(f.Path)
+		if newDataKey {
+			fix += " && sops rotate -i " + filepath.ToSlash(f.Path)
+		}
+		fmt.Fprintf(w, "  %s\n", fix)
+	}
+	return fmt.Errorf("could not re-encrypt %d file(s)", len(failed))
 }

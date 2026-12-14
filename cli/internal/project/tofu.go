@@ -8,14 +8,11 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"text/template"
-
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 //go:embed tofu/*.tmpl
@@ -36,10 +33,9 @@ var (
 type TofuRoot struct {
 	Cluster string
 	// Modules is where the autark8s modules are: an oci:// address of the module package, or a folder.
-	Modules       string
-	StateBucket   string
-	StateRegion   string
-	StateEndpoint string
+	Modules string
+	// State is where the cluster's state is kept.
+	State StateBackend
 	// DNS is the provider that holds the cluster's records, one of DNSProviders; empty writes no dns.tf.
 	DNS string
 	// DNSZoneID is the Route 53 hosted zone's ID; DNSZone and DNSResourceGroup are the Azure DNS zone's
@@ -96,62 +92,37 @@ func (t TofuRoot) validate() error {
 	case t.DNSResourceGroup != "" && !resourceGroupPattern.MatchString(t.DNSResourceGroup):
 		return fmt.Errorf("resource group %q is not a resource group's name", t.DNSResourceGroup)
 	}
-	if err := (stateLocation{t.StateBucket, t.StateRegion, t.StateEndpoint}).validate(); err != nil {
+	if err := t.State.validate(); err != nil {
 		return fmt.Errorf("state %w", err)
 	}
 	return nil
 }
 
-// AddClusterTofu writes the cluster's OpenTofu root into the project at root: the state's backend,
-// a libvirt provider per host, the autark8s modules, and dns.tf when a DNS provider is named. A state field left empty comes from the
-// project file. The cluster must be in the topology, and no file of the root may exist.
-func AddClusterTofu(root string, t TofuRoot) ([]string, error) {
-	settings, err := ReadSettings(root)
-	if err != nil {
-		return nil, err
-	}
-	for _, f := range []struct {
-		value         *string
-		setting, name string
-	}{
-		{&t.StateBucket, settings.State.Bucket, "bucket"},
-		{&t.StateRegion, settings.State.Region, "region"},
-		{&t.StateEndpoint, settings.State.Endpoint, "endpoint"},
-	} {
-		if *f.value == "" {
-			*f.value = f.setting
-		}
-		if *f.value == "" {
-			return nil, fmt.Errorf("no state %s: set state.%s in %s or pass --state-%s", f.name, f.name, File, f.name)
-		}
-	}
+// rootFiles are the cluster's OpenTofu root: the state's backend, a libvirt provider per host, the autark8s
+// modules, and dns.tf when a DNS provider is named.
+func (t TofuRoot) rootFiles(root string) ([]file, error) {
 	if err := t.validate(); err != nil {
 		return nil, err
 	}
-	if _, err := topology.ReadCluster(root, t.Cluster); err != nil {
-		return nil, err
-	}
 	dir := filepath.Join(root, "tofu", "clusters", t.Cluster)
-	contents := map[string][]byte{}
+	var files []file
 	for _, f := range t.files() {
-		name := f[0]
-		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-			return nil, fmt.Errorf("%s: %w", filepath.Join(dir, name), ErrExists)
-		}
 		var out bytes.Buffer
 		if err := tofuTemplates.ExecuteTemplate(&out, f[1], t); err != nil {
 			return nil, err
 		}
-		contents[name] = out.Bytes()
+		files = append(files, file{filepath.Join(dir, f[0]), out.Bytes()})
 	}
-	paths := make([]string, 0, len(contents))
-	for _, f := range t.files() {
-		name := f[0]
-		path := filepath.Join(dir, name)
-		if err := writeNew(path, contents[name]); err != nil {
-			return paths, err
-		}
-		paths = append(paths, path)
-	}
-	return paths, nil
+	return files, nil
+}
+
+// dnsCredentials names the keys of a root's dns.sops.yaml, by DNS provider, as its dns.tf reads them.
+var dnsCredentials = map[string][]string{
+	"route53":   {"access_key_id", "secret_access_key"},
+	"azure-dns": {"tenant_id", "subscription_id", "client_id", "client_secret"},
+}
+
+// backendCredentials names the keys of a root's backend.sops.yaml, by state backend.
+var backendCredentials = map[string][]string{
+	"s3": {"access_key_id", "secret_access_key"},
 }

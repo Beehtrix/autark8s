@@ -36,7 +36,6 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s sops](#autark8s-sops)	 - Manage the project's SOPS configuration
-* [autark8s state](#autark8s-state)	 - Manage where the clusters' OpenTofu state is kept
 * [autark8s update](#autark8s-update)	 - Move the project to a newer release of autark8s
 * [autark8s vswitch](#autark8s-vswitch)	 - Manage the project's vSwitches
 
@@ -59,177 +58,7 @@ Add a part to the project
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
-* [autark8s add cluster:kubernetes](#autark8s-add-clusterkubernetes)	 - Add a cluster's folder under kubernetes/
-* [autark8s add cluster:talos](#autark8s-add-clustertalos)	 - Add a cluster's folder for its Talos machine config patches
-* [autark8s add cluster:tofu](#autark8s-add-clustertofu)	 - Add a cluster's OpenTofu root
-* [autark8s add cluster:topology](#autark8s-add-clustertopology)	 - Add a cluster's starter file to the topology
 * [autark8s add component](#autark8s-add-component)	 - Add an optional part of the platform to a cluster
-
-## autark8s add cluster:kubernetes
-
-Add a cluster's folder under kubernetes/
-
-**Synopsis**
-
-Writes `kubernetes/<name>/`: the cluster's Flux entry, `<name>.autark8s.yaml` with the platform's release, and `controllers/`, `configs/` and `apps/` with the parts every cluster runs. The cluster must be in the topology.
-
-`cluster-vars.yaml` and `lb-pools.yaml` are not written: `autark8s-render-cluster-vars` makes them.
-
-```text
-autark8s add cluster:kubernetes <name> [flags]
-```
-
-**Examples**
-
-```text
-  autark8s add cluster:kubernetes production
-  autark8s add cluster:kubernetes production --tag @AUTARK8S_TAG@
-```
-
-**Options**
-
-```text
-      --artifact string   the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io
-      --digest string     the release's digest (sha256:...), to pin it
-  -h, --help              help for cluster:kubernetes
-      --insecure          the registry has no TLS
-      --tag string        the release's tag; by default this CLI's
-```
-
-**Options inherited from parent commands**
-
-```text
-      --project string   a folder inside the project to work on (default ".")
-```
-
-**SEE ALSO**
-
-* [autark8s add](#autark8s-add)	 - Add a part to the project
-
-## autark8s add cluster:talos
-
-Add a cluster's folder for its Talos machine config patches
-
-**Synopsis**
-
-Writes `talos/<name>/patches/`, with an empty folder for each place a patch of the cluster can go: `all`, `controlplane`, `worker`, one per node pool of the topology, and `nodes`. The cluster must be in the topology.
-
-The cluster's secrets are not written: the command names the scripts that make them.
-
-```text
-autark8s add cluster:talos <name> [flags]
-```
-
-**Examples**
-
-```text
-  autark8s add cluster:talos production
-```
-
-**Options**
-
-```text
-  -h, --help   help for cluster:talos
-```
-
-**Options inherited from parent commands**
-
-```text
-      --project string   a folder inside the project to work on (default ".")
-```
-
-**SEE ALSO**
-
-* [autark8s add](#autark8s-add)	 - Add a part to the project
-
-## autark8s add cluster:tofu
-
-Add a cluster's OpenTofu root
-
-**Synopsis**
-
-Writes `tofu/clusters/<name>/`: the state's backend, a libvirt provider per host of the cluster, and the autark8s modules. The cluster must be in the topology.
-
-Without `--modules` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it reads the digest the tag names, verifies its signature with `cosign` as `autark8s update` does, and writes the sources by `?digest=`: OpenTofu then fetches only what was verified. A folder, a mirror or a `?digest=` is written as given.
-
-With `--dns` it also writes `dns.tf`, which creates the cluster's records at that provider from the credentials in the root's `dns.sops.yaml`; without it the root only outputs the records.
-
-```text
-autark8s add cluster:tofu <name> [flags]
-```
-
-**Examples**
-
-```text
-  autark8s add cluster:tofu production
-  autark8s add cluster:tofu ci --modules "oci://ghcr.io/a-h-i/autark8s/tofu?tag=@AUTARK8S_TAG@" --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ
-```
-
-**Options**
-
-```text
-      --dns string                  the DNS provider that holds the cluster's records: route53 or azure-dns; without it the root only outputs the records
-      --dns-resource-group string   with --dns azure-dns: the zone's resource group, written as the default of dns_resource_group
-      --dns-zone string             with --dns azure-dns: the zone's name, written as the default of dns_zone_name
-      --dns-zone-id string          with --dns route53: the hosted zone's ID, written as the default of dns_zone_id
-  -h, --help                        help for cluster:tofu
-      --modules string              where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder; by default this CLI's release, on ghcr.io
-      --state-bucket string         the S3-compatible bucket that holds the state (default: state.bucket in autark8s.yaml)
-      --state-endpoint string       the https URL of the bucket's S3 endpoint (default: state.endpoint)
-      --state-region string         the bucket's region (default: state.region)
-```
-
-**Options inherited from parent commands**
-
-```text
-      --project string   a folder inside the project to work on (default ".")
-```
-
-**SEE ALSO**
-
-* [autark8s add](#autark8s-add)	 - Add a part to the project
-
-## autark8s add cluster:topology
-
-Add a cluster's starter file to the topology
-
-**Synopsis**
-
-Writes `topology/clusters/<name>.yaml` with one control plane node on the first host. Edit it to add nodes and pools.
-
-```text
-autark8s add cluster:topology <name> [flags]
-```
-
-**Examples**
-
-```text
-  autark8s add cluster:topology production --host xeon-w2145 --host ryzen-8700 --host epyc-7502 --api-hostname k8s.production.infra.example.com
-  autark8s add cluster:topology ci --host xeon-w2145 --api-hostname k8s.ci.infra.example.com
-```
-
-**Options**
-
-```text
-      --api-hostname string         the DNS name of the cluster's API
-      --data string                 the data the cluster may hold: internal or customer (default "internal")
-  -h, --help                        help for cluster:topology
-      --host strings                a host the cluster may run VMs on; repeat it, the first gets the control plane node
-      --id int                      the cluster's ID, 1 to 127 (default: the lowest no cluster has)
-      --kubernetes-version string   the Kubernetes version (default "v1.37.3")
-      --storage-pool string         the first host's volume group for the node's disk (default "vms")
-      --talos-version string        the Talos version (default "v1.14.7")
-```
-
-**Options inherited from parent commands**
-
-```text
-      --project string   a folder inside the project to work on (default ".")
-```
-
-**SEE ALSO**
-
-* [autark8s add](#autark8s-add)	 - Add a part to the project
 
 ## autark8s add component
 
@@ -325,7 +154,7 @@ Sets `admins.<name>.ssh_key` and `admins.<name>.age_key` in `autark8s.yaml`, as 
 
 `--ssh` takes the key itself, as a `.pub` file holds it, or the path of that file: a path that does not end in `.pub` gets it, so the private key is never read. The key's comment is dropped; the name says whose it is. An admin has one key of each kind: a second key of the same person gets a name of its own.
 
-`--age` takes the admin's age recipient, the public key `age-keygen -y` prints. The secrets that exist are re-encrypted by a person, with the command this prints.
+`--age` takes the admin's age recipient, the public key `age-keygen -y` prints. The secrets that exist are re-encrypted to it, with the age key of the admin who runs the command; a file that admin cannot decrypt is named, with the command to re-encrypt it.
 
 In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.
 
@@ -401,7 +230,7 @@ Remove an admin from the project
 
 **Synopsis**
 
-Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, and rewrites `.sops.yaml` when the admin had an age key. The last admin with an age key is not removed.
+Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, and rewrites `.sops.yaml` and re-encrypts every secret without the admin's key, with a new data key, when the admin had one. The last admin with an age key is not removed.
 
 ```text
 autark8s admin remove <name> [flags]
@@ -448,32 +277,61 @@ Manage a cluster's settings in the project
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
-* [autark8s cluster add:age](#autark8s-cluster-addage)	 - Let a cluster decrypt its own secrets
+* [autark8s cluster add](#autark8s-cluster-add)	 - Add a cluster: its files, its keys and its secrets
 
-## autark8s cluster add:age
+## autark8s cluster add
 
-Let a cluster decrypt its own secrets
+Add a cluster: its files, its keys and its secrets
 
 **Synopsis**
 
-Sets `clusters.<cluster>.age_key` in `autark8s.yaml` to the cluster's age recipient, which `autark8s-cluster-key-init` prints, and rewrites `.sops.yaml` from it: secrets under `kubernetes/<cluster>/` are then encrypted to the admins and the cluster.
+Writes every part of a new cluster: `topology/clusters/<name>.yaml` with one control plane node on the first host; `talos/<name>/` with its patch folders, its Talos secrets and the Kubernetes CA certificate; `tofu/clusters/<name>/`, the OpenTofu root, with its state passphrase; and `kubernetes/<name>/`, the cluster's Flux entry pinned to the platform's release. It makes the cluster's age key and Flux deploy key into `talos/<name>/bootstrap.sops.yaml`, sets `clusters.<name>.age_key` in `autark8s.yaml` and rewrites `.sops.yaml`, so the cluster can decrypt its own secrets under `kubernetes/<name>/`.
 
-Check every age key in the project with `autark8s admin check --age`.
+Every secret is made in memory and encrypted to the admins; none is printed. A cluster that has any part already is refused, and a run that fails leaves nothing behind.
+
+The OpenTofu state is kept where the `--state-s3-*` flags say, all three together, or else where `state.default` in `autark8s.yaml` says. The first cluster's state becomes the default when the project has none.
+
+The credentials a person fills in are written with empty values: the state bucket's in `backend.sops.yaml`, and with `--dns` the DNS provider's in `dns.sops.yaml`. The command prints how to fill them in.
+
+Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`. With `--dns` the root's `dns.tf` creates the cluster's records at that provider; without it the root only outputs them.
+
+In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.
 
 ```text
-autark8s cluster add:age <cluster> <age recipient> [flags]
+autark8s cluster add <name> [flags]
 ```
 
 **Examples**
 
 ```text
-  autark8s cluster add:age production age1q6p36q69rash3ay9dm5gukxpzfdwwq9y7dwkl0e8eez2qq40kd5scwkn92
+  autark8s cluster add production --host xeon-w2145 --host ryzen-8700 --api-hostname k8s.production.infra.example.com
+  autark8s cluster add ci --host xeon-w2145 --api-hostname k8s.ci.infra.example.com --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ \
+    --state-s3-bucket example-tofu-state --state-s3-endpoint https://s3.region-1.example.com --state-s3-region region-1
 ```
 
 **Options**
 
 ```text
-  -h, --help   help for add:age
+      --api-hostname string         the DNS name of the cluster's API
+      --artifact string             the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io
+      --data string                 the data the cluster may hold: internal or customer (default "internal")
+      --digest string               the platform release's digest (sha256:...), to pin it
+      --dns string                  the DNS provider that holds the cluster's records: route53 or azure-dns; without it the root only outputs the records
+      --dns-resource-group string   with --dns azure-dns: the zone's resource group, written as the default of dns_resource_group
+      --dns-zone string             with --dns azure-dns: the zone's name, written as the default of dns_zone_name
+      --dns-zone-id string          with --dns route53: the hosted zone's ID, written as the default of dns_zone_id
+  -h, --help                        help for add
+      --host strings                a host the cluster may run VMs on; repeat it, the first gets the control plane node
+      --id int                      the cluster's ID, 1 to 127 (default: the lowest no cluster has)
+      --insecure                    the platform's registry has no TLS
+      --kubernetes-version string   the Kubernetes version (default "v1.37.3")
+      --modules string              where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder; by default this CLI's release, on ghcr.io
+      --state-s3-bucket string      the S3-compatible bucket that holds the cluster's OpenTofu state (default: state.default.s3 in autark8s.yaml)
+      --state-s3-endpoint string    the https URL of the bucket's S3 endpoint
+      --state-s3-region string      the bucket's region
+      --storage-pool string         the first host's volume group for the node's disk (default "vms")
+      --tag string                  the platform release's tag; by default this CLI's
+      --talos-version string        the Talos version (default "v1.14.7")
 ```
 
 **Options inherited from parent commands**
@@ -899,7 +757,7 @@ Write .sops.yaml from autark8s.yaml
 
 **Synopsis**
 
-Writes `.sops.yaml` from the admins' and the clusters' age keys in `autark8s.yaml`: a rule per cluster that has a key, and one for what only admins read.
+Writes `.sops.yaml` from the admins' and the clusters' age keys in `autark8s.yaml`: a rule per cluster that has a key, and one for what only admins read. When a rule's recipients change, it re-encrypts every secret to them, with the age key of the admin who runs it; it names each file it could not re-encrypt.
 
 With `--check` it writes nothing and fails when the file is not what it would write.
 
@@ -930,64 +788,6 @@ autark8s sops render [flags]
 **SEE ALSO**
 
 * [autark8s sops](#autark8s-sops)	 - Manage the project's SOPS configuration
-
-## autark8s state
-
-Manage where the clusters' OpenTofu state is kept
-
-**Options**
-
-```text
-  -h, --help   help for state
-```
-
-**Options inherited from parent commands**
-
-```text
-      --project string   a folder inside the project to work on (default ".")
-```
-
-**SEE ALSO**
-
-* [autark8s](#autark8s)	 - Create and maintain autark8s projects
-* [autark8s state set](#autark8s-state-set)	 - Set the bucket that holds every cluster's OpenTofu state
-
-## autark8s state set
-
-Set the bucket that holds every cluster's OpenTofu state
-
-**Synopsis**
-
-Writes `state` in `autark8s.yaml`: an S3-compatible bucket, its region and its endpoint. `autark8s add cluster:tofu` writes them into each root it adds; a root already there keeps what it has. The bucket is not created.
-
-```text
-autark8s state set [flags]
-```
-
-**Examples**
-
-```text
-  autark8s state set --bucket example-tofu-state --region region-1 --endpoint https://s3.region-1.example.com
-```
-
-**Options**
-
-```text
-      --bucket string     the bucket's name
-      --endpoint string   the https URL of the bucket's S3 endpoint
-  -h, --help              help for set
-      --region string     the bucket's region
-```
-
-**Options inherited from parent commands**
-
-```text
-      --project string   a folder inside the project to work on (default ".")
-```
-
-**SEE ALSO**
-
-* [autark8s state](#autark8s-state)	 - Manage where the clusters' OpenTofu state is kept
 
 ## autark8s update
 

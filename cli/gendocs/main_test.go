@@ -35,7 +35,7 @@ func headings(p string) map[string]bool {
 
 func TestThePageHasEveryCommandButHelpAndCompletion(t *testing.T) {
 	h := headings(page(t))
-	for _, want := range []string{"autark8s", "autark8s add component", "autark8s admin add", "autark8s cluster add:age"} {
+	for _, want := range []string{"autark8s", "autark8s add component", "autark8s admin add", "autark8s cluster add"} {
 		if !h[want] {
 			t.Errorf("no heading %q", want)
 		}
@@ -62,8 +62,8 @@ func TestLinksBetweenCommandsAreAnchorsOnThePage(t *testing.T) {
 			t.Errorf("link %q is not the anchor of a heading on the page", link[1])
 		}
 	}
-	if !anchors["#autark8s-cluster-addage"] {
-		t.Errorf("cluster add:age's anchor is not #autark8s-cluster-addage")
+	if !anchors["#autark8s-cluster-add"] {
+		t.Errorf("cluster add's anchor is not #autark8s-cluster-add")
 	}
 }
 

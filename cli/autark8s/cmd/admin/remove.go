@@ -18,7 +18,7 @@ func removeCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:     "remove <name>",
 		Short:   "Remove an admin from the project",
-		Long:    "Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, and rewrites `.sops.yaml` when the admin had an age key. The last admin with an age key is not removed.",
+		Long:    "Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, and rewrites `.sops.yaml` and re-encrypts every secret without the admin's key, with a new data key, when the admin had one. The last admin with an age key is not removed.",
 		Example: "  autark8s admin remove bob",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -43,9 +43,9 @@ func removeCommand() *cobra.Command {
 			if !hadAgeKey {
 				return nil
 			}
-			report.SOPS(out, sops)
-			fmt.Fprintln(out, "then: replace every secret's value. The admin could read them all, and git keeps the old files.")
-			return nil
+			err = report.SOPS(out, root, sops, true)
+			fmt.Fprintln(out, "then: change every value the admin could read where it comes from, such as a provider's key or password, and put the new one in with sops edit. The admin may know the old values, and git keeps the old files.")
+			return err
 		},
 	}
 }

@@ -51,13 +51,13 @@ Labels and taints that a whole node pool shares belong in `topology/clusters/<cl
 
 ## `<cluster>/`: the cluster's secrets
 
-| File                  | What                                                                                                                                                                           |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `bootstrap.sops.yaml` | The cluster's age key, encrypted to the admins. `autark8s-cluster-key-init <cluster>` writes it and adds the recipient to `autark8s.yaml`.                                     |
-| `secrets.sops.yaml`   | The Talos secrets bundle, encrypted to the admins. `autark8s-talos-secrets-init <cluster>` writes it, for the Talos version in `topology/clusters/<cluster>.yaml`.             |
-| `kubernetes-ca.crt`   | The Kubernetes CA's certificate, public. `autark8s-talos-secrets-init` writes it, and `autark8s-kubernetes-ca <cluster>` writes it again from the bundle, after a CA rotation. |
+| File                  | What                                                                                                                                                                                                |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bootstrap.sops.yaml` | The cluster's age key and Flux deploy key, encrypted to the admins, and the deploy key's public half in plain text. `autark8s cluster add` writes it and adds the age recipient to `autark8s.yaml`. |
+| `secrets.sops.yaml`   | The Talos secrets bundle, encrypted to the admins. `autark8s cluster add` writes it, for the Talos version in `topology/clusters/<cluster>.yaml`.                                                   |
+| `kubernetes-ca.crt`   | The Kubernetes CA's certificate, public. `autark8s cluster add` writes it, and `autark8s-kubernetes-ca <cluster>` writes it again from the bundle, after a CA rotation.                             |
 
-Both scripts refuse to replace a file that exists. [design/secrets.md](../../design/secrets.md) says who can decrypt them.
+`cluster add` never replaces a file that exists. [design/secrets.md](../../design/secrets.md) says who can decrypt them.
 
 ## Reaching a cluster
 

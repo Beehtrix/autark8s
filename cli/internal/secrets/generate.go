@@ -54,7 +54,7 @@ func DeployKey(comment string) (private, public string, err error) {
 // TalosSecrets returns a new Talos secrets bundle for the Talos contract (v1.14), from the talosctl the project at
 // root pins.
 func TalosSecrets(root, contract string) ([]byte, error) {
-	out, err := run(root, nil, "talosctl", "gen", "secrets", "--talos-version", contract, "-o", "-")
+	out, err := run(ToolEnv(root), root, nil, "talosctl", "gen", "secrets", "--talos-version", contract, "-o", "-")
 	if err != nil {
 		return nil, fmt.Errorf("make the Talos secrets: %w", err)
 	}
