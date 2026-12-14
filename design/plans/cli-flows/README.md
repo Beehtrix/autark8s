@@ -56,10 +56,10 @@ Every command follows these rules:
 1. **Every value has a flag.** A prompt only fills a flag that is missing.
 2. **Prompts only in a terminal.** When stdin is not a TTY and a required value is missing, the command fails with an error naming every missing flag at once. A CI job or a script never hangs.
 3. **Show first, then change.** A command that changes a machine or a cluster (`host install`, `cluster sync`, `cluster bootstrap`) shows what it would do. In a terminal it then asks; outside one, it needs `--apply`.
-4. **An irreversible step asks for the name.** Wiping a disk or destroying a cluster asks for the host's or cluster's name to be typed, even with `--apply`; `--confirm <name>` gives it outside a terminal, once for each host or cluster the command acts on.
+4. **A destructive step needs nothing beyond `--apply`.** The dry run names each destructive action, such as wiping a disk, stopping a VM or cancelling a vSwitch, with the host, cluster or vSwitch it touches. `--apply`, or the yes in a terminal, carries out all of it, on every target. No command asks for a typed name or takes `--confirm`: one command acts on several hosts, and one flag says go.
 5. **A command that only writes project files** writes them and prints what changed. Git is the undo.
 
-- **One helper serves every command.** It collects every missing flag before it asks for any, so the error outside a terminal names them all; the command prints its plan, and the helper asks for the yes or the typed names. A test gives it the terminal or not.
+- **One helper serves every command.** It collects every missing flag before it asks for any, so the error outside a terminal names them all; the command prints its plan, and the helper asks for the yes. A test gives it the terminal or not.
 - **`--yes` goes.** `update --yes`, which installs the new tools, becomes `--apply`.
 
 ### The project's settings
@@ -122,7 +122,7 @@ Every iteration ships in one release, **v0.2.0**. Each iteration removes the com
 ## What must keep holding
 
 - A project stays editable by hand.
-- Root, secrets and the confirmation a destructive step asks for stay at least as strict as they are now.
+- Root and secrets stay at least as strict as they are now. A destructive step is shown in the dry run before `--apply` runs it.
 - Flux verifies the Git host's key; nothing turns host-key checking off.
 - The cluster's own Git source stays read-only.
 
