@@ -481,6 +481,19 @@ nothing_destructive() {
   nothing_destructive
 }
 
+@test "a passphrase the install will make counts as set in the dry run only" {
+  scenario host-1-rescue
+  play --limit host-1 --check -e '{"install_passphrase_planned": ["host-1"]}'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [[ "$output" == *'"refusals": []'* ]]
+  play --limit host-1 -e '{"install_passphrase_planned": ["host-1"]}'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"G4 target: the root is encrypted and luks_passphrase isn't set"* ]]
+  nothing_destructive
+}
+
 @test "the dry run of a server that booted with BIOS shows a kickstart for BIOS, with no change to boot entries" {
   scenario host-1-rescue '.firmware = "bios" | .boot_order = null'
   passphrase correct-horse-battery-staple

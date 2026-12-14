@@ -92,7 +92,7 @@
           uplink_mac: "{{ uplink_mac | default(none) }}"
           storage: "{{ storage | default({}) }}"
           clusters: "{{ clusters | default([]) | map(attribute='name') | list }}"
-          has_passphrase: "{{ luks_passphrase is defined }}"
+          has_passphrase: "{{ luks_passphrase is defined or (ansible_check_mode and inventory_hostname in install_passphrase_planned) }}"
           passphrase_errors: "{{ install_passphrase_problems }}"
           nameservers: "{{ install_nameservers }}"
           project_nameservers: "{{ resolvers_servers | default([]) }}"

@@ -138,7 +138,7 @@ func TestHostInstallMakesThePassphrasesOnlyWhenApplied(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"autark8s.host.install --limit a,b --check", `autark8s.host.install --limit a,b -e {"autark8s_yes": true} -e x=1`}
+	want := []string{`autark8s.host.install --limit a,b --check -e {"install_passphrase_planned":["a","b"]}`, `autark8s.host.install --limit a,b -e {"autark8s_yes": true} -e x=1`}
 	if got := playbookRuns(t, runs); !slices.Equal(got, want) {
 		t.Errorf("runs %q, want %q", got, want)
 	}
@@ -149,12 +149,37 @@ func TestHostInstallMakesThePassphrasesOnlyWhenApplied(t *testing.T) {
 	}
 }
 
-func TestHostInstallInATerminalInstallsOnTheYesAfterTheDryRun(t *testing.T) {
+func TestHostInstallInATerminalAsksForAHostWhosePassphraseItWouldMake(t *testing.T) {
 	root, runs := hostProject(t, "a")
+	tools := t.TempDir()
+	// The guard of an encrypted root: a dry run refuses a host with no passphrase unless one is planned for it.
+	writeFile(t, filepath.Join(tools, "ansible-playbook"), "#!/bin/sh\necho \"$*\" >>"+runs+"\n"+
+		`case "$*" in *--check*) case "$*" in *'"install_passphrase_planned":["a"]'*) ;; *) exit 2 ;; esac ;; esac`+"\n")
+	if err := os.Chmod(filepath.Join(tools, "ansible-playbook"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+	secret := filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml")
+
+	out, err := runIn(t, interact.AsTerminal(strings.NewReader("n\n")), "--project", root, "host", "install", "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "would create ansible/inventory/host_vars/a.sops.yaml") || !strings.Contains(out, "[y/N]") {
+		t.Errorf("no dry run and question: %q", out)
+	}
+	if _, err := os.Stat(secret); err == nil {
+		t.Error("the passphrase was written before the yes")
+	}
+
 	if _, err := runIn(t, interact.AsTerminal(strings.NewReader("y\n")), "--project", root, "host", "install", "a"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"autark8s.host.install --limit a --check", `autark8s.host.install --limit a -e {"autark8s_yes": true}`}
+	if _, err := os.Stat(secret); err != nil {
+		t.Errorf("no passphrase after the yes: %v", err)
+	}
+	dry := `autark8s.host.install --limit a --check -e {"install_passphrase_planned":["a"]}`
+	want := []string{dry, dry, `autark8s.host.install --limit a -e {"autark8s_yes": true}`}
 	if got := playbookRuns(t, runs); !slices.Equal(got, want) {
 		t.Errorf("runs %q, want %q", got, want)
 	}

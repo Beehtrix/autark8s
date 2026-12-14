@@ -5,6 +5,7 @@
 package host
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -111,24 +112,30 @@ func checkHosts(root string, hosts []string) error {
 // runPlay shows the dry run and makes the change on the person's yes, or on --apply.
 func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, root string, hosts, extra []string) error {
 	out := cmd.OutOrStdout()
-	play := func(check bool) error {
+	play := func(check bool, args []string) error {
 		if v.install && !check {
 			if err := makePassphrases(out, root, hosts); err != nil {
 				return err
 			}
 		}
-		p := ansible.Play{Root: root, Playbook: v.playbook, Hosts: hosts, Check: check, Yes: v.install && !check, Args: extra}
+		p := ansible.Play{Root: root, Playbook: v.playbook, Hosts: hosts, Check: check, Yes: v.install && !check, Args: args}
 		return ansible.Run(cmd.Context(), p, out, cmd.ErrOrStderr())
 	}
 	if apply, _ := cmd.Flags().GetBool("apply"); apply {
-		return play(false)
+		return play(false, extra)
 	}
+	dryArgs := extra
 	if v.install {
-		if err := planPassphrases(out, root, hosts); err != nil {
+		planned, err := planPassphrases(out, root, hosts)
+		if err != nil {
 			return err
 		}
+		if len(planned) > 0 {
+			vars, _ := json.Marshal(map[string][]string{"install_passphrase_planned": planned})
+			dryArgs = append([]string{"-e", string(vars)}, extra...)
+		}
 	}
-	if err := play(true); err != nil {
+	if err := play(true, dryArgs); err != nil {
 		return err
 	}
 	if !session.Terminal() {
@@ -143,23 +150,28 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, root str
 	if err != nil {
 		return err
 	}
-	return play(false)
+	return play(false, extra)
 }
 
-func planPassphrases(w io.Writer, root string, hosts []string) error {
+// planPassphrases says which passphrases the install would make, and returns their hosts.
+func planPassphrases(w io.Writer, root string, hosts []string) ([]string, error) {
+	var made []string
 	for _, h := range hosts {
 		planned, err := project.PlanPassphrase(root, h)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		switch planned.Status {
 		case project.PassphraseCreated:
 			fmt.Fprintf(w, "would create %s: %s's LUKS passphrase\n", report.Path(root, planned.Path), h)
 		case project.PassphraseAdded:
 			fmt.Fprintf(w, "would change %s: %s's LUKS passphrase\n", report.Path(root, planned.Path), h)
+		default:
+			continue
 		}
+		made = append(made, h)
 	}
-	return nil
+	return made, nil
 }
 
 func makePassphrases(w io.Writer, root string, hosts []string) error {

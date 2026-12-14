@@ -12,6 +12,8 @@ install_ssh_args: ""
 # true: trust the key the server first answers with, whatever known_hosts holds for it: for a rescue system or a network boot, which has a key of its own.
 # false: a server known_hosts holds a key for must answer with that key.
 install_accept_new_host_key: false
+# Hosts whose luks_passphrase the run that applies will make first: their dry run counts it as set.
+install_passphrase_planned: []
 # Where the new host's SSH key is written, and the name it is written under: [address]:port on another port than 22, as ssh writes it.
 install_known_hosts_file: "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/known_hosts"
 install_known_hosts_name: >-
