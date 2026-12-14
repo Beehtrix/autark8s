@@ -12,7 +12,7 @@ func Command() *cobra.Command {
 		Use:   "host",
 		Short: "Describe, install and run the project's hosts",
 	}
-	cmd.AddCommand(addCommand(), pullCommand())
+	cmd.AddCommand(addCommand(), pullCommand(), unlockCommand())
 	for _, v := range playVerbs {
 		cmd.AddCommand(playCommand(v))
 	}
