@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package interact holds the rules every command follows for prompts, flags and --apply.
+// Package interact holds the rules every command follows for prompts, flags and confirmation.
 package interact
 
 import (
@@ -42,6 +42,11 @@ func isTerminal(r io.Reader) bool {
 // AddApply adds --apply to cmd.
 func AddApply(cmd *cobra.Command) {
 	cmd.Flags().Bool("apply", false, "make the change without asking; outside a terminal the change is made only with it")
+}
+
+// AddConfirm adds --confirm to cmd.
+func AddConfirm(cmd *cobra.Command) {
+	cmd.Flags().StringSlice("confirm", nil, "the name of a target to destroy, as a person would type it; give it once for each target")
 }
 
 // Session is one command's conversation with the person: its flags, input, prompts and whether input is a terminal.
@@ -187,6 +192,35 @@ func (s *Session) Apply(question string) error {
 	}
 	if a := strings.ToLower(answer); a != "y" && a != "yes" {
 		return ErrNotApplied
+	}
+	return nil
+}
+
+// ConfirmNames asks for the name of each target to be typed, whatever --apply says; without a terminal each name
+// must be given with --confirm.
+func (s *Session) ConfirmNames(targets ...string) error {
+	if !s.terminal {
+		given, _ := s.cmd.Flags().GetStringSlice("confirm")
+		var missing []string
+		for _, t := range targets {
+			if !slices.Contains(given, t) {
+				missing = append(missing, "--confirm "+t)
+			}
+		}
+		if len(missing) > 0 {
+			return fmt.Errorf("%w: give %s", ErrNotApplied, strings.Join(missing, ", "))
+		}
+		return nil
+	}
+	for _, t := range targets {
+		fmt.Fprintf(s.cmd.ErrOrStderr(), "type %s to confirm: ", t)
+		typed, err := s.line()
+		if err != nil {
+			return err
+		}
+		if typed != t {
+			return fmt.Errorf("%w: %q is not %q", ErrNotApplied, typed, t)
+		}
 	}
 	return nil
 }

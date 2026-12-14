@@ -22,6 +22,7 @@ func session(t *testing.T, input string, terminal bool) (*cobra.Command, *Sessio
 	cmd.Flags().String("age", "", "")
 	cmd.Flags().String("ssh", "", "")
 	AddApply(cmd)
+	AddConfirm(cmd)
 	var errOut bytes.Buffer
 	cmd.SetErr(&errOut)
 	if terminal {
@@ -128,5 +129,23 @@ func TestApplyProceedsOnTheFlagAskedInATerminalAndRefusesElsewhere(t *testing.T)
 				t.Errorf("error %v, want %v", err, c.want)
 			}
 		})
+	}
+}
+
+func TestConfirmNamesWantsEveryTargetTypedOrGivenOnTheFlag(t *testing.T) {
+	cmd, s, _ := session(t, "", false)
+	_ = cmd.Flags().Set("confirm", "a")
+	err := s.ConfirmNames("a", "b", "c")
+	if err == nil || !strings.Contains(err.Error(), "b") || !strings.Contains(err.Error(), "c") || strings.Contains(err.Error(), "--confirm a") {
+		t.Errorf("error %v", err)
+	}
+
+	_, s, _ = session(t, "a\nwrong\n", true)
+	if err := s.ConfirmNames("a", "b"); err == nil {
+		t.Error("a wrong name was accepted")
+	}
+	_, s, _ = session(t, "a\nb\n", true)
+	if err := s.ConfirmNames("a", "b"); err != nil {
+		t.Error(err)
 	}
 }
