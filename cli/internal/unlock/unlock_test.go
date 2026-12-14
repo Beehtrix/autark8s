@@ -20,27 +20,27 @@ const passphrase = "fake pass phrase-123"
 // It records the prompt connection's arguments in $ARGS, the later check's in $ARGS.after, and what was typed in $SENT.
 const sshStub = `#!/usr/bin/env bash
 if [[ "$*" == *initrd-release* && "$*" != *ask-password* ]]; then
-  [[ ${SSH_MODE:-ok} == late || ${SSH_MODE:-ok} == silent ]] && exit 0
-  exit 255
+	[[ ${SSH_MODE:-ok} == late || ${SSH_MODE:-ok} == silent ]] && exit 0
+	exit 255
 fi
 if [[ "$*" == *initrd-release* ]]; then
-  printf '%s\n' "$@" > "$ARGS.after"
-  [[ ${SSH_AFTER:-gone} == pending ]] || exit 255
-  echo "Message=Please enter passphrase for disk luks-old:"; exit 0
+	printf '%s\n' "$@" > "$ARGS.after"
+	[[ ${SSH_AFTER:-gone} == pending ]] || exit 255
+	echo "Message=Please enter passphrase for disk luks-old:"; exit 0
 fi
 printf '%s\n' "$@" > "$ARGS"
 case ${SSH_MODE:-ok} in
-  ok) printf 'Please enter passphrase for disk root (luks-1): '; read -rs line; printf '%s' "$line" > "$SENT"; echo ;;
-  again) printf 'Please enter passphrase for disk root: '; read -rs line; printf '%s' "$line" > "$SENT"
-         printf '\nPlease enter passphrase for disk root: '; read -rs line ;;
-  none | silent) echo "nothing to answer" ;;
-  late) if [[ -e $SENT.asked ]]; then
-          printf 'Please enter passphrase for disk root (luks-1): '; read -rs line; printf '%s' "$line" > "$SENT"; echo
-        else
-          : > "$SENT.asked"; echo "nothing to answer"
-        fi ;;
-  refused) echo "ssh: connect to host 192.0.2.7 port 22: Connection refused"; exit 255 ;;
-  unknown) echo "No ED25519 host key is known for 192.0.2.7 and you have requested strict checking."; echo "Host key verification failed."; exit 255 ;;
+	ok) printf 'Please enter passphrase for disk root (luks-1): '; read -rs line; printf '%s' "$line" > "$SENT"; echo ;;
+	again) printf 'Please enter passphrase for disk root: '; read -rs line; printf '%s' "$line" > "$SENT"
+		printf '\nPlease enter passphrase for disk root: '; read -rs line ;;
+	none | silent) echo "nothing to answer" ;;
+	late) if [[ -e $SENT.asked ]]; then
+		printf 'Please enter passphrase for disk root (luks-1): '; read -rs line; printf '%s' "$line" > "$SENT"; echo
+		else
+		: > "$SENT.asked"; echo "nothing to answer"
+		fi ;;
+	refused) echo "ssh: connect to host 192.0.2.7 port 22: Connection refused"; exit 255 ;;
+	unknown) echo "No ED25519 host key is known for 192.0.2.7 and you have requested strict checking."; echo "Host key verification failed."; exit 255 ;;
 esac
 `
 
