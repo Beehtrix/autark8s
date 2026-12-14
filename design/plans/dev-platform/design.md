@@ -22,13 +22,13 @@ The dev platform works through one engine interface. The local engine is its fir
 
 What the engine holds:
 
-| Thing     | What it is                                                                                                                      | What is done to it                                                        |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Namespace | One environment, apart from every other: its network, servers, vSwitches and services                                           | Create, list, remove; add and remove an address range or a domain         |
-| Server    | A local VM that stands in for a provider's dedicated server: hardware, base OS and addresses in, a provider ID out              | Create, list, stop, start, force-reboot, remove                           |
-| vSwitch   | A provider's virtual switch: a VLAN and the public subnets the provider routes to it in, a provider ID out                      | Create, list, remove; attach and detach a server                          |
-| Service   | A stand-in for an outside party (section 7), of one namespace, named by its namespace and kind: an endpoint and credentials out | List, stop, start; the DNS service is made and removed with its namespace |
-| CA root   | The one root certificate every namespace's ACME server issues under, so a workstation trusts it once                            | Read                                                                      |
+| Thing     | What it is                                                                                                                                                   | What is done to it                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| Namespace | One environment, apart from every other: its network, servers, vSwitches and services                                                                        | Create, list, remove; add and remove an address range or a domain         |
+| Server    | A local VM that stands in for a provider's dedicated server: hardware, base OS and addresses in, a provider ID out                                           | Create, list, stop, start, force-reboot, remove                           |
+| vSwitch   | A provider's virtual switch: a VLAN and the public subnets the provider routes to it in, a provider ID out                                                   | Create, list, remove; attach and detach a server                          |
+| Service   | A stand-in for an outside party (section 7), of one namespace, named by its namespace and kind: an endpoint and credentials out                              | List, stop, start; the DNS service is made and removed with its namespace |
+| CA root   | The one root certificate of a user's engine, limited to `.internal` names and the allowed address ranges; the workstation trusts it with no step by the user | Read; removed only on request                                             |
 
 - **Things live as Docker's containers do.** A server or a service exists until it is removed or pruned, and a listing shows what exists.
 - **A namespace's ranges and domains come and go over its life.** They are not declared at once.
@@ -146,6 +146,8 @@ A project talks to parties outside itself. The engine provides a stand-in for ea
 
 Creating a project's servers on the dev platform is ordering its hardware: the servers exist and run an ordinary Linux reached over SSH, and nothing is installed or attached to a vSwitch yet. From there the documented path runs unchanged.
 
+**One private root stands behind every HTTPS stand-in.** The engine makes it and keeps its key. It signs the certificate of each HTTPS service it starts, and one intermediate per namespace, which that namespace's ACME service issues under. The root daemon adds the root to the workstation's trust store, and takes only a root limited to `.internal` names and the allowed address ranges, so it can sign for nothing else. What trusts it then, and what does not: [findings.md](findings.md), "A private root in the system trust store, tried".
+
 **Every stand-in but the provider is a service of one namespace.** It listens on that namespace's gateway address, the only address of the workstation its servers reach.
 
 - **A service is a rootless Podman container** on the host's network, run as a unit of the user's systemd session, with its image pinned by digest.
@@ -168,7 +170,7 @@ Which pieces are in the first iteration is proposed, not decided (Q9). The steps
 | Root daemon   | The workstation's network for a project: bridge, taps, VLAN interfaces, gateways, NAT, the resolver's route             | Yes             |
 | Engine daemon | Holds the record of namespaces, servers, vSwitches and services; starts and stops them as the user; speaks the protocol | Yes             |
 | DNS server    | Authoritative for the project's `.internal` zones                                                                       | Yes             |
-| ACME CA       | Issues certificates; hands out its root                                                                                 | Yes             |
+| ACME CA       | step-ca: issues certificates to a namespace's clusters, under an intermediate of the engine's root                      | Yes             |
 | S3 stand-in   | Buckets for state and observability                                                                                     | Yes             |
 | Git service   | Hosts the repositories Flux syncs from and image automation pushes to                                                   | Yes             |
 | OCI registry  | Serves the platform, as an OCI artifact, to Flux                                                                        | Yes             |
