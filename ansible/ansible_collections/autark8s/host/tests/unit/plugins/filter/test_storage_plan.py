@@ -2509,6 +2509,7 @@ def test_an_array_member_that_holds_something_else_is_wiped_and_another_array_on
         "member_paths": [f"/dev/disk/by-id/{C}"],
         "devs": ["/dev/md5", DEV_C],
     }
+    assert [line.split()[:2] for line in storage_erases(result["actions"])][0] == ["stop_array", "/dev/md5"]
 
 
 def test_an_array_member_of_the_declared_array_is_never_wiped():
@@ -4243,14 +4244,15 @@ def test_the_erasing_actions_are_listed_apart_and_the_rest_left_out():
         {"action": "erase_luks", "target": "md1"},
         {"action": "delete_partition", "target": "sda3"},
         {"action": "retire_pool", "target": "old"},
+        {"action": "stop_array", "target": "md5"},
         {"action": "format_luks", "target": "md2", "device": "/dev/md2", "replaces": ["an ext4 file system"]},
         {"action": "format_luks", "target": "md3", "device": "/dev/md3"},
         {"action": "create_partition", "target": "sdc1", "number": 1, "drive": "sdc", "start": 2048, "end": 4096},
         {"action": "close_luks", "target": "md4"},
     ]
     erases = storage_erases(actions)
-    assert [line.split()[1] for line in erases] == ["sdb", "old", "md1", "sda3", "old", "md2"]
-    assert "holds vms" in erases[0] and "replaces an ext4 file system" in erases[5]
+    assert [line.split()[1] for line in erases] == ["sdb", "old", "md1", "sda3", "old", "md5", "md2"]
+    assert "holds vms" in erases[0] and "replaces an ext4 file system" in erases[6]
 
 
 # The ops' preflight before destroying a device

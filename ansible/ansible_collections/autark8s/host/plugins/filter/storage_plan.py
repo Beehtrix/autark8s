@@ -2498,7 +2498,7 @@ def storage_describe(action):
     return f"{a['action']} {a['target']}{f' ({extra()})' if extra else ''}"
 
 
-ERASING = ("retire_pool", "remove_vg", "erase_luks", "delete_partition", "wipe_drive")
+ERASING = ("retire_pool", "remove_vg", "erase_luks", "stop_array", "delete_partition", "wipe_drive")
 
 
 def storage_erases(actions):
