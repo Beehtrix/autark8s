@@ -7,13 +7,17 @@ package netd
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
-	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"io/fs"
-	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,84 +38,101 @@ func code(err error) protocol.ErrorCode {
 	return ""
 }
 
+// engineKey is a key as the engine makes one, with its public half as a DER SubjectPublicKeyInfo.
+func engineKey(t *testing.T) (*ecdsa.PrivateKey, []byte) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	must(t, err)
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	must(t, err)
+	return key, der
+}
+
+// newRoot is a root of uid as the rule makes it, in DER.
 func newRoot(t *testing.T, uid uint32) []byte {
 	t.Helper()
-	der, _, err := rootca.New(uid, time.Now())
+	key, _ := engineKey(t)
+	root, _, err := rootca.Issue(uid, &key.PublicKey, time.Now())
 	must(t, err)
-	return der
+	return root
 }
 
 func pemOf(der []byte) []byte { return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}) }
 
-// rootWithout is a root of uid as the rule makes it but for change.
-func rootWithout(t *testing.T, uid uint32, change func(c *x509.Certificate)) []byte {
-	t.Helper()
-	der, key, err := rootca.New(uid, time.Now())
-	must(t, err)
-	cert, err := x509.ParseCertificate(der)
-	must(t, err)
-	template := &x509.Certificate{SerialNumber: big.NewInt(3), Subject: rootca.Subject(uid), NotBefore: cert.NotBefore, NotAfter: cert.NotAfter,
-		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		ExtraExtensions: []pkix.Extension{rootca.Constraint()}}
-	change(template)
-	out, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	must(t, err)
-	return out
-}
+func spec(public []byte) protocol.TrustedRootSpec { return protocol.TrustedRootSpec{PublicKey: public} }
 
-func TestTheCallersRootIsTrustedAndUntrustedOverTheSocket(t *testing.T) {
+func TestARootIsMadeForTheCallersKeyTrustedAndUntrustedOverTheSocket(t *testing.T) {
 	sys := newFakeSystem()
 	client := protocol.NewNetClient(serving(t, sys, time.Minute))
 	ctx := context.Background()
 	uid := uint32(os.Getuid())
-	root := newRoot(t, uid)
+	key, public := engineKey(t)
 
-	trusted, err := client.TrustRoot(ctx, protocol.TrustedRootSpec{Certificate: root})
+	if _, err := client.TrustedRoot(ctx); code(err) != protocol.CodeNotFound {
+		t.Fatalf("before any root: %v", err)
+	}
+	made, err := client.MakeRoot(ctx, spec(public))
 	must(t, err)
-	if trusted.UID != uid || len(trusted.SHA256) != 64 {
-		t.Errorf("the answer is %+v", trusted)
+	if _, _, err := rootca.CheckIssued(made.Root, made.Intermediate, &key.PublicKey, uid); err != nil {
+		t.Fatalf("the answer breaks the rule: %v", err)
 	}
-	if got := sys.trust.anchors[anchorName(uid)]; !bytes.Equal(got, pemOf(root)) {
-		t.Errorf("the anchor is %q", got)
+	sum := sha256.Sum256(made.Root)
+	if made.UID != uid || made.SHA256 != hex.EncodeToString(sum[:]) {
+		t.Errorf("the answer is uid %d, sha256 %s", made.UID, made.SHA256)
 	}
-	if len(sys.trust.bundle) != 1 || !bytes.Equal(sys.trust.bundle[0], root) {
+	if got := sys.trust.anchors[anchorName(uid)]; !bytes.Equal(got, pemOf(made.Root)) {
+		t.Errorf("the anchor is %q, not the root alone", got)
+	}
+	if len(sys.trust.bundle) != 1 || !bytes.Equal(sys.trust.bundle[0], made.Root) {
 		t.Errorf("the bundle holds %d certificates", len(sys.trust.bundle))
 	}
-	_, err = client.TrustRoot(ctx, protocol.TrustedRootSpec{Certificate: root})
+	if held, err := client.TrustedRoot(ctx); err != nil || held.SHA256 != made.SHA256 || held.Root != nil {
+		t.Errorf("the trusted root: %+v %v", held, err)
+	}
+
+	again, err := client.MakeRoot(ctx, spec(public))
 	must(t, err)
-	if sys.trust.rebuilds != 1 {
-		t.Errorf("a repeated request rebuilt the bundle: %d rebuilds", sys.trust.rebuilds)
+	if bytes.Equal(again.Root, made.Root) || len(sys.trust.bundle) != 1 || !bytes.Equal(sys.trust.bundle[0], again.Root) {
+		t.Errorf("a second request did not replace the root: the bundle holds %d certificates", len(sys.trust.bundle))
 	}
 
 	must(t, client.UntrustRoot(ctx))
 	must(t, client.UntrustRoot(ctx))
-	if len(sys.trust.anchors) != 0 || len(sys.trust.bundle) != 0 || sys.trust.rebuilds != 2 {
+	if len(sys.trust.anchors) != 0 || len(sys.trust.bundle) != 0 || sys.trust.rebuilds != 3 {
 		t.Errorf("after two removals: anchors %v, bundle %d, rebuilds %d", sys.trust.anchors, len(sys.trust.bundle), sys.trust.rebuilds)
+	}
+	if _, err := client.TrustedRoot(ctx); code(err) != protocol.CodeNotFound {
+		t.Errorf("after the removal: %v", err)
 	}
 }
 
-func TestARootOutsideTheRuleIsRefusedAndChangesNothing(t *testing.T) {
+func TestAKeyOutsideTheRuleIsRefusedAndChangesNothing(t *testing.T) {
 	sys := newFakeSystem()
 	client := protocol.NewNetClient(serving(t, sys, time.Minute))
-	uid := uint32(os.Getuid())
-	good := newRoot(t, uid)
+	_, good := engineKey(t)
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	must(t, err)
+	rsaDER, err := x509.MarshalPKIXPublicKey(&rsaKey.PublicKey)
+	must(t, err)
+	edKey, _, err := ed25519.GenerateKey(rand.Reader)
+	must(t, err)
+	edDER, err := x509.MarshalPKIXPublicKey(edKey)
+	must(t, err)
 	for _, c := range []struct {
 		name string
 		der  []byte
 		code protocol.ErrorCode
 		want string
 	}{
-		{"no limit", rootWithout(t, uid, func(c *x509.Certificate) { c.ExtraExtensions = nil }), protocol.CodeRefused, "has no name constraint"},
-		{"a wider name", rootWithout(t, uid, func(c *x509.Certificate) {
-			c.ExtraExtensions, c.PermittedDNSDomainsCritical, c.PermittedDNSDomains = nil, true, []string{"com"}
-		}), protocol.CodeRefused, "is not exactly"},
-		{"not a CA", rootWithout(t, uid, func(c *x509.Certificate) { c.IsCA = false }), protocol.CodeRefused, "is not a CA"},
-		{"every purpose", rootWithout(t, uid, func(c *x509.Certificate) { c.ExtKeyUsage = nil }), protocol.CodeRefused, "not limited to server authentication"},
-		{"two certificates", append(slices.Clone(good), good...), protocol.CodeInvalid, "not one DER certificate"},
-		{"another user's root", newRoot(t, uid+1), protocol.CodeRefused, "is not the root of uid"},
+		{"no key", nil, protocol.CodeInvalid, "not one DER public key"},
+		{"bytes that are not a key", []byte("-----BEGIN PUBLIC KEY-----"), protocol.CodeInvalid, "not one DER public key"},
+		{"a key with bytes after it", append(slices.Clone(good), good...), protocol.CodeInvalid, "not one DER public key"},
+		{"a certificate", newRoot(t, 1000), protocol.CodeInvalid, "not one DER public key"},
+		{"an RSA key", rsaDER, protocol.CodeRefused, "RSA of 2048 bits"},
+		{"an Ed25519 key", edDER, protocol.CodeRefused, "Ed25519"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := client.TrustRoot(context.Background(), protocol.TrustedRootSpec{Certificate: c.der})
+			_, err := client.MakeRoot(context.Background(), spec(c.der))
 			var answer *protocol.Error
 			if !errors.As(err, &answer) || answer.Code != c.code || !strings.Contains(answer.Message, c.want) {
 				t.Fatalf("got %v, want %s with %q", err, c.code, c.want)
@@ -127,43 +148,72 @@ func TestAUserNeitherReplacesNorRemovesAnothersRoot(t *testing.T) {
 	sys := newFakeSystem()
 	m := NewManager(sys)
 	ctx := context.Background()
-	mine := newRoot(t, 1000)
-	_, err := m.TrustRoot(ctx, 1000, protocol.TrustedRootSpec{Certificate: mine})
+	_, public := engineKey(t)
+	mine, err := m.MakeRoot(ctx, 1000, spec(public))
 	must(t, err)
 
-	if _, err := m.TrustRoot(ctx, 1001, protocol.TrustedRootSpec{Certificate: mine}); code(err) != protocol.CodeRefused {
-		t.Errorf("another user sending the root: %v", err)
-	}
-	_, err = m.TrustRoot(ctx, 1001, protocol.TrustedRootSpec{Certificate: newRoot(t, 1001)})
+	theirs, err := m.MakeRoot(ctx, 1001, spec(public))
 	must(t, err)
+	if owner, _ := ownerOf(theirs.Root); owner != 1001 {
+		t.Errorf("the second user's root is uid %d's", owner)
+	}
 	must(t, m.UntrustRoot(ctx, 1001))
-	if !bytes.Equal(sys.trust.anchors[anchorName(1000)], pemOf(mine)) || len(sys.trust.anchors) != 1 {
+	if !bytes.Equal(sys.trust.anchors[anchorName(1000)], pemOf(mine.Root)) || len(sys.trust.anchors) != 1 {
 		t.Errorf("the first user's root was touched: %v", sys.trust.anchors)
 	}
-	if len(sys.trust.bundle) != 1 || !bytes.Equal(sys.trust.bundle[0], mine) {
+	if len(sys.trust.bundle) != 1 || !bytes.Equal(sys.trust.bundle[0], mine.Root) {
 		t.Errorf("the bundle holds %d certificates", len(sys.trust.bundle))
+	}
+	if _, err := m.TrustedRoot(ctx, 1001); code(err) != protocol.CodeNotFound {
+		t.Errorf("the second user's root after its removal: %v", err)
 	}
 }
 
-func TestANewRootReplacesTheUsersLastOne(t *testing.T) {
+func TestASecondRequestOnAUsersRootWhileOneIsUnderWayIsRefused(t *testing.T) {
 	sys := newFakeSystem()
 	m := NewManager(sys)
 	ctx := context.Background()
-	_, err := m.TrustRoot(ctx, 1000, protocol.TrustedRootSpec{Certificate: newRoot(t, 1000)})
-	must(t, err)
-	second := newRoot(t, 1000)
-	_, err = m.TrustRoot(ctx, 1000, protocol.TrustedRootSpec{Certificate: second})
-	must(t, err)
-	if len(sys.trust.bundle) != 1 || !bytes.Equal(sys.trust.bundle[0], second) {
-		t.Errorf("the bundle holds %d certificates", len(sys.trust.bundle))
+	_, public := engineKey(t)
+	rebuilding, release := make(chan struct{}), make(chan struct{})
+	sys.trust.before = func(change string) error {
+		if change == "Rebuild" && sys.trust.rebuilds == 0 {
+			close(rebuilding)
+			<-release
+		}
+		return nil
 	}
+	first := make(chan error)
+	go func() {
+		_, err := m.MakeRoot(ctx, 1000, spec(public))
+		first <- err
+	}()
+	<-rebuilding
+	if _, err := m.MakeRoot(ctx, 1000, spec(public)); code(err) != protocol.CodeConflict {
+		t.Errorf("a second request to make the root: %v", err)
+	}
+	if err := m.UntrustRoot(ctx, 1000); code(err) != protocol.CodeConflict {
+		t.Errorf("a request to untrust it: %v", err)
+	}
+	other := make(chan error)
+	go func() {
+		_, err := m.MakeRoot(ctx, 1001, spec(public))
+		other <- err
+	}()
+	close(release)
+	must(t, <-first)
+	must(t, <-other)
+	if len(sys.trust.anchors) != 2 {
+		t.Errorf("anchors %v", sys.trust.anchors)
+	}
+	_, err := m.MakeRoot(ctx, 1000, spec(public))
+	must(t, err)
 }
 
-func TestARequestCutOffBeforeTheRebuildIsFinishedByItsRepeat(t *testing.T) {
+func TestARequestCutOffBeforeTheRebuildIsReplacedByTheNext(t *testing.T) {
 	sys := newFakeSystem()
 	m := NewManager(sys)
 	ctx := context.Background()
-	root := newRoot(t, 1000)
+	_, public := engineKey(t)
 	failRebuild := func(change string) error {
 		if change == "Rebuild" {
 			return fail(protocol.CodeInternal, "update-ca-trust: killed")
@@ -172,14 +222,14 @@ func TestARequestCutOffBeforeTheRebuildIsFinishedByItsRepeat(t *testing.T) {
 	}
 
 	sys.trust.before = failRebuild
-	if _, err := m.TrustRoot(ctx, 1000, protocol.TrustedRootSpec{Certificate: root}); code(err) != protocol.CodeInternal {
-		t.Fatalf("the cut-off put: %v", err)
+	if _, err := m.MakeRoot(ctx, 1000, spec(public)); code(err) != protocol.CodeInternal {
+		t.Fatalf("the cut-off request: %v", err)
 	}
 	sys.trust.before = nil
-	_, err := m.TrustRoot(ctx, 1000, protocol.TrustedRootSpec{Certificate: root})
+	made, err := m.MakeRoot(ctx, 1000, spec(public))
 	must(t, err)
-	if len(sys.trust.bundle) != 1 {
-		t.Fatalf("after the repeated put the bundle holds %d certificates", len(sys.trust.bundle))
+	if len(sys.trust.bundle) != 1 || !bytes.Equal(sys.trust.bundle[0], made.Root) || len(sys.trust.anchors) != 1 {
+		t.Fatalf("after the next request: bundle %d, anchors %v", len(sys.trust.bundle), sys.trust.anchors)
 	}
 
 	sys.trust.before = failRebuild
@@ -196,7 +246,8 @@ func TestARequestCutOffBeforeTheRebuildIsFinishedByItsRepeat(t *testing.T) {
 func TestARebuildThatDoesNotTakeTheRootFails(t *testing.T) {
 	sys := newFakeSystem()
 	sys.trust.ignores = true
-	_, err := NewManager(sys).TrustRoot(context.Background(), 1000, protocol.TrustedRootSpec{Certificate: newRoot(t, 1000)})
+	_, public := engineKey(t)
+	_, err := NewManager(sys).MakeRoot(context.Background(), 1000, spec(public))
 	if code(err) != protocol.CodeInternal || !strings.Contains(err.Error(), "holds 0 roots of uid 1000") {
 		t.Errorf("got %v", err)
 	}
@@ -206,8 +257,12 @@ func TestAWorkstationWithoutAKnownTrustStoreIsRefused(t *testing.T) {
 	sys := newFakeSystem()
 	sys.trust = nil
 	m := NewManager(sys)
-	if _, err := m.TrustRoot(context.Background(), 1000, protocol.TrustedRootSpec{Certificate: newRoot(t, 1000)}); code(err) != protocol.CodeUnsupported {
+	_, public := engineKey(t)
+	if _, err := m.MakeRoot(context.Background(), 1000, spec(public)); code(err) != protocol.CodeUnsupported {
 		t.Errorf("put: %v", err)
+	}
+	if _, err := m.TrustedRoot(context.Background(), 1000); code(err) != protocol.CodeUnsupported {
+		t.Errorf("get: %v", err)
 	}
 	if err := m.UntrustRoot(context.Background(), 1000); code(err) != protocol.CodeUnsupported {
 		t.Errorf("delete: %v", err)
@@ -218,8 +273,9 @@ func TestRemoveRootsRemovesEveryUsersRoot(t *testing.T) {
 	sys := newFakeSystem()
 	m := NewManager(sys)
 	ctx := context.Background()
+	_, public := engineKey(t)
 	for _, uid := range []uint32{1000, 1001} {
-		_, err := m.TrustRoot(ctx, uid, protocol.TrustedRootSpec{Certificate: newRoot(t, uid)})
+		_, err := m.MakeRoot(ctx, uid, spec(public))
 		must(t, err)
 	}
 	removed, err := RemoveRoots(ctx, sys)

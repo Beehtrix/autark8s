@@ -6,59 +6,89 @@ package engine
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/internal/rootca"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// ShowCA answers the user's root CA, made first when the record holds none, once the network daemon has put it in
-// the workstation's system trust store. A root being removed is removed first.
+// ShowCA answers the user's CA. It makes one when the record holds none, or when the workstation's system trust store
+// no longer holds the record's root; a CA being removed is removed first.
 func (e *Engine) ShowCA(ctx context.Context) (protocol.RootCA, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	root, found, err := e.store.rootCA(ctx)
+	ca, found, err := e.store.ca(ctx)
 	if err != nil {
 		return protocol.RootCA{}, err
 	}
-	if found && root.State == rootRemoving {
-		if err := e.finishRootRemoval(ctx); err != nil {
+	if found && ca.State == caRemoving {
+		if err := e.finishCARemoval(ctx); err != nil {
 			return protocol.RootCA{}, err
 		}
 		found = false
 	}
-	if !found {
-		if root, err = newRoot(e.uid); err != nil {
+	if found {
+		sum, trusted, err := e.networks.TrustedRoot(ctx)
+		if err != nil {
 			return protocol.RootCA{}, err
 		}
-		if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.insertRootCA(ctx, root) }); err != nil {
-			return protocol.RootCA{}, err
+		if trusted && sum == fingerprint(ca.Root) {
+			return caView(ca)
 		}
 	}
-	if err := e.networks.TrustRoot(ctx, root.Certificate); err != nil {
-		return protocol.RootCA{}, reworded(err, func(message string) string {
-			return message + ". The engine keeps the root: run autark8s-dev ca show again once the network daemon answers"
-		})
+	if ca, err = e.newCA(ctx); err != nil {
+		return protocol.RootCA{}, err
 	}
-	return rootView(root.Certificate)
+	return caView(ca)
 }
 
-// RemoveCA takes the user's root CA out of the system trust store, then out of the record. It is refused while a
-// namespace exists, since a namespace's services may rest on the root. Without a root it does nothing.
+// newCA makes the engine's key, has the network daemon make a root and sign an intermediate for the key, checks both
+// with the rule, and records them in place of the record's CA.
+func (e *Engine) newCA(ctx context.Context) (caRecord, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return caRecord{}, err
+	}
+	public, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		return caRecord{}, err
+	}
+	root, intermediate, err := e.networks.MakeRoot(ctx, public)
+	if err != nil {
+		return caRecord{}, reworded(err, func(message string) string {
+			return message + ". Run autark8s-dev ca show again once the network daemon answers"
+		})
+	}
+	if _, _, err := rootca.CheckIssued(root, intermediate, &key.PublicKey, e.uid); err != nil {
+		return caRecord{}, fail(protocol.CodeInternal, "the network daemon answered a CA outside the rule: %v", err)
+	}
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return caRecord{}, fmt.Errorf("the intermediate's key could not be encoded")
+	}
+	ca := caRecord{Key: pkcs8, Intermediate: intermediate, Root: root, State: caHeld}
+	return ca, e.store.inTx(ctx, func(tx storeTx) error { return tx.putCA(ctx, ca) })
+}
+
+// RemoveCA takes the user's CA out of the record, and its root out of the system trust store. With a CA held it is
+// refused while a namespace exists, since a namespace's services may rest on it. Without one it still asks for the
+// user's root to be taken out of the store.
 func (e *Engine) RemoveCA(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	root, found, err := e.store.rootCA(ctx)
-	if err != nil || !found {
+	ca, found, err := e.store.ca(ctx)
+	if err != nil {
 		return err
 	}
-	if root.State == rootHeld {
+	if found && ca.State == caHeld {
 		records, err := e.store.namespaces(ctx)
 		if err != nil {
 			return err
@@ -68,65 +98,56 @@ func (e *Engine) RemoveCA(ctx context.Context) error {
 			for i, r := range records {
 				names[i] = r.Name
 			}
-			return fail(protocol.CodeConflict, "the root is shared by every namespace, and namespaces exist: %s. Remove them first with autark8s-dev namespace rm <name>",
+			return fail(protocol.CodeConflict, "the CA is shared by every namespace, and namespaces exist: %s. Remove them first with autark8s-dev namespace rm <name>",
 				strings.Join(names, ", "))
 		}
-		if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.setRootRemoving(ctx) }); err != nil {
+		if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.setCARemoving(ctx) }); err != nil {
 			return err
 		}
 	}
-	return e.finishRootRemoval(ctx)
+	return e.finishCARemoval(ctx)
 }
 
-// KeepRootInLine brings the system trust store in line with the record: the root it holds is trusted, and one being
-// removed is removed.
-func (e *Engine) KeepRootInLine(ctx context.Context) error {
+// FinishCARemoval finishes a removal of the user's CA that was cut off before the engine stopped.
+func (e *Engine) FinishCARemoval(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	root, found, err := e.store.rootCA(ctx)
-	switch {
-	case err != nil || !found:
+	ca, found, err := e.store.ca(ctx)
+	if err != nil || !found || ca.State != caRemoving {
 		return err
-	case root.State == rootRemoving:
-		return e.finishRootRemoval(ctx)
 	}
-	return e.networks.TrustRoot(ctx, root.Certificate)
+	return e.finishCARemoval(ctx)
 }
 
-// finishRootRemoval takes a root being removed out of the system trust store, then out of the record.
-func (e *Engine) finishRootRemoval(ctx context.Context) error {
+// finishCARemoval takes the user's root out of the system trust store, then the CA out of the record.
+func (e *Engine) finishCARemoval(ctx context.Context) error {
 	if err := e.networks.UntrustRoot(ctx); err != nil {
 		return reworded(err, func(message string) string {
-			return message + ". The root is being removed: run autark8s-dev ca rm again once the network daemon answers"
+			return message + ". The CA is being removed: run autark8s-dev ca rm again once the network daemon answers"
 		})
 	}
-	return e.store.inTx(ctx, func(tx storeTx) error { return tx.removeRootCA(ctx) })
+	return e.store.inTx(ctx, func(tx storeTx) error { return tx.removeCA(ctx) })
 }
 
-// newRoot makes a root for uid with the rule, held with its key.
-func newRoot(uid uint32) (rootRecord, error) {
-	der, key, err := rootca.New(uid, time.Now())
-	if err != nil {
-		return rootRecord{}, err
-	}
-	pkcs8, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		return rootRecord{}, fmt.Errorf("the root's key could not be encoded")
-	}
-	return rootRecord{Certificate: der, Key: pkcs8, State: rootHeld}, nil
+func fingerprint(der []byte) string {
+	sum := sha256.Sum256(der)
+	return hex.EncodeToString(sum[:])
 }
 
-// rootView is what a client is shown of a root: never its key.
-func rootView(der []byte) (protocol.RootCA, error) {
-	cert, err := x509.ParseCertificate(der)
+// caView is what a client is shown of a CA: its two certificates, never its key.
+func caView(ca caRecord) (protocol.RootCA, error) {
+	root, err := x509.ParseCertificate(ca.Root)
 	if err != nil {
 		return protocol.RootCA{}, fmt.Errorf("the record's root: %w", err)
 	}
-	sum := sha256.Sum256(der)
+	certificate := func(der []byte) string {
+		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	}
 	return protocol.RootCA{
-		Certificate: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
-		Subject:     cert.Subject.String(),
-		SHA256:      hex.EncodeToString(sum[:]),
-		NotAfter:    cert.NotAfter.UTC(),
+		Certificate:  certificate(ca.Root),
+		Subject:      root.Subject.String(),
+		SHA256:       fingerprint(ca.Root),
+		NotAfter:     root.NotAfter.UTC(),
+		Intermediate: certificate(ca.Intermediate),
 	}, nil
 }

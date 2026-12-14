@@ -20,8 +20,8 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// rootTimeout bounds bringing the system trust store in line with the record's root as the engine starts.
-const rootTimeout = 30 * time.Second
+// caTimeout bounds finishing a removal of the CA cut off, as the engine starts.
+const caTimeout = 30 * time.Second
 
 func main() {
 	log.SetFlags(0)
@@ -52,9 +52,9 @@ func main() {
 		log.Fatalf("autark8s-dev-engined: %v", err)
 	}
 	e := engine.New(store, protocol.NewNetClient(protocol.NetSocket), engine.NewSysfs(), serverHost, engine.NewServiceHost(dir, filepath.Dir(socket)))
-	inLine, cancel := context.WithTimeout(ctx, rootTimeout)
-	if err := e.KeepRootInLine(inLine); err != nil {
-		log.Printf("autark8s-dev-engined: the root CA: %v", err)
+	finishing, cancel := context.WithTimeout(ctx, caTimeout)
+	if err := e.FinishCARemoval(finishing); err != nil {
+		log.Printf("autark8s-dev-engined: the CA: %v", err)
 	}
 	cancel()
 	if err := serve.Serve(ctx, listener, engine.NewHandler(e), engine.DefaultLimits, nil); err != nil {

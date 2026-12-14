@@ -7,6 +7,9 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,13 +98,17 @@ type fakeNetd struct {
 	domainRefusal *protocol.Error
 	// trusted is the user's root in the system trust store, in DER.
 	trusted []byte
-	// trustFailure and untrustFailure: the answer to the next request to trust and to untrust a root.
+	// trustFailure and untrustFailure: the answer to the next request to make and to untrust a root.
 	trustFailure, untrustFailure *protocol.Error
-	// trustRequests counts the requests to trust a root.
-	trustRequests int
+	// lostAnswer: the next request to make a root makes it and puts it in the store, and its answer is lost.
+	lostAnswer bool
+	// otherKey: the next root's intermediate is for another key than the one asked for.
+	otherKey bool
+	// makeRequests counts the requests to make a root.
+	makeRequests int
 }
 
-// trustHTTP answers the requests to trust and untrust the user's root, which the rule must allow.
+// trustHTTP answers the requests to make, read and untrust the user's root, with the rule.
 func (f *fakeNetd) trustHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -110,7 +117,13 @@ func (f *fakeNetd) trustHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(e.Status())
 		_ = json.NewEncoder(w).Encode(protocol.ErrorBody{Error: e})
 	}
-	if r.Method == http.MethodDelete {
+	answer := func(v any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	uid := uint32(os.Getuid())
+	switch r.Method {
+	case http.MethodDelete:
 		if failure := f.untrustFailure; failure != nil {
 			f.untrustFailure = nil
 			refuse(failure)
@@ -119,8 +132,15 @@ func (f *fakeNetd) trustHTTP(w http.ResponseWriter, r *http.Request) {
 		f.trusted = nil
 		w.WriteHeader(http.StatusNoContent)
 		return
+	case http.MethodGet:
+		if f.trusted == nil {
+			refuse(&protocol.Error{Code: protocol.CodeNotFound, Message: "no root"})
+			return
+		}
+		answer(protocol.TrustedRoot{UID: uid, SHA256: fingerprint(f.trusted)})
+		return
 	}
-	f.trustRequests++
+	f.makeRequests++
 	var spec protocol.TrustedRootSpec
 	if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -131,13 +151,28 @@ func (f *fakeNetd) trustHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(failure)
 		return
 	}
-	if _, err := rootca.Check(spec.Certificate, uint32(os.Getuid())); err != nil {
+	key, err := rootca.PublicKey(spec.PublicKey)
+	if err != nil {
 		refuse(&protocol.Error{Code: protocol.CodeRefused, Message: err.Error()})
 		return
 	}
-	f.trusted = spec.Certificate
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(protocol.TrustedRoot{UID: uint32(os.Getuid())})
+	if f.otherKey {
+		f.otherKey = false
+		other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		key = &other.PublicKey
+	}
+	root, intermediate, err := rootca.Issue(uid, key, time.Now())
+	if err != nil {
+		refuse(&protocol.Error{Code: protocol.CodeInternal, Message: err.Error()})
+		return
+	}
+	f.trusted = root
+	if f.lostAnswer {
+		f.lostAnswer = false
+		refuse(&protocol.Error{Code: protocol.CodeInternal, Message: "the answer was lost"})
+		return
+	}
+	answer(protocol.TrustedRoot{UID: uid, SHA256: fingerprint(root), Root: root, Intermediate: intermediate})
 }
 
 // dnsHTTP answers the requests to route a domain and redirect DNS, on a network of the caller.
@@ -891,6 +926,7 @@ func newWorld(t *testing.T) *world {
 	mux.HandleFunc("PUT /v1/networks/{network}/dns-redirect", w.netd.dnsHTTP)
 	mux.HandleFunc("DELETE /v1/networks/{network}/dns-redirect", w.netd.dnsHTTP)
 	mux.HandleFunc("PUT /v1/trusted-root", w.netd.trustHTTP)
+	mux.HandleFunc("GET /v1/trusted-root", w.netd.trustHTTP)
 	mux.HandleFunc("DELETE /v1/trusted-root", w.netd.trustHTTP)
 	netd := &http.Server{Handler: mux}
 	go func() { _ = netd.Serve(listener) }()

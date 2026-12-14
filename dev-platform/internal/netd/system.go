@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package netd is the dev platform's network daemon: fourteen requests, each checked against its own limit.
+// Package netd is the dev platform's network daemon: fifteen requests, each checked against its own limit.
 package netd
 
 import (

@@ -146,7 +146,10 @@ func NewHandler(m *Manager) http.Handler {
 		if err := routes.ReadBody(r, &spec); err != nil {
 			return nil, err
 		}
-		return m.TrustRoot(r.Context(), uid, spec)
+		return m.MakeRoot(r.Context(), uid, spec)
+	})
+	handle("GET /v1/trusted-root", func(r *http.Request, uid uint32) (any, error) {
+		return m.TrustedRoot(r.Context(), uid)
 	})
 	handle("DELETE /v1/trusted-root", func(r *http.Request, uid uint32) (any, error) {
 		return nil, m.UntrustRoot(r.Context(), uid)

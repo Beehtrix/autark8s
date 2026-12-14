@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/a-h-i/autark8s/dev-platform/internal/rootca"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
@@ -45,15 +46,25 @@ const anchorPrefix = "autark8s-dev-uid-"
 
 func anchorName(uid uint32) string { return anchorPrefix + strconv.FormatUint(uint64(uid), 10) }
 
-// TrustRoot puts uid's root in the system trust store, in place of uid's last one, when it passes the rule.
-func (m *Manager) TrustRoot(ctx context.Context, uid uint32, spec protocol.TrustedRootSpec) (protocol.TrustedRoot, error) {
+// MakeRoot makes a root for uid, in place of uid's last one, signs with it an intermediate for the key in spec, puts
+// the root in the system trust store, and answers both. The root's key is gone when it answers.
+func (m *Manager) MakeRoot(ctx context.Context, uid uint32, spec protocol.TrustedRootSpec) (protocol.TrustedRoot, error) {
 	var none protocol.TrustedRoot
-	cert, err := rootca.Check(spec.Certificate, uid)
-	if errors.Is(err, rootca.ErrNotOneCertificate) {
-		return none, fail(protocol.CodeInvalid, "the root is %v", err)
+	key, err := rootca.PublicKey(spec.PublicKey)
+	if errors.Is(err, rootca.ErrNotAKey) {
+		return none, fail(protocol.CodeInvalid, "the public key is %v", err)
 	}
 	if err != nil {
-		return none, fail(protocol.CodeRefused, "the root is refused: %v", err)
+		return none, fail(protocol.CodeRefused, "the public key is refused: %v", err)
+	}
+	done, err := m.onRoot(uid)
+	if err != nil {
+		return none, err
+	}
+	defer done()
+	root, intermediate, err := rootca.Issue(uid, key, time.Now())
+	if err != nil {
+		return none, err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -61,28 +72,42 @@ func (m *Manager) TrustRoot(ctx context.Context, uid uint32, spec protocol.Trust
 	if err != nil {
 		return none, err
 	}
-	name := anchorName(uid)
-	want := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
-	have, err := store.Anchor(name)
+	if err := store.SetAnchor(anchorName(uid), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: root})); err != nil {
+		return none, err
+	}
+	trusted := func(held [][]byte) bool { return len(held) == 1 && bytes.Equal(held[0], root) }
+	if err := rebuildUntil(ctx, store, uid, true, trusted); err != nil {
+		return none, err
+	}
+	return protocol.TrustedRoot{UID: uid, SHA256: fingerprint(root), Root: root, Intermediate: intermediate}, nil
+}
+
+// TrustedRoot answers uid's root in the system trust store; without one it is not found.
+func (m *Manager) TrustedRoot(ctx context.Context, uid uint32) (protocol.TrustedRoot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	store, err := m.sys.TrustStore(ctx)
 	if err != nil {
-		return none, err
+		return protocol.TrustedRoot{}, err
 	}
-	changed := !bytes.Equal(have, want)
-	if changed {
-		if err := store.SetAnchor(name, want); err != nil {
-			return none, err
-		}
+	data, err := store.Anchor(anchorName(uid))
+	if err != nil {
+		return protocol.TrustedRoot{}, err
 	}
-	trusted := func(held [][]byte) bool { return len(held) == 1 && bytes.Equal(held[0], cert.Raw) }
-	if err := rebuildUntil(ctx, store, uid, changed, trusted); err != nil {
-		return none, err
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return protocol.TrustedRoot{}, fail(protocol.CodeNotFound, "the system trust store holds no root of uid %d", uid)
 	}
-	sum := sha256.Sum256(cert.Raw)
-	return protocol.TrustedRoot{UID: uid, SHA256: hex.EncodeToString(sum[:])}, nil
+	return protocol.TrustedRoot{UID: uid, SHA256: fingerprint(block.Bytes)}, nil
 }
 
 // UntrustRoot takes uid's root out of the system trust store.
 func (m *Manager) UntrustRoot(ctx context.Context, uid uint32) error {
+	done, err := m.onRoot(uid)
+	if err != nil {
+		return err
+	}
+	defer done()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	store, err := m.sys.TrustStore(ctx)
@@ -94,6 +119,26 @@ func (m *Manager) UntrustRoot(ctx context.Context, uid uint32) error {
 		return err
 	}
 	return rebuildUntil(ctx, store, uid, removed, func(held [][]byte) bool { return len(held) == 0 })
+}
+
+// onRoot marks a request on uid's root under way until done is called; one is refused while another is.
+func (m *Manager) onRoot(uid uint32) (done func(), err error) {
+	m.rootsMu.Lock()
+	defer m.rootsMu.Unlock()
+	if m.rootsBusy[uid] {
+		return nil, fail(protocol.CodeConflict, "a request on the root of uid %d is under way: send this one again once it has answered", uid)
+	}
+	m.rootsBusy[uid] = true
+	return func() {
+		m.rootsMu.Lock()
+		defer m.rootsMu.Unlock()
+		delete(m.rootsBusy, uid)
+	}, nil
+}
+
+func fingerprint(der []byte) string {
+	sum := sha256.Sum256(der)
+	return hex.EncodeToString(sum[:])
 }
 
 // rebuildUntil rebuilds the bundle when an anchor changed or the bundle's roots of uid are not yet as done says, and

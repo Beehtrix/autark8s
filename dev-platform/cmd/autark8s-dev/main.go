@@ -100,11 +100,11 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-
 	"      list a namespace's Git keys\n" +
 	"  git-key rm <name> --namespace <name> [--json]\n" +
 	"      remove a Git key\n\n" +
-	"The root CA, one for all your namespaces, which the workstation trusts for names under .internal and private addresses:\n" +
+	"The CA, one for all your namespaces, whose root the workstation trusts for names under .internal and private addresses:\n" +
 	"  ca show [--json]\n" +
-	"      print the root, making it and having the workstation trust it when there is none\n" +
+	"      print the root, making the CA and having the workstation trust its root when there is none\n" +
 	"  ca rm [--json]\n" +
-	"      remove the root from the workstation's trust store and from the engine, once no namespace exists\n"
+	"      remove the CA from the engine and its root from the workstation's trust store, once no namespace exists\n"
 
 // gitPort is the port of every Git service, in the usage.
 const gitPort = 2222

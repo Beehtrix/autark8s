@@ -131,11 +131,12 @@ var migrations = []string{
 		UNIQUE (namespace, key),
 		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
 	) STRICT;`,
-	`CREATE TABLE root_ca (
-		only        INTEGER PRIMARY KEY CHECK (only = 1),
-		certificate BLOB NOT NULL,
-		key         BLOB NOT NULL,
-		state       TEXT NOT NULL CHECK (state IN ('held', 'removing'))
+	`CREATE TABLE ca (
+		only         INTEGER PRIMARY KEY CHECK (only = 1),
+		key          BLOB NOT NULL,
+		intermediate BLOB NOT NULL,
+		root         BLOB NOT NULL,
+		state        TEXT NOT NULL CHECK (state IN ('held', 'removing'))
 	) STRICT;`,
 }
 
@@ -809,48 +810,51 @@ func (t storeTx) removeGitKey(ctx context.Context, namespace, name string) error
 	return err
 }
 
-// rootState says whether the record's root is to be trusted, or is being removed.
-type rootState string
+// caState says whether the record's CA is held, or is being removed.
+type caState string
 
 const (
-	rootHeld     rootState = "held"
-	rootRemoving rootState = "removing"
+	caHeld     caState = "held"
+	caRemoving caState = "removing"
 )
 
-// rootRecord is the user's root CA as the store holds it.
-type rootRecord struct {
-	// Certificate is the root in DER.
-	Certificate []byte
-	// Key is the root's private key in PKCS #8 DER: a secret, never answered or logged.
-	Key   []byte
-	State rootState
+// caRecord is the user's CA as the store holds it: the engine's key, its intermediate, and the root above it.
+type caRecord struct {
+	// Key is the intermediate's private key in PKCS #8 DER: a secret, never answered or logged.
+	Key []byte
+	// Intermediate and Root are certificates in DER.
+	Intermediate []byte
+	Root         []byte
+	State        caState
 }
 
-func (r reader) rootCA(ctx context.Context) (rootRecord, bool, error) {
-	rows, err := r.q.QueryContext(ctx, "SELECT certificate, key, state FROM root_ca")
+func (r reader) ca(ctx context.Context) (caRecord, bool, error) {
+	rows, err := r.q.QueryContext(ctx, "SELECT key, intermediate, root, state FROM ca")
 	if err != nil {
-		return rootRecord{}, false, err
+		return caRecord{}, false, err
 	}
 	defer rows.Close()
-	var root rootRecord
+	var ca caRecord
 	if !rows.Next() {
-		return root, false, rows.Err()
+		return ca, false, rows.Err()
 	}
-	err = rows.Scan(&root.Certificate, &root.Key, &root.State)
-	return root, err == nil, err
+	err = rows.Scan(&ca.Key, &ca.Intermediate, &ca.Root, &ca.State)
+	return ca, err == nil, err
 }
 
-func (t storeTx) insertRootCA(ctx context.Context, root rootRecord) error {
-	_, err := t.tx.ExecContext(ctx, "INSERT INTO root_ca (only, certificate, key, state) VALUES (1, ?, ?, ?)", root.Certificate, root.Key, string(root.State))
+// putCA records a CA in place of the one recorded.
+func (t storeTx) putCA(ctx context.Context, ca caRecord) error {
+	_, err := t.tx.ExecContext(ctx, "INSERT OR REPLACE INTO ca (only, key, intermediate, root, state) VALUES (1, ?, ?, ?, ?)",
+		ca.Key, ca.Intermediate, ca.Root, string(ca.State))
 	return err
 }
 
-func (t storeTx) setRootRemoving(ctx context.Context) error {
-	_, err := t.tx.ExecContext(ctx, "UPDATE root_ca SET state = ?", string(rootRemoving))
+func (t storeTx) setCARemoving(ctx context.Context) error {
+	_, err := t.tx.ExecContext(ctx, "UPDATE ca SET state = ?", string(caRemoving))
 	return err
 }
 
-func (t storeTx) removeRootCA(ctx context.Context) error {
-	_, err := t.tx.ExecContext(ctx, "DELETE FROM root_ca")
+func (t storeTx) removeCA(ctx context.Context) error {
+	_, err := t.tx.ExecContext(ctx, "DELETE FROM ca")
 	return err
 }

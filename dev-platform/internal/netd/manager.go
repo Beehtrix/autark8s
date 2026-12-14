@@ -20,11 +20,14 @@ import (
 type Manager struct {
 	mu  sync.Mutex
 	sys System
+	// rootsMu guards rootsBusy: the users with a request on their root under way.
+	rootsMu   sync.Mutex
+	rootsBusy map[uint32]bool
 }
 
 // NewManager returns a Manager of a System.
 func NewManager(sys System) *Manager {
-	return &Manager{sys: sys}
+	return &Manager{sys: sys, rootsBusy: map[uint32]bool{}}
 }
 
 // CreateNetwork makes network's bridge with its gateways for uid, or completes one it made for uid before and sets its
