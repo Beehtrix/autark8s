@@ -58,7 +58,7 @@ var playVerbs = []playVerb{
 	{
 		name: "reboot", playbook: "reboot",
 		short: "Reboot hosts one after another, unlocking each",
-		long: "Reboots each host, unlocks its encrypted root with `autark8s host unlock`, and waits until it answers, before the next goes down. Every VM on a host stops while it reboots.\n\n" +
+		long: "Reboots each host, unlocks it with `autark8s host unlock` when its system is encrypted, and waits until it answers, before the next goes down. Every VM on a host stops while it reboots.\n\n" +
 			"The dry run lists, per host, the VMs that will stop. In a terminal it then asks; outside one it reboots only with `--apply`.",
 		example: "  autark8s host reboot host-1\n  autark8s host reboot host-1 host-2 --apply",
 	},

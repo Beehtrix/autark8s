@@ -70,7 +70,7 @@ autark8s host update <host>... --apply
 
 ## `host reboot`
 
-Reboots a host, unlocks its encrypted root, and waits until it answers again. The dry run lists, per host, the VMs that would stop.
+Reboots a host, unlocks it when its `storage` says the system is encrypted, and waits until it answers again. The dry run lists, per host, the VMs that would stop and whether it would unlock the host.
 
 ```sh
 autark8s host reboot <host>...

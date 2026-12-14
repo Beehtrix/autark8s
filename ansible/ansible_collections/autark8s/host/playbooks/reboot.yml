@@ -1,10 +1,14 @@
 ---
-# Reboots a host, unlocks its encrypted root with `autark8s host unlock`, and waits until it answers again.
-# A dry run (--check) lists the VMs that would stop, and changes nothing.
+# Reboots a host, unlocks its root with `autark8s host unlock` when its storage says the system is encrypted, and waits until it answers again.
+# A dry run (--check) lists the VMs that would stop and whether the host would be unlocked, and changes nothing.
 - name: Reboot a host and unlock it
   hosts: hosts
   gather_facts: false
   serial: 1
+  vars:
+    # The port the initramfs's SSH and the booted system's answer on.
+    reboot_ssh_port: 22
+    reboot_unlocks: "{{ ((storage | default({})).system | default({})).encrypted | default(false) is true }}"
   tasks:
     - name: List the VMs that run
       ansible.builtin.command: virsh --connect qemu:///system list --name --state-running
@@ -14,14 +18,15 @@
       failed_when: false
       when: ansible_check_mode
 
-    - name: Show the VMs that would stop
+    - name: Show the VMs that would stop, and whether the host is unlocked
       ansible.builtin.debug:
         msg:
           host: "{{ inventory_hostname }}"
+          unlock: "{{ reboot_unlocks }}"
           stop: "{{ reboot_vms.stdout_lines | select | list if reboot_vms.rc == 0 else 'unknown: ' ~ (reboot_vms.stderr | default('no virsh', true)) }}"
       when: ansible_check_mode
 
-    - name: Reboot, unlock and wait
+    - name: Reboot, unlock when encrypted, and wait
       when: not ansible_check_mode
       block:
         - name: Reboot the host
@@ -33,15 +38,15 @@
         - name: Wait for its SSH to go down
           ansible.builtin.wait_for:
             host: "{{ ansible_host }}"
-            port: 22
+            port: "{{ reboot_ssh_port }}"
             state: stopped
             timeout: 300
           delegate_to: localhost
 
-        - name: Wait for the initramfs's SSH
+        - name: Wait for its SSH, the initramfs's on an encrypted root
           ansible.builtin.wait_for:
             host: "{{ ansible_host }}"
-            port: 22
+            port: "{{ reboot_ssh_port }}"
             search_regex: SSH
             timeout: 900
           delegate_to: localhost
@@ -57,6 +62,7 @@
               - "{{ inventory_hostname }}"
           delegate_to: localhost
           changed_when: true
+          when: reboot_unlocks | bool
 
         - name: Wait until the booted host answers
           ansible.builtin.wait_for_connection:

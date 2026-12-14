@@ -144,7 +144,7 @@ The same command applies a change to the host file or to the clusters that list 
 The setup opened the volumes itself; only a boot uses the boot wiring it wrote. Reboot once, before any VM depends on the host:
 
 ```sh
-autark8s host reboot <host>      # lists the VMs that stop, then reboots, unlocks, and waits until the host answers
+autark8s host reboot <host>      # lists the VMs that stop, then reboots, unlocks an encrypted root, and waits until the host answers
 ssh root@<ip> systemctl is-system-running
 ```
 

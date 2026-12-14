@@ -719,7 +719,7 @@ Reboot hosts one after another, unlocking each
 
 **Synopsis**
 
-Reboots each host, unlocks its encrypted root with `autark8s host unlock`, and waits until it answers, before the next goes down. Every VM on a host stops while it reboots.
+Reboots each host, unlocks it with `autark8s host unlock` when its system is encrypted, and waits until it answers, before the next goes down. Every VM on a host stops while it reboots.
 
 The dry run lists, per host, the VMs that will stop. In a terminal it then asks; outside one it reboots only with `--apply`.
 
