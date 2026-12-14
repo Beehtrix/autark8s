@@ -79,20 +79,20 @@
   ansible.builtin.command:
     argv: >-
       {{ install_ssh[:-1] + ['-o', 'ServerAliveInterval=2', '-o', 'ServerAliveCountMax=3'] + install_ssh[-1:]
-      + ['echo ' ~ install_jump_marker ~ '; kexec -e'] }}
+      + ['echo ' ~ install_jump_marker ~ '; sleep 1; kexec -e'] }}
   delegate_to: localhost
   register: install_jumped
   changed_when: true
   failed_when: false
-  vars:
-    install_jump_marker: autark8s-jumped
 
 - name: Read whether the connection reached the jump
   ansible.builtin.set_fact:
-    # 255 with the marker: the system went down under the jump. 255 without it: the
-    # connection was refused before a shell ran, so kexec never ran and nothing jumped.
-    install_reached_the_jump: "{{ install_jumped.rc == 255 and 'autark8s-jumped' in install_jumped.stdout }}"
-    install_jump_refused: "{{ install_jumped.rc == 255 and 'autark8s-jumped' not in install_jumped.stdout }}"
+    # 255 with the marker: the system went down under the jump. 255 without it: no
+    # shell reached the jump, and the old system tells whether kexec ran.
+    install_reached_the_jump: "{{ install_jumped.rc == 255 and install_jump_marker in install_jumped.stdout }}"
+    # Set from the same run, not from install_reached_the_jump: set_fact resolves
+    # every value against the vars it already has, not against its own siblings.
+    install_jump_refused: "{{ install_jumped.rc == 255 and install_jump_marker not in install_jumped.stdout }}"
 
 - name: See whether the old system still answers
   ansible.builtin.command:
@@ -101,13 +101,16 @@
   register: install_old_system
   changed_when: false
   failed_when: false
-  when: install_reached_the_jump
+  # Also after a refusal: kexec can take the interfaces down before the marker leaves,
+  # and then only the old system tells a jump that happened from one that did not.
+  when: install_jumped.rc == 255
 
 - name: Stop when the server did not jump
   when: not install_reached_the_jump or install_old_system.rc == 0
   block:
     - name: Remove the kickstart from the server and unload the installer
       ansible.builtin.raw: kexec -u; rm -rf /run/autark8s-install
+      register: install_jump_cleanup
       changed_when: false
       failed_when: false
       ignore_unreachable: true
@@ -115,16 +118,24 @@
     - name: Say the server did not jump
       ansible.builtin.fail:
         msg: >-
-          {{ 'The connection was refused before the server ran the jump (exit code 255): kexec never ran and the server did not jump.'
+          {{ 'The connection was refused before the server ran the jump (exit code 255), and its old system
+          still answers: kexec never ran and the server did not jump.'
+          if install_jump_refused | bool and (install_old_system.rc | default(1)) == 0 else
+          'The connection ended before the jump (exit code 255) and its old system does not answer either:
+          this play cannot tell whether the server jumped. Check the server at ' ~ ansible_host ~ ' on its console.'
           if install_jump_refused | bool else
           'The server did not jump: the connection ended, but its old system still answers.'
           if install_jumped.rc == 255 else
           'kexec did not start the installer (exit code ' ~ install_jumped.rc ~ '): ' ~ install_jumped.stdout ~ ' '
           ~ install_jumped.stderr }}
-          No drive of the server was erased.
+          {{ 'No drive of the server was erased.'
+          if not install_jump_refused | bool or (install_old_system.rc | default(1)) == 0 else
+          'A jump that happened would have erased them.' }}
           {{ 'The running system keeps the packages the plan named.' if install_verdict.packages | length > 0 else '' }}
-          Where it still answered, the kickstart was removed from its
-          memory and the installer unloaded.
+          {{ 'The kickstart was removed from its memory and the installer unloaded.'
+          if (install_jump_cleanup.rc | default(1)) == 0 else
+          'The kickstart could not be removed from ' ~ ansible_host ~ ': run rm -rf /run/autark8s-install
+          there once it answers.' }}
 
 - name: Trust only the installer's host key from here on
   ansible.builtin.copy:

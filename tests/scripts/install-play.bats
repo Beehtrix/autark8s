@@ -157,7 +157,7 @@ elif " install -y -q " in cmd:
         sys.stderr.write("E: Unable to locate package kexec-tools\n")
         sys.stderr.flush()
         sys.exit(subprocess.call(["sh", "-c", "false " + cmd[cmd.index(" || {"):]]))
-elif cmd in ("kexec -e", "echo autark8s-jumped; kexec -e"):
+elif cmd in ("kexec -e", "echo autark8s-jumped; sleep 1; kexec -e"):
     if env("STUB_JUMP") == "refused":
         # The server refuses the connection before its shell runs: no marker, exit 255.
         sys.stderr.write("ssh: connect to host port 22: Connection refused\n")
@@ -171,9 +171,15 @@ elif cmd in ("kexec -e", "echo autark8s-jumped; kexec -e"):
         mark("jumped")
     sys.exit(255)
 elif cmd == "kexec -u; rm -rf /run/autark8s-install":
+    if env("STUB_REFUSE_CLEANUP") == "1":
+        sys.stderr.write("ssh: connect to host port 22: Connection refused\n")
+        sys.exit(255)
     mark("removed")
 elif cmd == "true":
-    pass
+    if env("STUB_REFUSE_TRUE") == "1":
+        # The old system refuses this connection too: the play cannot ask it anything.
+        sys.stderr.write("ssh: connect to host port 22: Connection refused\n")
+        sys.exit(255)
 elif cmd.startswith("test -e /tmp/autark8s-installed -o "):
     # The play's own command runs here, against an installer's files under $STUB_SERVER/installer.
     root, how = state("installer"), env("STUB_INSTALL", "installed")
@@ -830,11 +836,32 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
   passphrase "$sentinel"
   STUB_JUMP=refused real_run -e install_installer_wait=600
   not_installed
-  [[ "$output" == *"The connection was refused before the server ran the jump (exit code 255): kexec never ran and the server did not jump."* ]]
+  [[ "$output" == *"The connection was refused before the server ran the jump (exit code 255), and its old system still answers: kexec never ran and the server did not jump."* ]]
   [[ "$output" != *"Wait for the installer's SSH server"* ]]
   [[ "$output" != *"Host key for autark8s-install has changed"* ]]
   [ ! -e "$STUB_SERVER/jumped" ]
   [ -e "$STUB_SERVER/removed" ]
+}
+
+@test "a refusal whose old system does not answer either is not read as a jump: the play says it cannot tell" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_JUMP=refused STUB_REFUSE_TRUE=1 real_run -e install_installer_wait=600
+  not_installed
+  [[ "$output" == *"this play cannot tell whether the server jumped"* ]]
+  [[ "$output" != *"No drive of the server was erased."* ]]
+  [[ "$output" != *"Wait for the installer's SSH server"* ]]
+  [ ! -e "$STUB_SERVER/jumped" ]
+}
+
+@test "a cleanup that is refused too says the kickstart is still on the server, and names the command" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_JUMP=dropped STUB_REFUSE_CLEANUP=1 real_run -e install_installer_wait=600
+  not_installed
+  [[ "$output" == *"The kickstart could not be removed from"*"rm -rf /run/autark8s-install"* ]]
+  [[ "$output" != *"The kickstart was removed from its memory"* ]]
+  [ ! -e "$STUB_SERVER/removed" ]
 }
 
 @test "the checks of the installer's and the new system's key hold when the environment turns host key checking off" {
