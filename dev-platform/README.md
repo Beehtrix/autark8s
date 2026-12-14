@@ -102,7 +102,8 @@ The daemon takes a root only when the rule in `internal/rootca`, which the engin
 
 - **One certificate in DER,** and nothing after it: two certificates, PEM, or any trailing byte is `invalid`. The daemon writes the anchor from the parsed certificate itself.
 - **A CA that may sign certificates,** self-signed, with an ECDSA P-256 key, and no critical extension the rule does not know.
-- **One name constraint, critical, byte for byte the rule's:** DNS names under `internal`, and the private and documentation ranges as IPv4 ranges, and nothing else. A root without it, with it not critical, with a wider or another name, with a range missing, wider or added, or with any other kind of name in it is refused. A TLS client checks a certificate's DNS names and addresses against it, and OpenSSL and GnuTLS also check a common name that looks like a host name; no TLS client takes a server's name from a URI or an email address.
+- **For server authentication only:** its extended key usage is that one purpose and no other. A root for every purpose, for any purpose, or for clients, email or code signing too, is refused. Go, OpenSSL and NSS then refuse a certificate it signs for a client, email or code signing, and Fedora's store keeps it out of its email and code-signing bundles.
+- **One name constraint, critical, byte for byte the rule's:** DNS names under `internal`, the private and documentation ranges as IPv4 ranges, and email addresses and URIs only at hosts under `.internal`, and nothing else. A root without it, with it not critical, with a wider or another name, with a range missing, wider or added, without the email or URI limit, or with any other kind of name in it is refused. A subject cannot be limited: Go refuses every certificate under a root that limits directory names.
 - **The subject names the caller:** `O=autark8s-dev, CN=autark8s-dev root CA of uid <uid>`. Another user's root is refused, so a user cannot keep another's root trusted after its owner removed it.
 - **Whose a root is** is in its file's name, `autark8s-dev-uid-<uid>`; the caller is the one the kernel names at the socket. No request names a user or a file, so a user can neither replace nor remove another's root.
 
@@ -141,7 +142,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 - **It puts no interface in a firewalld zone.** Installing it puts every interface named `a8s…` in the zone `trusted`. It refuses to create a network, an uplink or a vSwitch while a running firewalld lacks `a8s+` in that zone, now or after its next reload, or is older than 0.6.4, and says what to run.
 - **It does not turn on IPv4 forwarding.** It reads `net.ipv4.ip_forward`, and refuses to create a network while it is 0. Docker and libvirt set it to 1.
 - **It writes no file but the system trust store's.** Its unit lets it write only the trust store's folders: `/etc/pki/ca-trust` and `/etc/pki/tls/certs`, or `/usr/local/share/ca-certificates` and `/etc/ssl/certs`. So an `iptables` that is not built on nftables, which needs a lock file under `/run`, cannot add the Docker rules.
-- **Any member of the group can have the workstation trust a root,** for every user of it: one that can sign for nothing but names under `.internal` and the private and documentation addresses.
+- **Any member of the group can have the workstation trust a root,** for every user of it: one for server authentication under `.internal` names and the private and documentation addresses. What escapes that limit is under "What the limit does not hold" in the root CA's section.
 - **The hosts in the zone `trusted` reach every port of the workstation.**
 - **A member of the group can route any `.internal` domain,** for every user of the workstation, to a resolver on a network of their own. systemd-resolved sends a name to the longest domain that matches, so `corp.internal` routed here wins over a VPN's `internal`.
 
@@ -266,7 +267,10 @@ A service is a stand-in for an outside party, of one namespace, named by its nam
 One private root CA per user's engine, shared by all of the user's namespaces, which the workstation's tools trust with no step by the user. Nothing signs with it yet: the HTTPS services that will use it come later.
 
 - **`ca show` prints it,** and makes it first when the engine holds none. Either way it asks the network daemon to put it in the system trust store, so curl, Go, OpenTofu, git, Python's `urllib` and Podman started afterwards trust what it signs, with no CA setting. A program already running does not see a root added or removed until it restarts.
-- **It can sign for nothing but names under `.internal` and the private and documentation addresses:** a critical name constraint holds it to them, by the rule the network daemon checks. Every client tried enforces the constraint. Browsers on Fedora read the system store; browsers on Debian and Ubuntu do not, and warn.
+- **It is for TLS servers under `.internal` names and the private and documentation addresses:** its extended key usage is server authentication, and a critical name constraint holds its DNS names, addresses, email addresses and URIs to them, by the rule the network daemon checks. curl, Go, OpenTofu, git, Python, Podman, OpenSSL, GnuTLS and NSS enforce the names. Browsers on Fedora read the system store; browsers on Debian and Ubuntu do not, and warn.
+- **What the limit does not hold:**
+  - **Java ignores a trust anchor's name constraint.** A JVM that reads the system store accepts a server certificate the root signs for any name or address. On Fedora, `update-ca-trust` puts the root in Java's store at once. On Debian and Ubuntu with `ca-certificates-java`, the network daemon's update cannot run Java's hook (its sandbox stops it, and the update goes on without it), so Java's store takes the root at the next update run outside the daemon, by apt or by hand, and keeps it after `ca rm` until the update after that.
+  - **GnuTLS does not check a trust anchor's purpose,** so it accepts a client certificate the root signs, for any subject, and on Debian and Ubuntu a code-signing one. OpenSSL does not check a CA's purpose for code signing, so on Debian and Ubuntu, whose store has one bundle for every purpose, it accepts a code-signing certificate the root signs. Debian's and Ubuntu's GnuTLS also ignores the URI limit.
 - **It is ECDSA P-256, valid for 10 years** from its making. Nothing renews it.
 - **The engine is the CA.** It makes the root with Go's standard library and keeps it and its key in its record. No answer, list, log or failure carries the key, and the engine writes it to no other file.
 - **It outlasts a namespace,** a restart of the engine and of the workstation. Removing a namespace never touches it.
@@ -594,4 +598,4 @@ The Debian and Ubuntu store is proven in rootless Podman containers of `debian:s
 dev-platform/tests/ca-live/debian
 ```
 
-It changes nothing on the workstation, and removes the images it pulled.
+It changes nothing on the workstation, and removes the images it pulled. Both proofs also have OpenSSL, GnuTLS, Go and, on Fedora, NSS verify leaves of the root for other names and purposes against the store, and list each gap above that they meet as a finding, not a failure.
