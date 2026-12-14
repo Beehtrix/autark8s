@@ -5,42 +5,46 @@
 
 # Usage: dev-platform/tests/ca-live/run
 #
-# Proves the private root CA on this Fedora workstation: the engine's root, the root daemon's check of it, and the
-# system trust store. Run it as yourself: it calls `sudo` to install and remove the network daemon, to make the group
-# autark8s-dev and add you to it when needed, to run a request as a second user, and to take a root out of the store
-# behind the engine. It writes roots into this workstation's own trust store, each one that passes the rule only, and
-# removes every root it added, also when it fails halfway.
+# Proves the private CA on this Fedora workstation: the root daemon makes the user's root and signs the engine's
+# intermediate, and the system trust store holds the root. Run it as yourself: it calls `sudo` to install and remove the
+# network daemon, to make the group autark8s-dev and add you to it when needed, to run a request as a second user, and
+# to take a root out of the store behind the engine. It writes roots into this workstation's own trust store, each made
+# by the daemon, within the rule and with no key left, and removes every root it added, also when it fails halfway.
 #
 # It runs its own engine, with its record in a folder of its own and its socket in a temporary folder, started with
 # `sg autark8s-dev` through systemd-socket-activate, and the real CLI. It checks:
 #
-# - `ca show` prints one root, its anchor autark8s-dev-uid-<uid>.pem holds it, and `trust list` lists it
-# - curl and a Go program started afterwards, with no CA setting, accept a test server whose leaves the root signed for
-#   x.ca-live.internal and for 198.51.100.7, and refuse its leaves for example.com and 8.8.8.8
-# - OpenSSL, GnuTLS, NSS (through p11-kit) and a new Go program, against the store's bundle for each purpose, accept
-#   leaves of the root for x.ca-live.internal and 198.51.100.7 and refuse leaves for example.com, 8.8.8.8, an email
-#   address, code signing, a client by its subject and a public URI; the store keeps the root out of its email and
-#   code-signing bundles. GnuTLS accepting the client leaf, which does not check a trust anchor's purpose, is reported
-#   as a finding, not a failure
-# - the root daemon refuses a root without the limit, one whose limit is not critical, one with a wider name, one with
-#   a wider range, one with a public range too, one missing the ranges, one without the email and URI limits, one for
-#   every purpose, one for clients too, a certificate that is not a CA, two certificates and another user's root, and
-#   the store is unchanged after each
-# - a second user, a numeric ID with no account, gets a root of its own beside the first user's, and its removal leaves
-#   the first user's
-# - the root taken out of the store behind the engine is back once the engine starts again
-# - `ca show` again answers the same root
-# - after `ca rm` the anchor is gone, `trust list` does not list it, and the same clients refuse the test server
+# - `ca show` prints one root, its anchor autark8s-dev-uid-<uid>.pem holds it, `trust list` lists it and no
+#   intermediate, and the engine's record holds one private key, the intermediate's, and not the root's
+# - curl and a Go program started afterwards, with no CA setting, accept a test server whose leaves the intermediate
+#   signed for x.ca-live.internal and for 198.51.100.7, sent with the intermediate, and refuse its leaves for
+#   example.com and 8.8.8.8; Java (CA_JAVA, by default SDKMAN's) with a scratch trust store of the root alone accepts
+#   the leaf for x.ca-live.internal and refuses the one for example.com
+# - OpenSSL, GnuTLS, NSS (through p11-kit), a new Go program and Java, given the intermediate, accept leaves for
+#   x.ca-live.internal and 198.51.100.7 and refuse leaves for example.com, 8.8.8.8, an email address, code signing, a
+#   client by its subject or by a name under .internal, and a public URI; the store keeps the root out of its email and
+#   code-signing bundles. Java accepting the code-signing and client leaves, since it does not check a CA's purpose, is
+#   reported as a finding, not a failure
+# - the root daemon refuses keys outside the rule: none, bytes that are not a key, a key with bytes after it, a PEM key,
+#   an RSA, an Ed25519 and a P-384 key; the store is unchanged after them
+# - a second user, a numeric ID with no account, gets a root of its own beside the first user's; of two requests it sends
+#   at once one is refused as under way; its removal leaves the first user's
+# - a request cut off before its answer (the helper, as this user, stopped after it sent it) leaves a root in the store
+#   that no one holds an intermediate of; the next `ca show` replaces it with a new CA
+# - the root taken out of the store behind the engine, and the engine started again: `ca show` makes a new CA
+# - after `ca rm` the anchor is gone, `trust list` does not list it, and curl and Go refuse the test server
+# - `ca rm` with no CA held still takes a root of the user, left by a request cut off, out of the store
 # - removing the network daemon (`autark8s-dev-netd --remove-roots`) removes every user's root
-# - the store's anchors after the run are those before it
+# - the store's anchors, the sums of its TLS, email and code-signing bundles, and the certificates of its Java keystore,
+#   after the run are those before it
 #
-# Not here: `ca rm` refused while a namespace exists, and a request cut off halfway (the engine's and the daemon's
-# unit tests); the Debian and Ubuntu store (dev-platform/tests/ca-live/debian).
+# Not here: `ca rm` refused while a namespace exists (the engine's unit tests); the Debian and Ubuntu store, the spike's
+# other clients and the distributions' own JDKs (dev-platform/tests/ca-live/containers).
 #
 # It refuses to run when the network daemon is installed or a root of the dev platform is already in the store. It
-# makes no network and changes no firewalld setting. It needs Go, curl, sg, setpriv, systemd-socket-activate and
-# Fedora's update-ca-trust. Its files are in `.cache/ca-live`. While another live proof runs on the workstation, it
-# says who holds the lock in dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
+# makes no network and changes no firewalld setting. It needs Go, curl, sg, setpriv, systemd-socket-activate, Java 21 or
+# later and Fedora's update-ca-trust. Its files are in `.cache/ca-live`. While another live proof runs on the
+# workstation, it says who holds the lock in dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 module=$(cd -- "$here/../.." && pwd -P)
@@ -52,6 +56,7 @@ root=$(cd -- "$module/.." && pwd -P)
 }
 
 state=$root/.cache/ca-live
+export CA_JAVA=${CA_JAVA:-$HOME/.sdkman/candidates/java/current/bin/java} CA_PROBE=$here/probe/Probe.java CA_JAVA_STORE=scratch
 anchors=/etc/pki/ca-trust/source/anchors
 second=64999
 passed=0 failed=0
@@ -143,14 +148,16 @@ ca() {
   XDG_RUNTIME_DIR=$runtime "$state/autark8s-dev" ca "$@"
 }
 
-# shown_again: whether `ca show` answers the root it printed first.
-shown_again() {
-  ca show | cmp - "$state/shown.pem"
+# shown_new: whether `ca show` answers a root other than the one it printed last, and it is the one the anchor holds.
+shown_new() {
+  local last
+  last=$(cat "$state/shown.pem")
+  ca show >"$state/shown.pem" && [[ $(cat "$state/shown.pem") != "$last" ]] && cmp "$state/shown.pem" "$(anchor_of "$(id -u)")"
 }
 
-# shown_new: whether `ca show` answers a root other than the one it printed first.
-shown_new() {
-  ! ca show | cmp -s - "$state/shown.pem"
+# shown_again: whether `ca show` answers the root it printed last.
+shown_again() {
+  ca show | cmp - "$state/shown.pem"
 }
 
 # untrust_behind: deletes the user's anchor behind the engine, and rebuilds the store.
@@ -158,13 +165,22 @@ untrust_behind() {
   sudo rm "$(anchor_of "$(id -u)")" && sudo update-ca-trust extract && ! listed "$(id -u)"
 }
 
-# back_within <seconds>: whether the root `ca show` printed first is back in the store, and listed, within the time.
-back_within() {
-  local deadline=$((SECONDS + $1))
-  until [[ -e $(anchor_of "$(id -u)") ]] && unchanged_first; do
-    ((SECONDS < deadline)) || return 1
-    sleep 0.5
+# cut_off: as this user, sends a request for a root and stops the helper before the answer; the daemon finishes it,
+# and a read of the user's root waits for that.
+cut_off() {
+  local before
+  before=$(sha256sum <"$(anchor_of "$(id -u)")" 2>/dev/null)
+  member timeout -s KILL 0.3 "$state/cahelper" own
+  for _ in {1..100}; do
+    [[ -e $(anchor_of "$(id -u)") && $(sha256sum <"$(anchor_of "$(id -u)")") != "$before" ]] && break
+    sleep 0.1
   done
+  member "$state/cahelper" trusted && listed "$(id -u)"
+}
+
+# record_keys: whether the engine's record holds one private key, the intermediate's.
+record_keys() {
+  "$state/cahelper" keys "$state/state/autark8s-dev"
 }
 
 # member <command...>: runs a command as this user with the group.
@@ -186,14 +202,19 @@ none_listed() {
   ! grep -q "autark8s-dev root CA of uid" < <(trust list --filter=ca-anchors)
 }
 
+# no_intermediate_listed: whether `trust list` lists no intermediate of the dev platform, as an anchor or otherwise.
+no_intermediate_listed() {
+  ! grep -q "autark8s-dev CA of uid" < <(trust list)
+}
+
 # roots_held: the number of anchors of the dev platform in the store's folder.
 roots_held() {
   find "$anchors" -maxdepth 1 -name 'autark8s-dev-uid-*' | wc -l
 }
 
-# unchanged_first: whether the first user's anchor still holds the root `ca show` printed first, and is listed.
+# unchanged_first: whether the first user's anchor still holds the root `ca show` printed last, and is listed.
 unchanged_first() {
-  [[ $(sha256sum <"$(anchor_of "$(id -u)")") == "$first_sum" ]] && listed "$(id -u)"
+  cmp -s "$state/shown.pem" "$(anchor_of "$(id -u)")" && listed "$(id -u)"
 }
 
 # anchor_is_shown: whether the user's anchor holds the root `ca show` printed.
@@ -201,7 +222,24 @@ anchor_is_shown() {
   ca show >"$state/shown.pem" && cmp "$state/shown.pem" "$(anchor_of "$(id -u)")"
 }
 
+# java_get <url>: fetches a URL with Java and a scratch trust store of the root `ca show` printed last.
+java_get() {
+  "$CA_JAVA" -Djdk.net.hosts.file="$state/java-hosts" --add-exports java.base/sun.security.validator=ALL-UNNAMED "$CA_PROBE" "pem:$state/shown.pem" get "$1"
+}
+
+# start_server: serves leaves the record's intermediate signed, in place of the test server serving before.
+start_server() {
+  [[ -z $server_pid ]] || kill "$server_pid" 2>/dev/null
+  rm -f "$state/ports"
+  "$state/cahelper" serve "$state/state/autark8s-dev" "$state/ports" >"$state/server.log" 2>&1 &
+  server_pid=$!
+  for _ in {1..50}; do [[ -s $state/ports ]] && return 0 || sleep 0.1; done
+  return 1
+}
+
 # clients <accept|refuse>: curl and a new Go program accept the ok- leaves, or refuse them, and refuse the bad- ones.
+# With accept, Java accepts the ok-dns leaf and refuses the bad-dns one: its scratch store is not the system's, and the
+# leaves at an address need it on this workstation's lo.
 clients() {
   local name host port want
   while read -r name host port; do
@@ -210,9 +248,11 @@ clients() {
     if [[ $want == accept ]]; then
       check "curl accepts the test server's $name leaf ($host)" no_ca_env curl -sS --max-time 10 --connect-to "$host:$port:127.0.0.1:$port" "https://$host:$port/"
       check "a Go program started now accepts the $name leaf" no_ca_env "$state/cahelper" get "https://$host:$port/" "$port"
+      [[ $name != ok-dns ]] || check "Java with the root alone accepts the $name leaf" java_get "https://$host:$port/"
     else
       refuses "curl refuses the test server's $name leaf ($host)" no_ca_env curl -sS --max-time 10 --connect-to "$host:$port:127.0.0.1:$port" "https://$host:$port/"
       refuses "a Go program started now refuses the $name leaf" no_ca_env "$state/cahelper" get "https://$host:$port/" "$port"
+      [[ $1 != accept || $name != bad-dns ]] || refuses "Java with the root alone refuses the $name leaf" java_get "https://$host:$port/"
     fi
   done <"$state/ports"
 }
@@ -225,8 +265,8 @@ only_in_tls_bundle() {
     && ! grep -qF "$line" "$extracted/objsign-ca-bundle.pem"
 }
 
-# purposes: OpenSSL, GnuTLS, NSS and a new Go program, against the system trust store, accept leaves of the engine's
-# root for x.ca-live.internal and 198.51.100.7 and refuse its leaves for other names and purposes; each line counts.
+# purposes: OpenSSL, GnuTLS, NSS, a new Go program and Java accept leaves of the engine's intermediate for
+# x.ca-live.internal and 198.51.100.7 and refuse its leaves for other names and purposes; each line counts.
 purposes() {
   local line
   while IFS= read -r line; do
@@ -244,10 +284,14 @@ as_second() {
   sudo setpriv --reuid="$second" --regid="$second" --groups="$(getent group "$group" | cut -d: -f3)" --inh-caps=-all "$runtime/cahelper" "$@"
 }
 
-# store_files: the names in the anchors' folder, and the anchors `trust list` lists.
+# store_files: the names in the anchors' folder, the anchors `trust list` lists, the sums of the PEM bundles, and the
+# fingerprints in the Java keystore, which each rebuild writes with new dates.
 store_files() {
+  local extracted=/etc/pki/ca-trust/extracted
   ls -1A "$anchors"
   trust list --filter=ca-anchors
+  sha256sum "$extracted/pem/tls-ca-bundle.pem" "$extracted/pem/email-ca-bundle.pem" "$extracted/pem/objsign-ca-bundle.pem"
+  "$(dirname -- "$CA_JAVA")/keytool" -list -keystore "$extracted/java/cacerts" -storepass changeit | grep 'fingerprint' | sort
 }
 
 cleanup() {
@@ -271,7 +315,7 @@ cleanup() {
   rm -rf "$state/state"
   store_files >"$state/store-after"
   if diff "$state/store-before" "$state/store-after" >"$state/store.diff"; then
-    say "the store's anchors are those before the run ($(find "$anchors" -mindepth 1 -maxdepth 1 | wc -l) files, $(grep -c '^pkcs11:' "$state/store-after") anchors listed)"
+    say "the store's anchors and bundles are those before the run ($(find "$anchors" -mindepth 1 -maxdepth 1 | wc -l) files, $(grep -c '^pkcs11:' "$state/store-after") anchors listed, TLS bundle $(grep -m1 tls-ca-bundle "$state/store-after" | cut -c1-12)…)"
   else
     failed=$((failed + 1))
     say "FAIL: the store's anchors differ from those before the run:"
@@ -284,8 +328,8 @@ cleanup() {
   ((failed == 0 && status == 0)) || exit 1
 }
 
-[[ -x /usr/bin/update-ca-trust && -d $anchors ]] || die "this proof needs Fedora's trust store (update-ca-trust, $anchors); the Debian and Ubuntu store is proven by dev-platform/tests/ca-live/debian"
-for tool in go curl sg setpriv systemd-socket-activate trust; do
+[[ -x /usr/bin/update-ca-trust && -d $anchors ]] || die "this proof needs Fedora's trust store (update-ca-trust, $anchors); the Debian and Ubuntu store is proven by dev-platform/tests/ca-live/containers"
+for tool in go curl sg setpriv systemd-socket-activate trust "$CA_JAVA"; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 ! getent passwd "$second" >/dev/null || die "the user ID $second has an account: this run uses it as a second user with none"
@@ -295,6 +339,7 @@ refuse_installed
 
 mkdir -p "$state" || die "$state could not be made"
 rm -rf "$state/state" "$state/engine.log" "$state/ports"
+printf '127.0.0.1 x.ca-live.internal example.com\n' >"$state/java-hosts"
 store_files >"$state/store-before" || die "the trust store could not be read"
 say "building the network daemon, the engine, the CLI and the helper"
 (cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev ./tests/ca-live/cahelper) || die "the build failed"
@@ -313,37 +358,46 @@ findings+=("the engine ran from sg with its own record and socket, not as an ins
 say "ca show"
 check "ca show prints one root, and its anchor $(anchor_of "$(id -u)") holds it" anchor_is_shown
 check "trust list lists the root of uid $(id -u)" listed "$(id -u)"
-openssl x509 -noout -subject -enddate -ext nameConstraints -in "$state/shown.pem" 2>/dev/null | sed 's/^/      /'
-first_sum=$(sha256sum <"$(anchor_of "$(id -u)")")
+check "trust list lists no intermediate" no_intermediate_listed
+check "the engine's record holds one private key, the intermediate's, and not the root's" record_keys
+sed 's/^/      /' "$state/last.log"
+openssl x509 -noout -subject -enddate -ext nameConstraints,basicConstraints,extendedKeyUsage -in "$state/shown.pem" 2>/dev/null | sed 's/^/      /'
 
-"$state/cahelper" serve "$state/state/autark8s-dev" "$state/ports" >"$state/server.log" 2>&1 &
-server_pid=$!
-for _ in {1..50}; do [[ -s $state/ports ]] && break || sleep 0.1; done
-[[ -s $state/ports ]] || die "the test server did not start: $(cat "$state/server.log")"
+start_server || die "the test server did not start: $(cat "$state/server.log")"
 clients accept
-say "leaves of the root for other names and purposes, against the system trust store"
+say "leaves of the intermediate for other names and purposes, against the system trust store"
 purposes
 check "the store holds the root in its TLS bundle, not in its email or code-signing bundles" only_in_tls_bundle
 
-say "roots the daemon must refuse, sent by a member of the group"
-check "the root daemon refuses every root outside the rule" member "$state/cahelper" refuse
+say "keys the daemon must refuse, sent by a member of the group"
+check "the root daemon refuses every key outside the rule" member "$state/cahelper" refuse
 sed 's/^/      /' "$state/last.log"
-check "the store holds only the first user's root after the refusals" test "$(roots_held)" = 1
+check "the store holds only the first user's root, unchanged, after the refusals" eval 'test "$(roots_held)" = 1 && unchanged_first'
 
 say "a second user, uid $second"
-check "the second user's root is trusted" as_second own
+check "the second user's root is made and trusted" as_second own
 check "the second user's root has its own anchor" test -e "$(anchor_of "$second")"
 check "trust list lists the second user's root" listed "$second"
+check "of two requests at once, one is refused as under way" as_second race
+sed 's/^/      /' "$state/last.log"
 check "the second user's removal removes its own root" as_second drop
 check "the second user's anchor is gone" test ! -e "$(anchor_of "$second")"
 check "the first user's root is untouched by the second user" unchanged_first
+
+say "a request cut off before its answer"
+check "a request stopped after it was sent leaves a new root of the user in the store" cut_off
+check "ca show replaces it with a new CA" shown_new
+check "the record holds the new intermediate's key alone" record_keys
+check "the test server serves the new intermediate's leaves" start_server
+clients accept
 
 say "the root taken out of the store behind the engine, and the engine started again"
 check "the engine stops" stop_engine
 check "the anchor is deleted behind the engine and the store rebuilt" untrust_behind
 check "the engine starts again" start_engine
-check "the root is back in the store within 30 seconds of the start" back_within 30
+check "ca show makes a new CA" shown_new
 check "ca show again answers the same root" shown_again
+check "the test server serves the new intermediate's leaves" start_server
 clients accept
 
 say "ca rm"
@@ -351,10 +405,13 @@ check "ca rm succeeds" ca rm
 check "the anchor is gone" test ! -e "$(anchor_of "$(id -u)")"
 check "trust list lists no root of the dev platform" none_listed
 clients refuse
+check "a request cut off leaves a root of the user while the engine holds none" cut_off
+check "ca rm with no CA held takes it out of the store" ca rm
+check "the anchor is gone again" test ! -e "$(anchor_of "$(id -u)")"
 
 say "removing the dev platform"
-check "ca show makes a new root" shown_new
-check "the second user's root is trusted again" as_second own
+check "ca show makes a new CA" eval 'ca show >"$state/shown.pem" && cmp "$state/shown.pem" "$(anchor_of "$(id -u)")"'
+check "the second user's root is made again" as_second own
 check "the store holds both users' roots" test "$(roots_held)" = 2
 check "autark8s-dev-netd --remove-roots succeeds" sudo "$binary" --remove-roots
 sed 's/^/      /' "$state/last.log"

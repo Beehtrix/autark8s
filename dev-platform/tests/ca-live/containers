@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: dev-platform/tests/ca-live/containers [fedora|debian|ubuntu ...]
+#
+# Proves the private CA's chain of two in each family of system trust store, in rootless Podman containers of
+# fedora:latest, debian:stable and ubuntu:latest. In each, as the container's root, with the root daemon's own code and a
+# throwaway key for the engine's intermediate, it checks:
+#
+# - the daemon finds the store (Fedora's update-ca-trust, or Debian's update-ca-certificates), makes a root and an
+#   intermediate within the rule, and the root is the anchor autark8s-dev-uid-1000
+# - curl, a new Go program, OpenTofu, git, Python, podman and Java, with the distribution's JDK and its own trust store
+#   (Fedora's OpenJDK, or Debian's with ca-certificates-java), accept a test server's leaves the intermediate signed for
+#   x.ca-live.internal and 198.51.100.7, sent with the intermediate, and refuse its leaves for example.com and 8.8.8.8
+# - OpenSSL, GnuTLS, NSS (where p11-kit serves the store), a new Go program and Java, given the intermediate, accept
+#   leaves for x.ca-live.internal and 198.51.100.7 and refuse leaves for example.com, 8.8.8.8, an email address, code
+#   signing, a client by its subject and a public URI
+# - a key outside the rule is refused, and the anchor is unchanged
+# - untrusted, the anchor (and on Debian its link in /etc/ssl/certs) is gone, and curl, Go and Java refuse every leaf
+# - removing every root, as removing the dev platform does, removes two users' roots and leaves no anchor or link
+#
+# It changes nothing on the workstation: it removes its containers, and the images it pulled that were not there
+# before. The containers get NET_ADMIN in their own network namespace, to put the two addresses on their lo. It needs
+# Go, Podman, OpenTofu (mise's, from autark8s-tools/mise.toml) and a network the containers install their packages over.
+# Naming images runs only those.
+set -uo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+module=$(cd -- "$here/../.." && pwd -P)
+state=$module/../.cache/ca-live-containers
+all=(registry.fedoraproject.org/fedora:latest docker.io/library/debian:stable docker.io/library/ubuntu:latest)
+images=() names=("$@")
+((${#names[@]} > 0)) || names=(fedora debian ubuntu)
+for name in "${names[@]}"; do
+  for image in "${all[@]}"; do
+    [[ $image == */$name:* ]] && images+=("$image")
+  done
+done
+((${#images[@]} > 0)) || {
+  echo "usage: dev-platform/tests/ca-live/containers [fedora|debian|ubuntu ...]" >&2
+  exit 2
+}
+pulled=()
+failed=0
+
+say() { echo "ca-live-containers: $*"; }
+
+cleanup() {
+  local image
+  for image in "${pulled[@]}"; do
+    podman image rm --force "$image" >/dev/null 2>&1 && say "removed the image $image, which this run pulled"
+  done
+}
+trap cleanup EXIT
+
+tofu=$(cd "$module/.." && mise which tofu 2>/dev/null) || {
+  say "OpenTofu is not installed: run mise install in the repository"
+  exit 1
+}
+mkdir -p "$state" || exit 1
+(cd "$module" && CGO_ENABLED=0 go build -o "$state/cahelper" ./tests/ca-live/cahelper) || {
+  say "the build failed"
+  exit 1
+}
+for image in "${images[@]}"; do
+  podman image exists "$image" || pulled+=("$image")
+done
+# shellcheck disable=SC2016 # expanded in the container
+setup='
+  printf "127.0.0.1 x.ca-live.internal example.com\n" >>/etc/hosts
+  ip addr add 198.51.100.7/32 dev lo && ip addr add 8.8.8.8/32 dev lo
+  . /etc/os-release && echo "      $PRETTY_NAME"
+  export CA_JAVA=$(command -v java) CA_PROBE=/usr/local/share/ca-live/Probe.java
+  cahelper store-proof'
+for image in "${images[@]}"; do
+  say "$image"
+  case $image in
+    *fedora*)
+      install='dnf install -q -y curl openssl gnutls-utils nss-tools git-core python3 podman iproute java-latest-openjdk-devel >/dev/null 2>&1
+        export CA_JAVA_STORE=/etc/pki/java/cacerts'
+      ;;
+    *)
+      install='export DEBIAN_FRONTEND=noninteractive
+        apt-get update -qq >/dev/null
+        apt-get install -qq -y --no-install-recommends curl ca-certificates openssl gnutls-bin git python3 podman iproute2 default-jdk-headless ca-certificates-java >/dev/null
+        export CA_JAVA_STORE=/etc/ssl/certs/java/cacerts'
+      ;;
+  esac
+  if ! podman run --rm --pull=missing --cap-add NET_ADMIN \
+    --volume "$state/cahelper:/usr/local/bin/cahelper:ro,Z" --volume "$tofu:/usr/local/bin/tofu:ro,Z" \
+    --volume "$here/probe/Probe.java:/usr/local/share/ca-live/Probe.java:ro,Z" \
+    "$image" sh -ec "$install
+      $setup" 2>&1 | sed 's/^/  /'; then
+    failed=$((failed + 1))
+  fi
+done
+left=$(podman ps --all --quiet --filter "ancestor=${all[0]}" --filter "ancestor=${all[1]}" --filter "ancestor=${all[2]}")
+[[ -z $left ]] || {
+  say "containers left: $left"
+  failed=$((failed + 1))
+}
+if ((failed > 0)); then
+  say "FAILED in $failed image(s)"
+  exit 1
+fi
+say "passed in ${#images[@]} images"
