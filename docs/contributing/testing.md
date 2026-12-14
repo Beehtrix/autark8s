@@ -113,7 +113,7 @@ One file per check: in [autark8s-tools/lib/check.d/](../../autark8s-tools/lib/ch
 - **The network role's activation and the storage role's apply steps run for real only in the host VM test,** and there on one host file: a first setup with a volume group beside the system, another on a new mirror of two drives, a VLAN bridge and a local bridge.
   - The VM is not a real host: the install starts from the installer's own system in memory, or from Debian in memory, which stand in for a rescue system ([tests/host-vm/installer.sh](../../tests/host-vm/installer.sh)), its firmware is OVMF or SeaBIOS, and its drives and network card are QEMU's.
   - Before the first run the test deletes the two settings of the SSH unlock that the install wrote and rebuilds the initramfs, so the reboot shows that the playbook puts them back.
-  - The test reboots the VM once after the playbook, opens its root with `autark8s-unlock`, and checks the host again. It does not show a second kernel, or a boot after a package update.
+  - The test reboots the VM once after the playbook, opens its root with `autark8s host unlock`, and checks the host again. It does not show a second kernel, or a boot after a package update.
   - Only a real host shows a resize, how `partx` treats a held partition, whether `sgdisk` keeps GRUB's boot code ([host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md) has the comparison), the LVM devices file after a reinstall, the tools' output on real drives, and the boot order with an unencrypted volume group.
 - **A mirrored system is covered on BIOS hosts with HDDs, and by an install on NVMe.** No test or run covers:
   - a degraded boot or a drive replacement on NVMe, where partitions are named `nvme<n>n1p<n>`: the procedure reads the partition number from the kernel, so it should work;
@@ -137,7 +137,7 @@ One file per check: in [autark8s-tools/lib/check.d/](../../autark8s-tools/lib/ch
   - `autark8s-prove-mirror` accepts a count with a leading zero from the host.
 - **A StorageClass limited to some nodes** is rendered and tested on fixtures. Not seen live: a claim in a limited class landing only on its nodes, and one staying Pending when they are full ([storage-classes.md](../../design/storage/storage-classes.md#2-a-class-per-type)).
 - **The public-address path** is proven by [autark8s-prove-public-reply](../../autark8s-tools/bin/autark8s-prove-public-reply) on a running cluster: it captures both NICs of the lease holder and of each node behind the Service, and prints `PASS` or one line naming what failed. Its bats test replays captures through stub tools. See [public-address-not-answering.md](../troubleshooting/public-address-not-answering.md).
-- **The SSH unlock at early boot** is proven by hand on a real host ([host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md)). The test of `autark8s-unlock` types into a stub prompt.
+- **The SSH unlock at early boot** is proven by hand on a real host ([host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md)). The test of `autark8s host unlock` types into a stub prompt.
 - **A container's lifecycle hook** runs only live: no check runs a chart's `postStart` against its image.
 - **An app overlay no cluster lists isn't built,** because the `kustomize` check builds what the cluster folders list.
 - **Ansible collections** are pinned by version only: `ansible-galaxy` checks no checksum.
