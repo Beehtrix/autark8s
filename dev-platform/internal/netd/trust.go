@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -133,7 +134,8 @@ func heldRoots(store TrustStore, uid uint32) ([][]byte, error) {
 	return held, nil
 }
 
-// RemoveRoots deletes every root the daemon put in the system trust store, of every user, and rebuilds its bundle.
+// RemoveRoots deletes every root the daemon put in the system trust store, of every user, and rebuilds its bundle
+// when it held one.
 func RemoveRoots(ctx context.Context, sys System) ([]string, error) {
 	store, err := sys.TrustStore(ctx)
 	if err != nil {
@@ -148,7 +150,33 @@ func RemoveRoots(ctx context.Context, sys System) ([]string, error) {
 			return nil, err
 		}
 	}
-	return names, store.Rebuild(ctx)
+	trusted, err := store.Trusted()
+	if err != nil {
+		return nil, err
+	}
+	if len(names) == 0 && !slices.ContainsFunc(trusted, isDaemonsRoot) {
+		return nil, nil
+	}
+	if err := store.Rebuild(ctx); err != nil {
+		return nil, err
+	}
+	if trusted, err = store.Trusted(); err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(trusted, isDaemonsRoot) {
+		return nil, fail(protocol.CodeInternal, "the system trust store was rebuilt, and still holds a root of the daemon's")
+	}
+	return names, nil
+}
+
+// isDaemonsRoot says whether a certificate's subject is that of a user's root, as the rule names it.
+func isDaemonsRoot(der []byte) bool {
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		return false
+	}
+	_, isUser := strings.CutPrefix(cert.Subject.CommonName, "autark8s-dev root CA of uid ")
+	return isUser && slices.Equal(cert.Subject.Organization, rootca.Subject(0).Organization)
 }
 
 // trustFamily is one family of system trust stores: where an anchor goes, which tool rebuilds the bundle, and where

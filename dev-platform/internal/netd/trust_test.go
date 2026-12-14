@@ -224,6 +224,14 @@ func TestRemoveRootsRemovesEveryUsersRoot(t *testing.T) {
 	if !slices.Equal(removed, []string{anchorName(1000), anchorName(1001)}) || len(sys.trust.anchors) != 0 || len(sys.trust.bundle) != 0 {
 		t.Errorf("removed %v; left anchors %v, bundle %d", removed, sys.trust.anchors, len(sys.trust.bundle))
 	}
+	rebuilds := sys.trust.rebuilds
+	if _, err := RemoveRoots(ctx, sys); err != nil || sys.trust.rebuilds != rebuilds {
+		t.Errorf("with no root left: %v, %d rebuilds", err, sys.trust.rebuilds-rebuilds)
+	}
+	sys.trust.bundle = [][]byte{newRoot(t, 1002)}
+	if _, err := RemoveRoots(ctx, sys); err != nil || len(sys.trust.bundle) != 0 {
+		t.Errorf("a bundle that still held a root after its anchor went: %v, %d left", err, len(sys.trust.bundle))
+	}
 }
 
 // storeFolder is a folder that stands for / with the files of trust store families named: fedora, debian.

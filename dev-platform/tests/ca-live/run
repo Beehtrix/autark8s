@@ -1,0 +1,331 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: dev-platform/tests/ca-live/run
+#
+# Proves the private root CA on this Fedora workstation: the engine's root, the root daemon's check of it, and the
+# system trust store. Run it as yourself: it calls `sudo` to install and remove the network daemon, to make the group
+# autark8s-dev and add you to it when needed, to run a request as a second user, and to take a root out of the store
+# behind the engine. It writes roots into this workstation's own trust store, each one that passes the rule only, and
+# removes every root it added, also when it fails halfway.
+#
+# It runs its own engine, with its record in a folder of its own and its socket in a temporary folder, started with
+# `sg autark8s-dev` through systemd-socket-activate, and the real CLI. It checks:
+#
+# - `ca show` prints one root, its anchor autark8s-dev-uid-<uid>.pem holds it, and `trust list` lists it
+# - curl and a Go program started afterwards, with no CA setting, accept a test server whose leaves the root signed for
+#   x.ca-live.internal and for 198.51.100.7, and refuse its leaves for example.com and 8.8.8.8
+# - the root daemon refuses a root without the limit, one whose limit is not critical, one with a wider name, one with
+#   a wider range, one with a public range too, one missing the ranges, a certificate that is not a CA, two
+#   certificates and another user's root, and the store is unchanged after each
+# - a second user, a numeric ID with no account, gets a root of its own beside the first user's, and its removal leaves
+#   the first user's
+# - the root taken out of the store behind the engine is back once the engine starts again
+# - `ca show` again answers the same root
+# - after `ca rm` the anchor is gone, `trust list` does not list it, and the same clients refuse the test server
+# - removing the network daemon (`autark8s-dev-netd --remove-roots`) removes every user's root
+# - the store's anchors after the run are those before it
+#
+# Not here: `ca rm` refused while a namespace exists, and a request cut off halfway (the engine's and the daemon's
+# unit tests); the Debian and Ubuntu store (dev-platform/tests/ca-live/debian).
+#
+# It refuses to run when the network daemon is installed or a root of the dev platform is already in the store. It
+# makes no network and changes no firewalld setting. It needs Go, curl, sg, setpriv, systemd-socket-activate and
+# Fedora's update-ca-trust. Its files are in `.cache/ca-live`. While another live proof runs on the workstation, it
+# says who holds the lock in dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
+set -uo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+module=$(cd -- "$here/../.." && pwd -P)
+root=$(cd -- "$module/.." && pwd -P)
+
+[[ $# -eq 0 ]] || {
+  echo "usage: dev-platform/tests/ca-live/run" >&2
+  exit 2
+}
+
+state=$root/.cache/ca-live
+anchors=/etc/pki/ca-trust/source/anchors
+second=64999
+passed=0 failed=0
+findings=()
+runtime='' server_pid='' engine_pid=''
+bind_zone=false
+
+say() { echo "ca-live: $*"; }
+die() {
+  echo "ca-live: $*" >&2
+  exit 1
+}
+
+# shellcheck source=dev-platform/tests/lib/netd.sh
+source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/live-lock.sh
+source "$module/tests/lib/live-lock.sh"
+
+pass() {
+  passed=$((passed + 1))
+  echo "ok    $*"
+}
+
+fail() {
+  failed=$((failed + 1))
+  echo "FAIL  $*"
+}
+
+# check <what> <command...>: passes when the command succeeds; its output is kept in last.log.
+check() {
+  local what=$1
+  shift
+  if "$@" >"$state/last.log" 2>&1; then
+    pass "$what"
+  else
+    fail "$what"
+    sed 's/^/      /' "$state/last.log" | tail -20
+  fi
+}
+
+# refuses <what> <command...>: passes when the command fails.
+refuses() {
+  local what=$1
+  shift
+  if "$@" >"$state/last.log" 2>&1; then
+    fail "$what"
+    sed 's/^/      /' "$state/last.log" | tail -5
+  else
+    pass "$what"
+  fi
+}
+
+# no_ca_env <command...>: runs a command without any variable that names CA certificates.
+no_ca_env() {
+  env -u SSL_CERT_FILE -u SSL_CERT_DIR -u CURL_CA_BUNDLE -u REQUESTS_CA_BUNDLE "$@"
+}
+
+engine_runs() {
+  [[ -n $engine_pid ]] && kill -0 "$engine_pid" 2>/dev/null
+}
+
+# start_engine: starts the engine with the group, at once, on its socket in the run's runtime folder.
+start_engine() {
+  local command deadline=$((SECONDS + 15))
+  rm -f "$runtime/autark8s-dev/engine.sock"
+  command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$runtime/autark8s-dev/engine.sock" --setenv=HOME --setenv=PATH \
+    --setenv=XDG_RUNTIME_DIR="$runtime" --setenv=XDG_STATE_HOME="$state/state" "$state/autark8s-dev-engined")"
+  sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
+  engine_pid=$!
+  until [[ -S $runtime/autark8s-dev/engine.sock ]]; do
+    ((SECONDS < deadline)) && engine_runs || return 1
+    sleep 0.2
+  done
+}
+
+stop_engine() {
+  engine_runs || return 0
+  kill "$engine_pid"
+  for _ in {1..50}; do
+    engine_runs || return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+# ca <command...>: runs the real CLI's ca command against the run's engine, started when it is not running.
+ca() {
+  engine_runs || start_engine || return 1
+  XDG_RUNTIME_DIR=$runtime "$state/autark8s-dev" ca "$@"
+}
+
+# shown_again: whether `ca show` answers the root it printed first.
+shown_again() {
+  ca show | cmp - "$state/shown.pem"
+}
+
+# shown_new: whether `ca show` answers a root other than the one it printed first.
+shown_new() {
+  ! ca show | cmp -s - "$state/shown.pem"
+}
+
+# untrust_behind: deletes the user's anchor behind the engine, and rebuilds the store.
+untrust_behind() {
+  sudo rm "$(anchor_of "$(id -u)")" && sudo update-ca-trust extract && ! listed "$(id -u)"
+}
+
+# back_within <seconds>: whether the root `ca show` printed first is back in the store, and listed, within the time.
+back_within() {
+  local deadline=$((SECONDS + $1))
+  until [[ -e $(anchor_of "$(id -u)") ]] && unchanged_first; do
+    ((SECONDS < deadline)) || return 1
+    sleep 0.5
+  done
+}
+
+# member <command...>: runs a command as this user with the group.
+member() {
+  sg "$group" -c "$(printf '%q ' "$@")"
+}
+
+anchor_of() {
+  echo "$anchors/autark8s-dev-uid-$1.pem"
+}
+
+# listed <uid>: whether `trust list` lists a root of the user.
+listed() {
+  grep -q "autark8s-dev root CA of uid $1\$" < <(trust list --filter=ca-anchors)
+}
+
+# none_listed: whether `trust list` lists no root of the dev platform.
+none_listed() {
+  ! grep -q "autark8s-dev root CA of uid" < <(trust list --filter=ca-anchors)
+}
+
+# roots_held: the number of anchors of the dev platform in the store's folder.
+roots_held() {
+  find "$anchors" -maxdepth 1 -name 'autark8s-dev-uid-*' | wc -l
+}
+
+# unchanged_first: whether the first user's anchor still holds the root `ca show` printed first, and is listed.
+unchanged_first() {
+  [[ $(sha256sum <"$(anchor_of "$(id -u)")") == "$first_sum" ]] && listed "$(id -u)"
+}
+
+# anchor_is_shown: whether the user's anchor holds the root `ca show` printed.
+anchor_is_shown() {
+  ca show >"$state/shown.pem" && cmp "$state/shown.pem" "$(anchor_of "$(id -u)")"
+}
+
+# clients <accept|refuse>: curl and a new Go program accept the ok- leaves, or refuse them, and refuse the bad- ones.
+clients() {
+  local name host port want
+  while read -r name host port; do
+    want=refuse
+    [[ $1 == accept && $name == ok-* ]] && want=accept
+    if [[ $want == accept ]]; then
+      check "curl accepts the test server's $name leaf ($host)" no_ca_env curl -sS --max-time 10 --connect-to "$host:$port:127.0.0.1:$port" "https://$host:$port/"
+      check "a Go program started now accepts the $name leaf" no_ca_env "$state/cahelper" get "https://$host:$port/" "$port"
+    else
+      refuses "curl refuses the test server's $name leaf ($host)" no_ca_env curl -sS --max-time 10 --connect-to "$host:$port:127.0.0.1:$port" "https://$host:$port/"
+      refuses "a Go program started now refuses the $name leaf" no_ca_env "$state/cahelper" get "https://$host:$port/" "$port"
+    fi
+  done <"$state/ports"
+}
+
+# as_second <cahelper command>: runs the helper as the second user, a numeric ID with the group and no account.
+as_second() {
+  sudo setpriv --reuid="$second" --regid="$second" --groups="$(getent group "$group" | cut -d: -f3)" --inh-caps=-all "$runtime/cahelper" "$@"
+}
+
+# store_files: the names in the anchors' folder, and the anchors `trust list` lists.
+store_files() {
+  ls -1A "$anchors"
+  trust list --filter=ca-anchors
+}
+
+cleanup() {
+  local status=$?
+  set +e
+  # A signal can end the run inside a check, whose output goes to last.log.
+  exec 1>&"$out" 2>&1
+  [[ -z $server_pid ]] || kill "$server_pid" 2>/dev/null
+  stop_engine
+  if $installed; then
+    say "removing the network daemon and every root it put in the store"
+    remove_daemon >/dev/null 2>&1 || say "the network daemon was not fully removed"
+  fi
+  if (($(roots_held) > 0)); then
+    say "removing the roots left in the store"
+    sudo rm -f "$anchors"/autark8s-dev-uid-* && sudo update-ca-trust extract
+  fi
+  remove_group
+  sudo_fresh_stop
+  [[ -z $runtime ]] || rm -rf "$runtime"
+  rm -rf "$state/state"
+  store_files >"$state/store-after"
+  if diff "$state/store-before" "$state/store-after" >"$state/store.diff"; then
+    say "the store's anchors are those before the run ($(find "$anchors" -mindepth 1 -maxdepth 1 | wc -l) files, $(grep -c '^pkcs11:' "$state/store-after") anchors listed)"
+  else
+    failed=$((failed + 1))
+    say "FAIL: the store's anchors differ from those before the run:"
+    sed 's/^/      /' "$state/store.diff"
+  fi
+  echo
+  for finding in "${findings[@]}"; do say "finding: $finding"; done
+  ((status == 0)) || say "the run ended early, with status $status"
+  say "$passed passed, $failed failed"
+  ((failed == 0 && status == 0)) || exit 1
+}
+
+[[ -x /usr/bin/update-ca-trust && -d $anchors ]] || die "this proof needs Fedora's trust store (update-ca-trust, $anchors); the Debian and Ubuntu store is proven by dev-platform/tests/ca-live/debian"
+for tool in go curl sg setpriv systemd-socket-activate trust; do
+  command -v "$tool" >/dev/null || die "$tool is not installed"
+done
+! getent passwd "$second" >/dev/null || die "the user ID $second has an account: this run uses it as a second user with none"
+take_live_lock
+refuse_installed
+! compgen -G "$anchors/autark8s-dev-uid-*" >/dev/null || die "a root of the dev platform is already in the trust store: $(ls "$anchors"/autark8s-dev-uid-*)"
+
+mkdir -p "$state" || die "$state could not be made"
+rm -rf "$state/state" "$state/engine.log" "$state/ports"
+store_files >"$state/store-before" || die "the trust store could not be read"
+say "building the network daemon, the engine, the CLI and the helper"
+(cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev ./tests/ca-live/cahelper) || die "the build failed"
+runtime=$(mktemp -d /tmp/ca-live.XXXXXX) || die "no temporary folder"
+chmod 0755 "$runtime" && mkdir -m 0700 "$runtime/autark8s-dev" && install -m 0755 "$state/cahelper" "$runtime/cahelper" || die "the runtime folder could not be made"
+
+say "sudo is needed to install the network daemon"
+sudo_fresh || die "sudo refused"
+exec {out}>&1
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+install_daemon || die "the network daemon was not installed"
+findings+=("the engine ran from sg with its own record and socket, not as an install: socket activation by systemd is not part of this proof")
+
+say "ca show"
+check "ca show prints one root, and its anchor $(anchor_of "$(id -u)") holds it" anchor_is_shown
+check "trust list lists the root of uid $(id -u)" listed "$(id -u)"
+openssl x509 -noout -subject -enddate -ext nameConstraints -in "$state/shown.pem" 2>/dev/null | sed 's/^/      /'
+first_sum=$(sha256sum <"$(anchor_of "$(id -u)")")
+
+"$state/cahelper" serve "$state/state/autark8s-dev" "$state/ports" >"$state/server.log" 2>&1 &
+server_pid=$!
+for _ in {1..50}; do [[ -s $state/ports ]] && break || sleep 0.1; done
+[[ -s $state/ports ]] || die "the test server did not start: $(cat "$state/server.log")"
+clients accept
+
+say "roots the daemon must refuse, sent by a member of the group"
+check "the root daemon refuses every root outside the rule" member "$state/cahelper" refuse
+sed 's/^/      /' "$state/last.log"
+check "the store holds only the first user's root after the refusals" test "$(roots_held)" = 1
+
+say "a second user, uid $second"
+check "the second user's root is trusted" as_second own
+check "the second user's root has its own anchor" test -e "$(anchor_of "$second")"
+check "trust list lists the second user's root" listed "$second"
+check "the second user's removal removes its own root" as_second drop
+check "the second user's anchor is gone" test ! -e "$(anchor_of "$second")"
+check "the first user's root is untouched by the second user" unchanged_first
+
+say "the root taken out of the store behind the engine, and the engine started again"
+check "the engine stops" stop_engine
+check "the anchor is deleted behind the engine and the store rebuilt" untrust_behind
+check "the engine starts again" start_engine
+check "the root is back in the store within 30 seconds of the start" back_within 30
+check "ca show again answers the same root" shown_again
+clients accept
+
+say "ca rm"
+check "ca rm succeeds" ca rm
+check "the anchor is gone" test ! -e "$(anchor_of "$(id -u)")"
+check "trust list lists no root of the dev platform" none_listed
+clients refuse
+
+say "removing the dev platform"
+check "ca show makes a new root" shown_new
+check "the second user's root is trusted again" as_second own
+check "the store holds both users' roots" test "$(roots_held)" = 2
+check "autark8s-dev-netd --remove-roots succeeds" sudo "$binary" --remove-roots
+sed 's/^/      /' "$state/last.log"
+check "no anchor of the dev platform is left" test "$(roots_held)" = 0
+check "trust list lists no root of the dev platform after it" none_listed

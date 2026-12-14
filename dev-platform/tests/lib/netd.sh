@@ -14,6 +14,8 @@ units=/etc/systemd/system
 wildcard=a8s+
 # shellcheck disable=SC2034 # read by the scripts that source this file
 made_group=false joined_group=false installed=false
+# Whether installing binds the daemon's interfaces to firewalld's zone; a run that makes no network sets it to false.
+bind_zone=${bind_zone:-true}
 # What installing added to firewalld's zone trusted: at runtime, and permanently. A file in `marks` records each before
 # it is added, so a run cut off after it, or one that leaves the daemon installed, does not pass it to the next run as
 # something that was there before.
@@ -131,7 +133,7 @@ install_daemon() {
     joined_group=true
   fi
   installed=true
-  bind_interfaces || return 1
+  if $bind_zone; then bind_interfaces || return 1; fi
   sudo systemctl reset-failed autark8s-dev-netd.socket autark8s-dev-netd.service 2>/dev/null
   sudo install -m 0755 "$state/autark8s-dev-netd" "$binary" || return 1
   if command -v restorecon >/dev/null; then sudo restorecon "$binary"; fi
@@ -140,10 +142,11 @@ install_daemon() {
   sudo systemctl enable --now autark8s-dev-netd.socket
 }
 
-# remove_daemon: removes the network daemon; it fails when a step did.
+# remove_daemon: removes the network daemon, and every root it put in the system trust store; it fails when a step did.
 remove_daemon() {
   local ok=true
   sudo systemctl disable --now autark8s-dev-netd.socket || ok=false
+  if [[ -x $binary ]]; then sudo "$binary" --remove-roots || ok=false; fi
   sudo systemctl stop autark8s-dev-netd.service || ok=false
   sudo rm -f "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service" "$binary" || ok=false
   sudo systemctl daemon-reload || ok=false
