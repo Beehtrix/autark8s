@@ -33,9 +33,9 @@ autark8s
   init | update | check | doctor | sync
   repo       set | trust
   admin      add | remove | check
-  host       add | pull | install | configure | update | reboot | unlock | sync | capacity | prove-mirror
+  host       add | pull | install | configure | update | reboot | unlock | sync | capacity | prove
   vswitch    add
-  cluster    add | sync | bootstrap | kubeconfig | talosconfig | tofu | patch | component | ca | prove-public-reply
+  cluster    add | sync | bootstrap | kubeconfig | talosconfig | tofu | patch | component | ca | prove
   secret     new
   hetzner    host … | vswitch … | keys
 ```
@@ -45,6 +45,7 @@ autark8s
 - **A change to a thing that exists is its own verb.** For example `cluster patch add <cluster> <name> [--example <kind>]` writes an empty Talos patch file, or a commented example to start from.
 - **Render steps are not commands.** `cluster sync` and `component add` render what they need; a command that changes an age key rewrites `.sops.yaml` and, from iteration 3, re-encrypts the secrets itself.
 - **An old name goes with the iteration that replaces it.** No alias is kept: the iteration that brings a command removes the old command or script it replaces, and changes every caller, test and doc in the same change.
+- **A proof is `<noun> prove <proof>`.** A proof tests the live host or cluster, where `check` reads the project's files: `host prove mirror <host>`, `cluster prove public-reply <cluster> <hostname>`. `autark8s <noun> prove --help` lists a noun's proofs, and a new one is another subcommand.
 - **Escape hatches stay.** `cluster tofu <cluster> -- <args>` runs tofu with the cluster's state, credentials and Talos certificate, for what `cluster sync` doesn't cover. The docs use `sync`.
 - **A provider's API is its own noun.** `autark8s-robot` becomes `autark8s hetzner`; another provider gets its own noun when one is added.
 
