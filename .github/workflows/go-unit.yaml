@@ -1,0 +1,68 @@
+name: go-unit
+# The Go modules' tests, with their coverage report in the job's log and
+# summary, and in one comment on the pull request that it keeps up to date.
+# Runs only when a module, the coverage script or the tool pins change.
+on:
+  push:
+    branches: [main, "release/**"]
+    paths:
+      - cli/**
+      - dev-platform/**
+      - scripts/diagrams/**
+      - scripts/playbook-docs/**
+      - scripts/go-coverage
+      - mise.toml
+      - mise.lock
+      - .github/workflows/go-unit.yaml
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The tests run tools of mise.toml besides go; --locked fails the job when a tool has no lock entry.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.5
+          install_args: --locked
+      - name: Go tests and coverage
+        env:
+          COVERAGE_MARKDOWN: ${{ runner.temp }}/coverage.md
+        run: mise run test-go
+      - name: Coverage in the job summary
+        if: ${{ !cancelled() }}
+        env:
+          COVERAGE_MARKDOWN: ${{ runner.temp }}/coverage.md
+        run: |
+          [ -s "$COVERAGE_MARKDOWN" ] || exit 0
+          {
+            echo "## Coverage of the Go modules"
+            echo
+            cat "$COVERAGE_MARKDOWN"
+          } >>"$GITHUB_STEP_SUMMARY"
+      # One comment per pull request, found by its first line and edited on each run.
+      - name: Coverage on the pull request
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          COVERAGE_MARKDOWN: ${{ runner.temp }}/coverage.md
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [ -s "$COVERAGE_MARKDOWN" ] || exit 0
+          marker='<!-- go-unit-coverage -->'
+          body=$(printf '%s\n## Coverage of the Go modules\n\nAt %s.\n\n%s\n' "$marker" "$SHA" "$(cat "$COVERAGE_MARKDOWN")")
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" >/dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" >/dev/null
+          fi

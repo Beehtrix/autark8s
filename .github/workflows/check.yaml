@@ -32,7 +32,7 @@ jobs:
           key: ansible-collections-${{ hashFiles('ansible/requirements.yml') }}
       - name: Ansible collections
         run: mise run ansible-deps
-      # The static checks, the script tests and the Go tests, in parallel. The
-      # Python unit tests run in the python-unit workflow.
-      - name: Static checks, script tests and Go tests
-        run: "mise run check ::: test ::: test-go"
+      # The static checks and the script tests, in parallel. The Go tests run in
+      # the go-unit workflow, the Python unit tests in the python-unit workflow.
+      - name: Static checks and script tests
+        run: "mise run check ::: test"

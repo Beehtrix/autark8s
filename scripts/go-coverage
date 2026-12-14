@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/go-coverage <module folder>...
+#
+# Runs each Go module's tests and prints its statement coverage as a Markdown
+# table: one row per package, then the module's total. A line counts as covered
+# when any test of its module runs it (`-coverpkg=./...`); a block that several
+# test binaries report is counted once. With COVERAGE_MARKDOWN set, the tables
+# are also written to that file, a section per module.
+#
+# Every module runs, even after one fails; the script then exits 1, and the
+# tables hold only the modules whose tests passed. The profiles go in a
+# temporary folder, removed on exit. `go tool cover -html=<profile>` shows a
+# module's uncovered lines.
+set -euo pipefail
+
+if (($# == 0)); then
+  echo "usage: scripts/go-coverage <module folder>..." >&2
+  exit 2
+fi
+
+work=$(mktemp -d) && trap 'rm -rf -- "$work"' EXIT
+report=$work/report.md
+: >"$report"
+failed=0
+
+for dir in "$@"; do
+  module=$(cd "$dir" && go list -m)
+  profile=$work/profile
+  if ! (cd "$dir" && go test -coverpkg=./... -coverprofile="$profile" ./...); then
+    failed=1
+    continue
+  fi
+  {
+    printf '### `%s`\n\n' "$dir"
+    awk -v module="$module" '
+      NR == 1 { next }
+      {
+        split($1, at, ":"); file = at[1]; sub("^" module "/?", "", file)
+        pkg = file; if (!sub(/\/[^\/]*$/, "", pkg)) pkg = "."
+        stmts[$1] = $2; where[$1] = pkg
+        if ($3 > 0) hit[$1] = 1
+      }
+      END {
+        for (b in stmts) { p = where[b]; total[p] += stmts[b]; if (b in hit) cov[p] += stmts[b] }
+        n = 0; for (p in total) names[++n] = p
+        for (i = 2; i <= n; i++) for (j = i; j > 1 && names[j-1] > names[j]; j--) { t = names[j]; names[j] = names[j-1]; names[j-1] = t }
+        print "| Package | Statements | Covered | Cover |"
+        print "| --- | ---: | ---: | ---: |"
+        for (i = 1; i <= n; i++) {
+          p = names[i]; all += total[p]; got += cov[p]
+          printf "| `%s` | %d | %d | %.1f%% |\n", p, total[p], cov[p], total[p] ? 100 * cov[p] / total[p] : 0
+        }
+        printf "| **Total** | **%d** | **%d** | **%.1f%%** |\n", all, got, all ? 100 * got / all : 0
+      }' "$profile"
+    echo
+  } >>"$report"
+done
+
+cat "$report"
+if [[ -n ${COVERAGE_MARKDOWN:-} ]]; then
+  cp "$report" "$COVERAGE_MARKDOWN"
+fi
+exit "$failed"

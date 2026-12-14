@@ -95,11 +95,12 @@ run = "go run ./gendocs > ../docs/cli/autark8s.md"
 description = "Run the script tests in parallel (bats tests/scripts)"
 run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush tests/scripts'
 
-# `mise run test-go`: the Go tests of each module, only when its Go files changed since its last run.
+# `mise run test-go`: the Go tests of each module, with a statement coverage report per package, only when its Go files changed since its last run.
+# With COVERAGE_MARKDOWN set, the report is also written there as Markdown tables.
 [tasks.test-go]
-description = "Run the Go tests (go test)"
-sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum"]
-run = ["cd cli && go test ./...", "cd dev-platform && go test ./...", "cd scripts/diagrams && go test ./...", "cd scripts/playbook-docs && go test ./..."]
+description = "Run the Go tests with a coverage report (go test)"
+sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum", "scripts/go-coverage"]
+run = "scripts/go-coverage cli dev-platform scripts/diagrams scripts/playbook-docs"
 
 # `mise run test-python`: the Python unit tests, with a line and branch coverage report.
 [tasks.test-python]
