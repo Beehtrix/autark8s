@@ -8,6 +8,8 @@
   vars:
     # The port the initramfs's SSH and the booted system's answer on.
     reboot_ssh_port: 22
+    # Extra ssh options for the unlock, such as a jump host.
+    reboot_ssh_args: []
     reboot_unlocks: "{{ ((storage | default({})).system | default({})).encrypted | default(false) is true }}"
   tasks:
     - name: List the VMs that run
@@ -35,31 +37,34 @@
           poll: 0
           changed_when: true
 
+        # A server's host key read without logging in: a port forward that is open while the host is down answers with none.
         - name: Wait for its SSH to go down
-          ansible.builtin.wait_for:
-            host: "{{ ansible_host }}"
-            port: "{{ reboot_ssh_port }}"
-            state: stopped
-            timeout: 300
+          ansible.builtin.command:
+            argv: [ssh-keyscan, -T, "5", -p, "{{ reboot_ssh_port }}", "{{ ansible_host }}"]
+          register: reboot_down
+          until: reboot_down.stdout == ''
+          retries: 150
+          delay: 2
+          changed_when: false
+          failed_when: reboot_down.stdout != ''
           delegate_to: localhost
 
         - name: Wait for its SSH, the initramfs's on an encrypted root
-          ansible.builtin.wait_for:
-            host: "{{ ansible_host }}"
-            port: "{{ reboot_ssh_port }}"
-            search_regex: SSH
-            timeout: 900
+          ansible.builtin.command:
+            argv: [ssh-keyscan, -T, "5", -p, "{{ reboot_ssh_port }}", "{{ ansible_host }}"]
+          register: reboot_up
+          until: reboot_up.stdout != ''
+          retries: 450
+          delay: 2
+          changed_when: false
+          failed_when: reboot_up.stdout == ''
           delegate_to: localhost
 
         - name: Unlock the encrypted root
           ansible.builtin.command:
-            argv:
-              - autark8s
-              - --project
-              - "{{ lookup('ansible.builtin.env', 'AUTARK8S_PROJECT') | default('.', true) }}"
-              - host
-              - unlock
-              - "{{ inventory_hostname }}"
+            argv: >-
+              {{ ['autark8s', '--project', lookup('ansible.builtin.env', 'AUTARK8S_PROJECT') | default('.', true), 'host', 'unlock', inventory_hostname]
+                 + (['--'] + reboot_ssh_args if reboot_ssh_args else []) }}
           delegate_to: localhost
           changed_when: true
           when: reboot_unlocks | bool
