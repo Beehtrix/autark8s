@@ -10,8 +10,8 @@
 # this fixture, these packages of a host and this release of AlmaLinux. The image is what the install
 # playbook leaves on the fixture's host: a VM with UEFI firmware boots
 # AlmaLinux's installer from memory, as a server's rescue system; the playbook
-# runs against it through autark8s-ansible, jumps into the installer and
-# installs; the VM restarts from its drive, and autark8s-unlock opens its root
+# runs against it through `autark8s host install`, jumps into the installer and
+# installs; the VM restarts from its drive, and `autark8s host unlock` opens its root
 # (tests/host-vm/installer.sh). The install takes the host's packages as this
 # tree builds them (tests/host-vm/repo.sh). A built image is checked before it enters the
 # cache (tests/host-vm/check-install), and the installer must never have taken
@@ -47,7 +47,7 @@ install_tree_info
 key=$({
   cd "$root"
   vm_repo_files "$root" ansible/ansible_collections/autark8s/host/roles/install ansible/ansible_collections/autark8s/host/playbooks/install.yml ansible/ansible_collections/autark8s/host/plugins/filter ansible/ansible_collections/autark8s/host/galaxy.yml \
-    autark8s-tools/lib/inventory autark8s-tools/bin/autark8s-ansible autark8s-tools/lib/lib.sh autark8s-tools/bin/autark8s-unlock autark8s-tools/lib/unlock.py \
+    autark8s-tools/lib/inventory autark8s-tools/lib/lib.sh cli/go.mod cli/go.sum cli/autark8s/cmd/host cli/internal/ansible cli/internal/unlock \
     ansible/requirements.yml \
     tests/host-vm/image tests/host-vm/installer.sh tests/host-vm/check-install tests/host-vm/vm.sh tests/host-vm/tree.sh \
     tests/host-vm/repo.sh packaging selinux images/alma-build-tools \

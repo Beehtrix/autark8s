@@ -11,26 +11,26 @@
 # For each variant but running:
 #   - the VM starts in a system that runs from memory, as a rescue system does,
 #     and the playbook installs the variant's host file
-#     (tests/host-vm/fixture/variants/) on it through autark8s-ansible;
-#   - autark8s-unlock opens the root, and tests/host-vm/check-install checks
+#     (tests/host-vm/fixture/variants/) on it through `autark8s host install`;
+#   - `autark8s host unlock` opens the root, and tests/host-vm/check-install checks
 #     what the install left, and the unlock settings must be the ones the
 #     host playbook keeps;
 #   - the host's packages (autark8s-host and the policy's) are the ones the working
 #     tree builds, signed with a key made for the run and served to the VM
 #     (tests/host-vm/repo.sh), not the ones rpm.autark8s.org has;
-#   - the storage playbook's dry run must accept the host, then the storage
-#     playbook runs, udev's database must say what the disks hold
+#   - the dry run of `autark8s host configure` must accept the host, then
+#     configure runs, udev's database must say what the disks hold
 #     (tests/host-vm/check-probed), the host reboots, and its boot must end well;
 #   - on a mirror with BIOS, autark8s-prove-mirror must pass.
 # uefi-mirror installs twice: first from Debian (tests/host-vm/standin-debian),
-# then, over that host as the storage playbook left it, from AlmaLinux's
+# then, over that host as configure left it, from AlmaLinux's
 # installer, which is what every other install starts from.
 # running is the uefi machine, installed over while it runs:
 #   - the VM is installed as uefi is, and the host playbook sets it up;
 #   - a VM is started on it, and the install's dry run must pass and show the
 #     running VM as a warning and the mounted root as information;
-#   - the install without --yes must halt and leave the host as it runs;
-#   - the install with --yes must install it, from its own disk, and
+#   - the install with --apply, which answers that warning, must install it,
+#     from its own disk, and
 #     tests/host-vm/check-install checks what that left.
 # --keep leaves the last VM running and prints how to reach and stop it. A
 # failed run keeps its logs in .cache/host-vm/install/<variant>.<id>/ (or under
@@ -82,7 +82,7 @@ finish() {
 }
 trap finish EXIT
 
-# play <what> <log> [--apply]: the storage playbook from the working tree, and the end of its log when it fails.
+# play <what> <log> [--apply]: host configure from the working tree, and the end of its log when it fails.
 play() {
   local what=$1 log=$HOST_VM_STATE/$2
   shift 2
@@ -111,7 +111,7 @@ prove_mirror() {
     || vm_die "autark8s-prove-mirror did not pass"
 }
 
-# after_install <name>: what the install left, the storage playbook on it, and the host's next boot.
+# after_install <name>: what the install left, host configure on it, and the host's next boot.
 after_install() {
   vm_say "checking what the install left"
   install_check
@@ -119,12 +119,12 @@ after_install() {
   vm_ssh 'cat /etc/dracut.conf.d/90-autark8s-unlock.conf' | cmp -s - "$storage_files/dracut-unlock.conf" \
     && vm_ssh 'cat /etc/NetworkManager/conf.d/90-autark8s.conf' | cmp -s - "$storage_files/networkmanager-unlock.conf" \
     || vm_die "the install did not leave the unlock settings the host playbook keeps"
-  play "the storage playbook's dry run, on the host as installed" "$1-plan.log"
-  play "the storage playbook" "$1-storage.log" --apply
+  play "host configure's dry run, on the host as installed" "$1-plan.log"
+  play "host configure" "$1-storage.log" --apply
   # The script goes as an argument, not on stdin, where a command it runs would read the rest of it.
-  vm_ssh "bash -c $(printf '%q' "$(<"$here/check-probed")") check-probed" </dev/null >&2 || vm_die "udev's database does not say what the disks hold after the storage playbook"
+  vm_ssh "bash -c $(printf '%q' "$(<"$here/check-probed")") check-probed" </dev/null >&2 || vm_die "udev's database does not say what the disks hold after host configure"
   vm_reboot "$HOST_VM_STATE/tree-head"
-  play "the storage playbook's dry run, after the reboot" "$1-plan-again.log"
+  play "host configure's dry run, after the reboot" "$1-plan-again.log"
 }
 
 # host_state: what tells one boot of the host from another, and whether its VM runs.
@@ -162,22 +162,12 @@ XML
   grep -q 'a block device: the server runs an installed system' "$state/running-dry.log" \
     || vm_die "the dry run did not say the server runs an installed system ($state/running-dry.log)"
 
-  vm_say "the install without --yes, which must halt"
-  if install_play "$state/running-halt.log" --apply; then
-    vm_die "the install went on without --yes on a host with a running VM ($state/running-halt.log)"
-  fi
-  grep -q 'run the same command again with --yes' "$state/running-halt.log" || {
-    tail -n 40 "$state/running-halt.log" >&2
-    vm_die "the install failed for another reason than the warning ($state/running-halt.log)"
-  }
-  [[ $(host_state) == "$before" ]] || vm_die "the halted install changed the host: $(host_state)"
-
-  vm_say "the install with --yes, from the host's own disk"
-  if ! install_play "$state/running-install.log" --apply --yes; then
+  vm_say "the install with --apply, from the host's own disk"
+  if ! install_play "$state/running-install.log" --apply; then
     tail -n 60 "$state/running-install.log" >&2
     vm_fail "the install over the running host failed ($state/running-install.log)"
   fi
-  vm_say "opening the root with autark8s-unlock"
+  vm_say "opening the root with autark8s host unlock"
   vm_unlock "$state/tree-head" 2>"$state/unlock.log" || {
     cat "$state/unlock.log" >&2; exit 1
   }
@@ -204,7 +194,7 @@ for variant in "${variants[@]}"; do
     install_host debian
     after_install first
     install_power_off
-    vm_say "installing again, over the host the storage playbook set up"
+    vm_say "installing again, over the host host configure set up"
     install_host alma
     after_install second
   else

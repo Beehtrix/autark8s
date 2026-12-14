@@ -8,7 +8,7 @@
 #
 # Runs the host playbook against a throwaway VM shaped like an installed host
 # (tests/host-vm/image, which the install playbook makes), as the host file
-# tests/host-vm/fixture describes it. autark8s-unlock opens its root over SSH.
+# tests/host-vm/fixture describes it. `autark8s host unlock` opens its root over SSH.
 #   fresh     takes away the unlock settings the install wrote, runs the playbook
 #             as a dry run, which must not fail, sets the VM up from the working tree, then runs the playbook again and fails if
 #             that second run changes anything. With --base, the
@@ -27,7 +27,7 @@
 # the disks hold (tests/host-vm/check-probed). A tree is a copy of the repo in
 # which a fixture replaces the hosts, clusters and vSwitches of the topology, the
 # admins' keys and the SOPS files (tests/host-vm/tree.sh); the playbook runs through that tree's own
-# autark8s-ansible. A tree's playbook installs the host's packages (autark8s-host and the policy's) as
+# `autark8s host` verbs (autark8s-ansible in an older tree). A tree's playbook installs the host's packages (autark8s-host and the policy's) as
 # that tree builds them, signed with a key made for the run and served to the VM (tests/host-vm/repo.sh);
 # a <git-ref> from before autark8s-host takes its packages from where that commit says. A tree uses its own commit's fixture when it has one, and the
 # working tree's otherwise. Every run uses the working tree's tools (mise).
@@ -66,7 +66,8 @@ done
 
 if [[ -n $base ]]; then
   git -C "$root" rev-parse --verify --quiet "$base^{commit}" >/dev/null || vm_die "no commit $base in this repository"
-  { git -C "$root" cat-file -e "$base:autark8s-tools/bin/autark8s-ansible" || git -C "$root" cat-file -e "$base:scripts/ansible"; } 2>/dev/null || vm_die "the tree at $base has neither autark8s-tools/bin/autark8s-ansible nor scripts/ansible"
+  { git -C "$root" cat-file -e "$base:cli/autark8s/cmd/host/play.go" || git -C "$root" cat-file -e "$base:autark8s-tools/bin/autark8s-ansible" || git -C "$root" cat-file -e "$base:scripts/ansible"; } 2>/dev/null \
+    || vm_die "the tree at $base has no autark8s host verbs, autark8s-tools/bin/autark8s-ansible or scripts/ansible"
 fi
 
 cache=${HOST_VM_CACHE:-$root/.cache/host-vm}

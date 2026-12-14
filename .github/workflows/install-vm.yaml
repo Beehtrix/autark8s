@@ -12,14 +12,14 @@ on:
       - ansible/ansible_collections/autark8s/host/plugins/filter/**
       - ansible/ansible_collections/autark8s/host/playbooks/install.yml
       - ansible/ansible_collections/autark8s/host/playbooks/host.yml
-      - ansible/ansible_collections/autark8s/host/playbooks/storage.yml
       - autark8s-tools/lib/inventory
-      - autark8s-tools/bin/autark8s-ansible
       - ansible/requirements.yml
-      - autark8s-tools/bin/autark8s-ansible
       - autark8s-tools/lib/lib.sh
-      - autark8s-tools/bin/autark8s-unlock
-      - autark8s-tools/lib/unlock.py
+      - cli/go.mod
+      - cli/go.sum
+      - cli/autark8s/cmd/host/**
+      - cli/internal/ansible/**
+      - cli/internal/unlock/**
       - autark8s-tools/bin/autark8s-prove-mirror
       - autark8s-tools/share/schemas/**
       - tests/host-vm/**

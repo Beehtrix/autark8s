@@ -10,9 +10,9 @@
 #   install_setup               the run's key pair and known_hosts, the VM's blank drives, the tree the playbook runs from,
 #                               and that tree's packages, served to the VM (repo.sh)
 #   install_host <alma|debian>  starts the VM in that system, run from memory as a rescue system is, runs the install
-#                               playbook against it with install_accept_new_host_key, and opens the installed system's root with autark8s-unlock;
+#                               playbook against it with install_accept_new_host_key, and opens the installed system's root with `autark8s host unlock`;
 #                               alma is AlmaLinux's installer, debian the system tests/host-vm/standin-debian builds
-#   install_play <log> [options...] [-- ansible-playbook args...]  the install playbook through autark8s-ansible,
+#   install_play <log> [options...] [-- ansible-playbook args...]  the install playbook through `autark8s host install`,
 #                               with those options, against whatever system the VM runs now
 #   install_check               tests/host-vm/check-install, on the VM
 #   install_power_off           shuts the installed system down and waits for QEMU to end
@@ -173,7 +173,7 @@ install_host() {
   touch "$state/install.ended"
   vm_say "the install playbook: done in $((SECONDS - started)) seconds"
   [[ ! -e $state/empty-password-accepted ]] || vm_die "the installer took a login as root with an empty password"
-  vm_say "opening the root with autark8s-unlock"
+  vm_say "opening the root with autark8s host unlock"
   vm_unlock "$state/tree-head" 2>"$state/unlock.log" || {
     cat "$state/unlock.log" >&2; exit 1
   }

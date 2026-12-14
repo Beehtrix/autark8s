@@ -12,7 +12,8 @@
 #                                        a variant other than uefi (vm.sh) brings its own host file
 #   tree_fixture <tree>                  the fixture that tree uses: its own commit's, or the working tree's
 #   tree_env <command...>                runs a command with the repo's tools and no ANSIBLE_ variable of the caller's
-#   tree_play <tree> <playbook> <log> [--apply]  that tree's playbook against the installed VM, through its autark8s-ansible,
+#   tree_play <tree> <playbook> <log> [--apply]  that tree's playbook against the installed VM, through its `autark8s host` verb
+#                                        (its autark8s-ansible in an older tree),
 #                                        with the packages repo.sh built for that tree, when it built any
 # A tree's one SOPS file holds the VM's passphrase, encrypted to a key made for this run
 # ($HOST_VM_STATE/age.key), so the tree's scripts read it as they read a real host's.
@@ -77,9 +78,20 @@ tree_env() {
 }
 
 # tree_exec <tree> <name> <args...>: that tree's script <name> (autark8s-<name> in its tools tree, else scripts/<name>), with its tools first on PATH and the tree as the project.
+# In a tree whose CLI has the host verbs, `ansible <playbook> <host>... [--apply] [--yes] [-- args]` and `unlock` run as its `autark8s host` verbs.
 tree_exec() {
   local tree=$1 name=$2
   shift 2
+  if [[ ! -x $tree/autark8s-tools/bin/autark8s-ansible && ! -x $tree/scripts/ansible && -f $tree/cli/autark8s/cmd/host/play.go ]]; then
+    case $name in
+      ansible)
+        tree_ansible "$tree" "$@"; return
+        ;;
+      unlock)
+        tree_host "$tree" unlock "$@"; return
+        ;;
+    esac
+  fi
   tree_env bash -c '
     tree=$1 name=$2
     shift 2
@@ -88,6 +100,35 @@ tree_exec() {
     fi
     AUTARK8S_PROJECT=$tree exec "$tree/scripts/$name" "$@"
   ' _ "$tree" "$name" "$@"
+}
+
+# tree_ansible <tree> <playbook> <host>... [--apply] [--yes] [-- args]: the playbook through the tree's host verb; --yes
+# goes, as --apply answers the warnings, and the storage playbook is part of configure.
+tree_ansible() {
+  local tree=$1 playbook=$2 verb args=()
+  shift 2
+  case $playbook in
+    host | storage) verb=configure ;;
+    install | update | reboot) verb=$playbook ;;
+    *) vm_die "no host verb runs the playbook $playbook" ;;
+  esac
+  while (($#)); do
+    [[ $1 == --yes ]] || args+=("$1")
+    shift
+  done
+  tree_host "$tree" "$verb" "${args[@]}"
+}
+
+# tree_host <tree> <verb> <args...>: `autark8s host <verb>` of the tree's CLI, built once, on the tree as the project,
+# with the tree's tools on PATH; stdin is no terminal, so a run without --apply is a dry run.
+tree_host() {
+  local tree=$1 bin=$HOST_VM_STATE/cli-${1##*/}
+  shift
+  if [[ ! -x $bin/autark8s ]]; then
+    mkdir -p "$bin"
+    tree_env go -C "$tree/cli" build -o "$bin/autark8s" ./autark8s >&2 || vm_die "can't build the CLI of $tree"
+  fi
+  tree_env bash -c 'PATH=$1/autark8s-tools/bin:$2:$PATH exec "$2/autark8s" --project "$1" host "${@:3}"' _ "$tree" "$bin" "$@" </dev/null
 }
 
 tree_play() {
