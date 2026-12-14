@@ -157,7 +157,13 @@ elif " install -y -q " in cmd:
         sys.stderr.write("E: Unable to locate package kexec-tools\n")
         sys.stderr.flush()
         sys.exit(subprocess.call(["sh", "-c", "false " + cmd[cmd.index(" || {"):]]))
-elif cmd == "kexec -e":
+elif cmd in ("kexec -e", "echo autark8s-jumped; kexec -e"):
+    if env("STUB_JUMP") == "refused":
+        # The server refuses the connection before its shell runs: no marker, exit 255.
+        sys.stderr.write("ssh: connect to host port 22: Connection refused\n")
+        sys.exit(255)
+    if cmd.startswith("echo "):
+        print("autark8s-jumped")
     if env("STUB_JUMP") == "fail":
         sys.stderr.write("kexec: Nothing has been loaded!\n")
         sys.exit(1)
@@ -817,6 +823,18 @@ $addr_mirror ssh-ed25519 AAAAnewsystem" ]
   [[ "$output" == *"The server did not jump"* ]]
   [ -e "$STUB_SERVER/removed" ]
   [[ "$output" != *"Wait for the installer's SSH server"* ]]
+}
+
+@test "a connection refused before the shell runs is not read as a jump, and says so" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_JUMP=refused real_run -e install_installer_wait=600
+  not_installed
+  [[ "$output" == *"The connection was refused before the server ran the jump (exit code 255): kexec never ran and the server did not jump."* ]]
+  [[ "$output" != *"Wait for the installer's SSH server"* ]]
+  [[ "$output" != *"Host key for autark8s-install has changed"* ]]
+  [ ! -e "$STUB_SERVER/jumped" ]
+  [ -e "$STUB_SERVER/removed" ]
 }
 
 @test "the checks of the installer's and the new system's key hold when the environment turns host key checking off" {
