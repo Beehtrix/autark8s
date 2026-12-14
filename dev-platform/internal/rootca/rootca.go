@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/cryptobyte"
@@ -34,14 +36,20 @@ var oidNameConstraints = asn1.ObjectIdentifier{2, 5, 29, 30}
 // ErrNotOneCertificate: what was sent is not one DER certificate and nothing else.
 var ErrNotOneCertificate = errors.New("not one DER certificate")
 
-// Constraint is the critical name constraint of every root: DNS names under the top domain, and the allowed ranges.
+// Constraint is the critical name constraint of every root: DNS names under the top domain, the allowed ranges, and
+// email addresses and URIs only at hosts under the top domain.
 func Constraint() pkix.Extension {
 	var b cryptobyte.Builder
+	name := func(b *cryptobyte.Builder, tag uint8, value string) {
+		b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			b.AddASN1(casn1.Tag(tag).ContextSpecific(), func(b *cryptobyte.Builder) { b.AddBytes([]byte(value)) })
+		})
+	}
 	b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
 		b.AddASN1(casn1.Tag(0).ContextSpecific().Constructed(), func(b *cryptobyte.Builder) {
-			b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
-				b.AddASN1(casn1.Tag(2).ContextSpecific(), func(b *cryptobyte.Builder) { b.AddBytes([]byte(protocol.TopDomain)) })
-			})
+			name(b, 1, "."+protocol.TopDomain)
+			name(b, 2, protocol.TopDomain)
+			name(b, 6, "."+protocol.TopDomain)
 			for _, r := range protocol.AllowedRanges() {
 				b.AddASN1(casn1.SEQUENCE, func(b *cryptobyte.Builder) {
 					b.AddASN1(casn1.Tag(7).ContextSpecific(), func(b *cryptobyte.Builder) {
@@ -56,9 +64,24 @@ func Constraint() pkix.Extension {
 	return pkix.Extension{Id: oidNameConstraints, Critical: true, Value: b.BytesOrPanic()}
 }
 
+const commonNamePrefix = "autark8s-dev root CA of uid "
+
 // Subject is the subject of uid's root, which says whose it is.
 func Subject(uid uint32) pkix.Name {
-	return pkix.Name{Organization: []string{"autark8s-dev"}, CommonName: fmt.Sprintf("autark8s-dev root CA of uid %d", uid)}
+	return pkix.Name{Organization: []string{"autark8s-dev"}, CommonName: commonNamePrefix + strconv.FormatUint(uint64(uid), 10)}
+}
+
+// Owner is the user whose root a certificate's subject says it is, if it says so.
+func Owner(cert *x509.Certificate) (uint32, bool) {
+	id, ok := strings.CutPrefix(cert.Subject.CommonName, commonNamePrefix)
+	if !ok {
+		return 0, false
+	}
+	uid, err := strconv.ParseUint(id, 10, 32)
+	if err != nil || !bytes.Equal(cert.RawSubject, RawSubject(uint32(uid))) {
+		return 0, false
+	}
+	return uint32(uid), true
 }
 
 // RawSubject is Subject(uid) as a certificate holds it.
@@ -89,6 +112,7 @@ func New(uid uint32, now time.Time) ([]byte, *ecdsa.PrivateKey, error) {
 		BasicConstraintsValid: true,
 		MaxPathLen:            1,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		ExtraExtensions:       []pkix.Extension{Constraint()},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
@@ -110,6 +134,9 @@ func Check(der []byte, uid uint32) (*x509.Certificate, error) {
 	}
 	if cert.KeyUsage&x509.KeyUsageCertSign == 0 {
 		return nil, errors.New("the certificate may not sign certificates")
+	}
+	if len(cert.ExtKeyUsage) != 1 || cert.ExtKeyUsage[0] != x509.ExtKeyUsageServerAuth || len(cert.UnknownExtKeyUsage) != 0 {
+		return nil, errors.New("the certificate is not limited to server authentication")
 	}
 	if !bytes.Equal(cert.RawIssuer, cert.RawSubject) || cert.CheckSignatureFrom(cert) != nil {
 		return nil, errors.New("the certificate is not self-signed")
@@ -136,7 +163,7 @@ func Check(der []byte, uid uint32) (*x509.Certificate, error) {
 	case !bytes.Equal(constraints[0].Value, want.Value):
 		return nil, fmt.Errorf("the certificate's name constraint is not exactly names under .%s and the private and documentation ranges", protocol.TopDomain)
 	}
-	if !bytes.Equal(cert.RawSubject, RawSubject(uid)) {
+	if owner, ok := Owner(cert); !ok || owner != uid {
 		return nil, fmt.Errorf("the certificate is not the root of uid %d: its subject is %q", uid, cert.Subject.String())
 	}
 	return cert, nil

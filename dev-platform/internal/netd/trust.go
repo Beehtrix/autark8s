@@ -32,7 +32,7 @@ type TrustStore interface {
 	SetAnchor(name string, pem []byte) error
 	// DeleteAnchor deletes the anchor of a name, and says whether there was one.
 	DeleteAnchor(name string) (bool, error)
-	// Anchors are the names of every anchor the daemon wrote.
+	// Anchors are the names of every anchor the daemon wrote, also of one left staged.
 	Anchors() ([]string, error)
 	// Trusted reads the certificates of the bundle clients read, each in DER.
 	Trusted() ([][]byte, error)
@@ -124,10 +124,9 @@ func heldRoots(store TrustStore, uid uint32) ([][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	subject := rootca.RawSubject(uid)
 	var held [][]byte
 	for _, der := range trusted {
-		if raw, ok := subjectOf(der); ok && bytes.Equal(raw, subject) {
+		if owner, ok := ownerOf(der); ok && owner == uid {
 			held = append(held, der)
 		}
 	}
@@ -171,12 +170,17 @@ func RemoveRoots(ctx context.Context, sys System) ([]string, error) {
 
 // isDaemonsRoot says whether a certificate's subject is that of a user's root, as the rule names it.
 func isDaemonsRoot(der []byte) bool {
+	_, ok := ownerOf(der)
+	return ok
+}
+
+// ownerOf is the user whose root a certificate is, by its subject; a certificate Go does not parse is no one's.
+func ownerOf(der []byte) (uint32, bool) {
 	cert, err := x509.ParseCertificate(der)
 	if err != nil {
-		return false
+		return 0, false
 	}
-	_, isUser := strings.CutPrefix(cert.Subject.CommonName, "autark8s-dev root CA of uid ")
-	return isUser && slices.Equal(cert.Subject.Organization, rootca.Subject(0).Organization)
+	return rootca.Owner(cert)
 }
 
 // trustFamily is one family of system trust stores: where an anchor goes, which tool rebuilds the bundle, and where
@@ -298,10 +302,14 @@ func (s *fileTrustStore) Anchors() ([]string, error) {
 	var names []string
 	for _, entry := range entries {
 		name, ok := strings.CutSuffix(entry.Name(), s.family.suffix)
-		if id, mine := strings.CutPrefix(name, anchorPrefix); ok && mine && isUID(id) {
+		if staged, isStaging := strings.CutPrefix(entry.Name(), "."); isStaging {
+			name, ok = strings.CutSuffix(staged, ".tmp")
+		}
+		if id, mine := strings.CutPrefix(name, anchorPrefix); ok && mine && isUID(id) && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
 	}
+	slices.Sort(names)
 	return names, nil
 }
 
@@ -336,13 +344,4 @@ func (s *fileTrustStore) Rebuild(ctx context.Context) error {
 		return fail(protocol.CodeInternal, "rebuilding %s system trust store: %v", s.family.name, err)
 	}
 	return nil
-}
-
-// subjectOf reads a certificate's subject as it holds it; a certificate Go does not parse is no root of the daemon's.
-func subjectOf(der []byte) ([]byte, bool) {
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		return nil, false
-	}
-	return cert.RawSubject, true
 }

@@ -11,6 +11,8 @@
 //	cahelper serve <record> <ports>  serve leaves the root in the engine's record <record> signed; write "<leaf> <port>" lines to <ports>
 //	cahelper get <url> <port>        GET url with the system's roots, connecting to 127.0.0.1:<port>; fail when TLS refuses it
 //	cahelper store-proof             in a container as root: trust a root with the daemon's code, check curl and Go, untrust it
+//	cahelper purposes <record>       check OpenSSL, GnuTLS, NSS and Go refuse leaves of the record's root for other names and purposes
+//	cahelper verify <leaf> <purpose> [<name>]  verify a PEM leaf with Go against the system's roots, for a purpose and a name
 package main
 
 import (
@@ -73,8 +75,12 @@ func main() {
 		err = get(args[1], args[2])
 	case len(args) == 1 && args[0] == "store-proof":
 		err = storeProof(ctx)
+	case len(args) == 2 && args[0] == "purposes":
+		err = purposes(args[1])
+	case (len(args) == 3 || len(args) == 4) && args[0] == "verify":
+		err = verify(args[1:])
 	default:
-		err = errors.New("usage: cahelper refuse|own|drop|serve <record> <ports>|get <url> <port>|store-proof")
+		err = errors.New("usage: cahelper refuse|own|drop|serve <record> <ports>|get <url> <port>|store-proof|purposes <record>|verify <leaf> <purpose> [<name>]")
 	}
 	if err != nil {
 		log.Fatalf("cahelper: %v", err)
@@ -95,7 +101,7 @@ func newKey() *ecdsa.PrivateKey {
 func rootWith(change func(c *x509.Certificate)) []byte {
 	template := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: rootca.Subject(uid()),
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true,
-		KeyUsage: x509.KeyUsageCertSign, ExtraExtensions: []pkix.Extension{rootca.Constraint()}}
+		KeyUsage: x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, ExtraExtensions: []pkix.Extension{rootca.Constraint()}}
 	change(template)
 	key := newKey()
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
@@ -152,6 +158,11 @@ func refuse(ctx context.Context) error {
 		{"a root with a wider range (0.0.0.0/0)", rootWith(goConstraint([]string{protocol.TopDomain}, []*net.IPNet{wide})), protocol.CodeRefused},
 		{"a root with a public range too", rootWith(goConstraint([]string{protocol.TopDomain}, append(allowedNets(), public))), protocol.CodeRefused},
 		{"a root missing the ranges (DNS only)", rootWith(goConstraint([]string{protocol.TopDomain}, nil)), protocol.CodeRefused},
+		{"a root without the email and URI limits", rootWith(goConstraint([]string{protocol.TopDomain}, allowedNets())), protocol.CodeRefused},
+		{"a root for every purpose", rootWith(func(c *x509.Certificate) { c.ExtKeyUsage = nil }), protocol.CodeRefused},
+		{"a root for clients too", rootWith(func(c *x509.Certificate) {
+			c.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}
+		}), protocol.CodeRefused},
 		{"a certificate that is not a CA", rootWith(func(c *x509.Certificate) { c.IsCA = false }), protocol.CodeRefused},
 		{"two certificates", slices.Concat(good, good), protocol.CodeInvalid},
 		{"another user's root", other, protocol.CodeRefused},
@@ -288,7 +299,8 @@ func get(url, port string) error {
 }
 
 // storeProof trusts a throwaway root with the daemon's own code, checks curl and Go accept only leaves within its
-// limit, untrusts it, checks they refuse, and checks the removal of every root. It runs as root in a container.
+// limit and every verifier refuses leaves for other names and purposes, untrusts it, checks they refuse, and checks the
+// removal of every root. It runs as root in a container.
 func storeProof(ctx context.Context) error {
 	const user = 1000
 	sys := netd.NewLinux()
@@ -334,6 +346,8 @@ func storeProof(ctx context.Context) error {
 	_, statErr := os.Stat(anchor)
 	check("the root is the anchor "+anchor, statErr == nil)
 	clients(true)
+	p, f, gaps := purposeProof(root, key)
+	passed, failures = passed+p, failures+f
 	_, err = m.TrustRoot(ctx, user, protocol.TrustedRootSpec{Certificate: rootWith(func(c *x509.Certificate) { c.ExtraExtensions = nil })})
 	var answer *protocol.Error
 	check("a root without the limit is refused", errors.As(err, &answer) && answer.Code == protocol.CodeRefused)
@@ -360,7 +374,7 @@ func storeProof(ctx context.Context) error {
 	check(fmt.Sprintf("removing every root removes both users' (%s), and leaves no anchor or link", strings.Join(removed, ", ")), len(removed) == 2 && len(left) == 0 && len(links) == 0)
 	sum := sha256.Sum256(der)
 	fmt.Printf("the root was %s\n", hex.EncodeToString(sum[:8]))
-	fmt.Printf("%d passed, %d failed\n", passed, failures)
+	fmt.Printf("%d passed, %d failed, %d known gaps left\n", passed, failures, gaps)
 	if failures > 0 {
 		return fmt.Errorf("%d checks failed", failures)
 	}

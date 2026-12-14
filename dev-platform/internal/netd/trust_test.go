@@ -12,6 +12,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"io/fs"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -50,7 +51,8 @@ func rootWithout(t *testing.T, uid uint32, change func(c *x509.Certificate)) []b
 	cert, err := x509.ParseCertificate(der)
 	must(t, err)
 	template := &x509.Certificate{SerialNumber: big.NewInt(3), Subject: rootca.Subject(uid), NotBefore: cert.NotBefore, NotAfter: cert.NotAfter,
-		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign, ExtraExtensions: []pkix.Extension{rootca.Constraint()}}
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		ExtraExtensions: []pkix.Extension{rootca.Constraint()}}
 	change(template)
 	out, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
 	must(t, err)
@@ -104,6 +106,7 @@ func TestARootOutsideTheRuleIsRefusedAndChangesNothing(t *testing.T) {
 			c.ExtraExtensions, c.PermittedDNSDomainsCritical, c.PermittedDNSDomains = nil, true, []string{"com"}
 		}), protocol.CodeRefused, "is not exactly"},
 		{"not a CA", rootWithout(t, uid, func(c *x509.Certificate) { c.IsCA = false }), protocol.CodeRefused, "is not a CA"},
+		{"every purpose", rootWithout(t, uid, func(c *x509.Certificate) { c.ExtKeyUsage = nil }), protocol.CodeRefused, "not limited to server authentication"},
 		{"two certificates", append(slices.Clone(good), good...), protocol.CodeInvalid, "not one DER certificate"},
 		{"another user's root", newRoot(t, uid+1), protocol.CodeRefused, "is not the root of uid"},
 	} {
@@ -291,14 +294,21 @@ func TestAFileTrustStoreListsOnlyItsAnchorsAndReadsItsBundle(t *testing.T) {
 	store, err := findTrustStore(root, run.exec)
 	must(t, err)
 	anchors := filepath.Join(root, "etc/pki/ca-trust/source/anchors")
-	for _, name := range []string{"autark8s-dev-uid-1000.pem", "autark8s-dev-uid-x.pem", "autark8s-dev-uid-01.pem", "corp.pem", "autark8s-dev-uid-7.crt"} {
+	for _, name := range []string{"autark8s-dev-uid-1000.pem", "autark8s-dev-uid-x.pem", "autark8s-dev-uid-01.pem", "corp.pem", "autark8s-dev-uid-7.crt",
+		".autark8s-dev-uid-1002.tmp", ".autark8s-dev-uid-1000.tmp", ".corp.tmp", "autark8s-dev-uid-1003.tmp"} {
 		must(t, os.WriteFile(filepath.Join(anchors, name), nil, 0o644))
 	}
 	must(t, store.SetAnchor(anchorName(1001), []byte("pem")))
 	names, err := store.Anchors()
 	must(t, err)
-	if !slices.Equal(names, []string{"autark8s-dev-uid-1000", "autark8s-dev-uid-1001"}) {
+	if !slices.Equal(names, []string{"autark8s-dev-uid-1000", "autark8s-dev-uid-1001", "autark8s-dev-uid-1002"}) {
 		t.Errorf("anchors %v", names)
+	}
+	if held, err := store.DeleteAnchor(anchorName(1002)); held || err != nil {
+		t.Errorf("delete a staged anchor: %v %v", held, err)
+	}
+	if _, err := os.Stat(filepath.Join(anchors, ".autark8s-dev-uid-1002.tmp")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the staged anchor is left: %v", err)
 	}
 	if held, err := store.DeleteAnchor(anchorName(1001)); !held || err != nil {
 		t.Errorf("delete: %v %v", held, err)

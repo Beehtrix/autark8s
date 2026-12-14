@@ -17,9 +17,15 @@
 # - `ca show` prints one root, its anchor autark8s-dev-uid-<uid>.pem holds it, and `trust list` lists it
 # - curl and a Go program started afterwards, with no CA setting, accept a test server whose leaves the root signed for
 #   x.ca-live.internal and for 198.51.100.7, and refuse its leaves for example.com and 8.8.8.8
+# - OpenSSL, GnuTLS, NSS (through p11-kit) and a new Go program, against the store's bundle for each purpose, accept
+#   leaves of the root for x.ca-live.internal and 198.51.100.7 and refuse leaves for example.com, 8.8.8.8, an email
+#   address, code signing, a client by its subject and a public URI; the store keeps the root out of its email and
+#   code-signing bundles. GnuTLS accepting the client leaf, which does not check a trust anchor's purpose, is reported
+#   as a finding, not a failure
 # - the root daemon refuses a root without the limit, one whose limit is not critical, one with a wider name, one with
-#   a wider range, one with a public range too, one missing the ranges, a certificate that is not a CA, two
-#   certificates and another user's root, and the store is unchanged after each
+#   a wider range, one with a public range too, one missing the ranges, one without the email and URI limits, one for
+#   every purpose, one for clients too, a certificate that is not a CA, two certificates and another user's root, and
+#   the store is unchanged after each
 # - a second user, a numeric ID with no account, gets a root of its own beside the first user's, and its removal leaves
 #   the first user's
 # - the root taken out of the store behind the engine is back once the engine starts again
@@ -211,6 +217,28 @@ clients() {
   done <"$state/ports"
 }
 
+# only_in_tls_bundle: the root ca show printed is in the store's TLS bundle and not in its email or code-signing ones.
+only_in_tls_bundle() {
+  local line extracted=/etc/pki/ca-trust/extracted/pem
+  line=$(sed -n 2p "$state/shown.pem")
+  grep -qF "$line" "$extracted/tls-ca-bundle.pem" && ! grep -qF "$line" "$extracted/email-ca-bundle.pem" \
+    && ! grep -qF "$line" "$extracted/objsign-ca-bundle.pem"
+}
+
+# purposes: OpenSSL, GnuTLS, NSS and a new Go program, against the system trust store, accept leaves of the engine's
+# root for x.ca-live.internal and 198.51.100.7 and refuse its leaves for other names and purposes; each line counts.
+purposes() {
+  local line
+  while IFS= read -r line; do
+    case $line in
+      "ok    "*) pass "${line#ok    }" ;;
+      "FAIL  "*) fail "${line#FAIL  }" ;;
+      "left  "*) findings+=("${line#left  }") && echo "$line" ;;
+      *) echo "      $line" ;;
+    esac
+  done < <(no_ca_env "$state/cahelper" purposes "$state/state/autark8s-dev" 2>&1)
+}
+
 # as_second <cahelper command>: runs the helper as the second user, a numeric ID with the group and no account.
 as_second() {
   sudo setpriv --reuid="$second" --regid="$second" --groups="$(getent group "$group" | cut -d: -f3)" --inh-caps=-all "$runtime/cahelper" "$@"
@@ -293,6 +321,9 @@ server_pid=$!
 for _ in {1..50}; do [[ -s $state/ports ]] && break || sleep 0.1; done
 [[ -s $state/ports ]] || die "the test server did not start: $(cat "$state/server.log")"
 clients accept
+say "leaves of the root for other names and purposes, against the system trust store"
+purposes
+check "the store holds the root in its TLS bundle, not in its email or code-signing bundles" only_in_tls_bundle
 
 say "roots the daemon must refuse, sent by a member of the group"
 check "the root daemon refuses every root outside the rule" member "$state/cahelper" refuse

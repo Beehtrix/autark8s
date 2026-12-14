@@ -13,12 +13,16 @@
 # - before the root is trusted, curl and a new Go program refuse every test leaf
 # - once trusted, the root is the anchor autark8s-dev-uid-1000.crt, and curl and a new Go program accept the leaves for
 #   x.ca-live.internal and 198.51.100.7 and refuse the ones for example.com and 8.8.8.8, with no CA setting
+# - OpenSSL, GnuTLS and a new Go program accept those two leaves and refuse leaves for example.com, 8.8.8.8, an email
+#   address, code signing, a client by its subject and a public URI. Known gaps the root's own purpose cannot close are
+#   counted as left, not failed: GnuTLS does not check a trust anchor's purpose (code signing, a client), OpenSSL does
+#   not check a CA's purpose for code signing, and Debian's GnuTLS ignores a URI limit
 # - a root without the limit is refused
 # - untrusted, the anchor and its link in /etc/ssl/certs are gone, and both clients refuse every leaf again
 # - removing every root, as removing the dev platform does, removes two users' roots and leaves no anchor or link
 #
 # It changes nothing on the workstation: it removes its containers, and the images it pulled that were not there
-# before. It needs Go, Podman and a network the containers can install curl and ca-certificates over.
+# before. It needs Go, Podman and a network the containers can install curl, ca-certificates, OpenSSL and GnuTLS over.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 module=$(cd -- "$here/../.." && pwd -P)
@@ -50,7 +54,7 @@ for image in "${images[@]}"; do
   if ! podman run --rm --pull=missing --volume "$state/cahelper:/usr/local/bin/cahelper:ro,Z" "$image" sh -ec '
       export DEBIAN_FRONTEND=noninteractive
       apt-get update -qq >/dev/null
-      apt-get install -qq -y --no-install-recommends curl ca-certificates >/dev/null
+      apt-get install -qq -y --no-install-recommends curl ca-certificates openssl gnutls-bin >/dev/null
       . /etc/os-release && echo "      $PRETTY_NAME, $(curl --version | head -1 | cut -d" " -f1-2)"
       cahelper store-proof' 2>&1 | sed 's/^/  /'; then
     failed=$((failed + 1))
