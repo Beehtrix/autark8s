@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package netd is the dev platform's network daemon: twelve requests, each checked against its own limit.
+// Package netd is the dev platform's network daemon: fourteen requests, each checked against its own limit.
 package netd
 
 import (
@@ -99,4 +99,6 @@ type System interface {
 	SetDomainRouting(ctx context.Context, link string, resolver netip.AddrPort, domains []string) error
 	// RevertDomainRouting drops the interface's DNS servers and domains from systemd-resolved.
 	RevertDomainRouting(ctx context.Context, link string) error
+	// TrustStore finds the workstation's system trust store; one the daemon does not handle is unsupported.
+	TrustStore(ctx context.Context) (TrustStore, error)
 }

@@ -29,6 +29,10 @@ type Networks interface {
 	// RemoveDomain stops routing a domain; one not routed, or a network gone, is done.
 	RemoveDomain(ctx context.Context, network int, domain string) error
 	RedirectDNS(ctx context.Context, network int, to netip.AddrPort) error
+	// TrustRoot puts the user's root, in DER, in the workstation's system trust store, in place of their last one.
+	TrustRoot(ctx context.Context, certificate []byte) error
+	// UntrustRoot takes the user's root out of the system trust store; one not there is taken out.
+	UntrustRoot(ctx context.Context) error
 }
 
 // netd is Networks over the protocol's client of the network daemon.
@@ -83,6 +87,15 @@ func (n netd) RemoveDomain(ctx context.Context, network int, domain string) erro
 func (n netd) RedirectDNS(ctx context.Context, network int, to netip.AddrPort) error {
 	_, err := n.client.RedirectDNS(ctx, network, protocol.DNSRedirectSpec{To: to})
 	return fromNetworkDaemon(err)
+}
+
+func (n netd) TrustRoot(ctx context.Context, certificate []byte) error {
+	_, err := n.client.TrustRoot(ctx, protocol.TrustedRootSpec{Certificate: certificate})
+	return fromNetworkDaemon(err)
+}
+
+func (n netd) UntrustRoot(ctx context.Context) error {
+	return fromNetworkDaemon(n.client.UntrustRoot(ctx))
 }
 
 // fromNetworkDaemon turns the client's failure into an error that says what to do next.

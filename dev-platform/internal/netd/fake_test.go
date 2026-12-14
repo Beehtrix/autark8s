@@ -6,7 +6,9 @@ package netd
 
 import (
 	"context"
+	"encoding/pem"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 
@@ -34,6 +36,66 @@ type fakeSystem struct {
 	noResolved bool
 	// before runs ahead of each change, named by its method; an error stops the change.
 	before func(ctx context.Context, change string) error
+	// trust is the system trust store; nil when the workstation has none the daemon handles.
+	trust *fakeTrust
+}
+
+// fakeTrust is a system trust store in memory: its anchors by name, and the bundle its last rebuild made.
+type fakeTrust struct {
+	anchors map[string][]byte
+	bundle  [][]byte
+	// rebuilds counts the rebuilds.
+	rebuilds int
+	// ignores: a rebuild leaves the bundle as it was.
+	ignores bool
+	// before runs ahead of each change, named by its method; an error stops the change.
+	before func(change string) error
+}
+
+func (f *fakeTrust) step(change string) error {
+	if f.before == nil {
+		return nil
+	}
+	return f.before(change)
+}
+
+func (f *fakeTrust) Anchor(name string) ([]byte, error) { return f.anchors[name], nil }
+
+func (f *fakeTrust) SetAnchor(name string, data []byte) error {
+	if err := f.step("SetAnchor"); err != nil {
+		return err
+	}
+	f.anchors[name] = data
+	return nil
+}
+
+func (f *fakeTrust) DeleteAnchor(name string) (bool, error) {
+	if err := f.step("DeleteAnchor"); err != nil {
+		return false, err
+	}
+	_, held := f.anchors[name]
+	delete(f.anchors, name)
+	return held, nil
+}
+
+func (f *fakeTrust) Anchors() ([]string, error) { return slices.Sorted(maps.Keys(f.anchors)), nil }
+
+func (f *fakeTrust) Trusted() ([][]byte, error) { return f.bundle, nil }
+
+func (f *fakeTrust) Rebuild(context.Context) error {
+	if err := f.step("Rebuild"); err != nil {
+		return err
+	}
+	f.rebuilds++
+	if f.ignores {
+		return nil
+	}
+	f.bundle = nil
+	for _, name := range slices.Sorted(maps.Keys(f.anchors)) {
+		block, _ := pem.Decode(f.anchors[name])
+		f.bundle = append(f.bundle, block.Bytes)
+	}
+	return nil
 }
 
 // state renders everything the fake holds, to compare before and after a request.
@@ -69,7 +131,15 @@ func newFakeSystem() *fakeSystem {
 		routing:     map[string]DomainRouting{},
 		redirects:   map[string]fakeRedirect{},
 		up:          map[string]bool{},
+		trust:       &fakeTrust{anchors: map[string][]byte{}},
 	}
+}
+
+func (f *fakeSystem) TrustStore(context.Context) (TrustStore, error) {
+	if f.trust == nil {
+		return nil, fail(protocol.CodeUnsupported, "this workstation's system trust store is not one the daemon handles")
+	}
+	return f.trust, nil
 }
 
 func (f *fakeSystem) Links(context.Context) ([]Link, error) {

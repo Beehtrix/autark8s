@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,6 +32,8 @@ type Engine struct {
 	files           serverFiles
 	vms             vms
 	services        ServiceHost
+	// uid is the user the engine runs as, whose root it holds.
+	uid uint32
 	// copying names the servers whose image a request is copying without the lock: no other request copies it, and no
 	// new server takes its ID.
 	copying map[string]bool
@@ -52,6 +55,7 @@ func New(store *Store, client *protocol.NetClient, kernel Kernel, serverHost Ser
 		vms:       vms{machines: serverHost.Machines, files: files, firmware: serverHost.Firmware, stopLimit: serverHost.StopLimit},
 		copying:   map[string]bool{},
 		services:  serviceHost,
+		uid:       uint32(os.Getuid()),
 	}
 }
 

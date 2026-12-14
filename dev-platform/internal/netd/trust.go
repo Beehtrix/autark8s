@@ -1,0 +1,320 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package netd
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/pem"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"github.com/a-h-i/autark8s/dev-platform/internal/rootca"
+	"github.com/a-h-i/autark8s/dev-platform/protocol"
+)
+
+// TrustStore is the workstation's system trust store: the anchors the daemon writes, and the bundle clients read.
+type TrustStore interface {
+	// Anchor reads the anchor of a name, or nil when there is none.
+	Anchor(name string) ([]byte, error)
+	// SetAnchor writes the anchor of a name, in PEM, readable by every user.
+	SetAnchor(name string, pem []byte) error
+	// DeleteAnchor deletes the anchor of a name, and says whether there was one.
+	DeleteAnchor(name string) (bool, error)
+	// Anchors are the names of every anchor the daemon wrote.
+	Anchors() ([]string, error)
+	// Trusted reads the certificates of the bundle clients read, each in DER.
+	Trusted() ([][]byte, error)
+	// Rebuild makes the bundle again from the anchors.
+	Rebuild(ctx context.Context) error
+}
+
+// anchorPrefix begins the name of every anchor the daemon writes; the user's ID follows it.
+const anchorPrefix = "autark8s-dev-uid-"
+
+func anchorName(uid uint32) string { return anchorPrefix + strconv.FormatUint(uint64(uid), 10) }
+
+// TrustRoot puts uid's root in the system trust store, in place of uid's last one, when it passes the rule.
+func (m *Manager) TrustRoot(ctx context.Context, uid uint32, spec protocol.TrustedRootSpec) (protocol.TrustedRoot, error) {
+	var none protocol.TrustedRoot
+	cert, err := rootca.Check(spec.Certificate, uid)
+	if errors.Is(err, rootca.ErrNotOneCertificate) {
+		return none, fail(protocol.CodeInvalid, "the root is %v", err)
+	}
+	if err != nil {
+		return none, fail(protocol.CodeRefused, "the root is refused: %v", err)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	store, err := m.sys.TrustStore(ctx)
+	if err != nil {
+		return none, err
+	}
+	name := anchorName(uid)
+	want := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
+	have, err := store.Anchor(name)
+	if err != nil {
+		return none, err
+	}
+	changed := !bytes.Equal(have, want)
+	if changed {
+		if err := store.SetAnchor(name, want); err != nil {
+			return none, err
+		}
+	}
+	trusted := func(held [][]byte) bool { return len(held) == 1 && bytes.Equal(held[0], cert.Raw) }
+	if err := rebuildUntil(ctx, store, uid, changed, trusted); err != nil {
+		return none, err
+	}
+	sum := sha256.Sum256(cert.Raw)
+	return protocol.TrustedRoot{UID: uid, SHA256: hex.EncodeToString(sum[:])}, nil
+}
+
+// UntrustRoot takes uid's root out of the system trust store.
+func (m *Manager) UntrustRoot(ctx context.Context, uid uint32) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	store, err := m.sys.TrustStore(ctx)
+	if err != nil {
+		return err
+	}
+	removed, err := store.DeleteAnchor(anchorName(uid))
+	if err != nil {
+		return err
+	}
+	return rebuildUntil(ctx, store, uid, removed, func(held [][]byte) bool { return len(held) == 0 })
+}
+
+// rebuildUntil rebuilds the bundle when an anchor changed or the bundle's roots of uid are not yet as done says, and
+// fails when the rebuilt bundle's are not.
+func rebuildUntil(ctx context.Context, store TrustStore, uid uint32, changed bool, done func(held [][]byte) bool) error {
+	held, err := heldRoots(store, uid)
+	if err != nil {
+		return err
+	}
+	if !changed && done(held) {
+		return nil
+	}
+	if err := store.Rebuild(ctx); err != nil {
+		return err
+	}
+	if held, err = heldRoots(store, uid); err != nil {
+		return err
+	}
+	if !done(held) {
+		return fail(protocol.CodeInternal, "the system trust store was rebuilt, and holds %d roots of uid %d", len(held), uid)
+	}
+	return nil
+}
+
+// heldRoots are the certificates of the bundle whose subject is that of uid's root.
+func heldRoots(store TrustStore, uid uint32) ([][]byte, error) {
+	trusted, err := store.Trusted()
+	if err != nil {
+		return nil, err
+	}
+	subject := rootca.RawSubject(uid)
+	var held [][]byte
+	for _, der := range trusted {
+		if raw, ok := subjectOf(der); ok && bytes.Equal(raw, subject) {
+			held = append(held, der)
+		}
+	}
+	return held, nil
+}
+
+// RemoveRoots deletes every root the daemon put in the system trust store, of every user, and rebuilds its bundle.
+func RemoveRoots(ctx context.Context, sys System) ([]string, error) {
+	store, err := sys.TrustStore(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names, err := store.Anchors()
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		if _, err := store.DeleteAnchor(name); err != nil {
+			return nil, err
+		}
+	}
+	return names, store.Rebuild(ctx)
+}
+
+// trustFamily is one family of system trust stores: where an anchor goes, which tool rebuilds the bundle, and where
+// the bundle is.
+type trustFamily struct {
+	name    string
+	tool    string
+	args    []string
+	anchors string
+	suffix  string
+	bundle  string
+}
+
+var trustFamilies = []trustFamily{
+	{name: "Fedora's", tool: "update-ca-trust", args: []string{"extract"}, anchors: "/etc/pki/ca-trust/source/anchors",
+		suffix: ".pem", bundle: "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"},
+	{name: "Debian's and Ubuntu's", tool: "update-ca-certificates", args: []string{"--fresh"}, anchors: "/usr/local/share/ca-certificates",
+		suffix: ".crt", bundle: "/etc/ssl/certs/ca-certificates.crt"},
+}
+
+// findTrustStore finds the one family of trust store whose tool and anchors' folder the workstation under root has.
+func findTrustStore(root string, run Exec) (TrustStore, error) {
+	var found []trustFamily
+	for _, family := range trustFamilies {
+		if hasTool(root, family.tool) && isDir(filepath.Join(root, family.anchors)) {
+			found = append(found, family)
+		}
+	}
+	switch len(found) {
+	case 1:
+		return &fileTrustStore{family: found[0], root: root, run: run}, nil
+	case 0:
+		return nil, fail(protocol.CodeUnsupported,
+			"this workstation's system trust store is not one the daemon handles: neither Fedora's (update-ca-trust, %s) nor Debian's and Ubuntu's (update-ca-certificates, %s)",
+			trustFamilies[0].anchors, trustFamilies[1].anchors)
+	}
+	return nil, fail(protocol.CodeUnsupported, "this workstation has both Fedora's and Debian's trust store tools: the daemon cannot tell which store its clients read")
+}
+
+func hasTool(root, tool string) bool {
+	for _, dir := range toolDirs {
+		if info, err := os.Stat(filepath.Join(root, dir, tool)); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// fileTrustStore is a family's trust store under a root folder: / on a real workstation.
+type fileTrustStore struct {
+	family trustFamily
+	root   string
+	run    Exec
+}
+
+func (s *fileTrustStore) path(name string) string {
+	return filepath.Join(s.root, s.family.anchors, name+s.family.suffix)
+}
+
+// staging is where an anchor is written before it is renamed into place.
+func (s *fileTrustStore) staging(name string) string {
+	return filepath.Join(s.root, s.family.anchors, "."+name+".tmp")
+}
+
+func (s *fileTrustStore) Anchor(name string) ([]byte, error) {
+	data, err := os.ReadFile(s.path(name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return data, err
+}
+
+func (s *fileTrustStore) SetAnchor(name string, data []byte) error {
+	staging := s.staging(name)
+	file, err := os.OpenFile(staging, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	if err == nil {
+		err = file.Chmod(0o644)
+	}
+	if err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(staging, s.path(name))
+	}
+	if err != nil {
+		return errors.Join(err, os.Remove(staging))
+	}
+	return nil
+}
+
+func (s *fileTrustStore) DeleteAnchor(name string) (bool, error) {
+	if err := os.Remove(s.staging(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	err := os.Remove(s.path(name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *fileTrustStore) Anchors() ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(s.root, s.family.anchors))
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		name, ok := strings.CutSuffix(entry.Name(), s.family.suffix)
+		if id, mine := strings.CutPrefix(name, anchorPrefix); ok && mine && isUID(id) {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+func isUID(text string) bool {
+	n, err := strconv.ParseUint(text, 10, 32)
+	return err == nil && strconv.FormatUint(n, 10) == text
+}
+
+func (s *fileTrustStore) Trusted() ([][]byte, error) {
+	data, err := os.ReadFile(filepath.Join(s.root, s.family.bundle))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var certs [][]byte
+	for {
+		var block *pem.Block
+		block, data = pem.Decode(data)
+		if block == nil {
+			return certs, nil
+		}
+		if block.Type == "CERTIFICATE" {
+			certs = append(certs, block.Bytes)
+		}
+	}
+}
+
+func (s *fileTrustStore) Rebuild(ctx context.Context) error {
+	if _, err := s.run(ctx, "", s.family.tool, s.family.args...); err != nil {
+		return fail(protocol.CodeInternal, "rebuilding %s system trust store: %v", s.family.name, err)
+	}
+	return nil
+}
+
+// subjectOf reads a certificate's subject as it holds it; a certificate Go does not parse is no root of the daemon's.
+func subjectOf(der []byte) ([]byte, bool) {
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, false
+	}
+	return cert.RawSubject, true
+}

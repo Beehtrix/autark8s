@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-h-i/autark8s/dev-platform/internal/rootca"
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
@@ -92,6 +93,51 @@ type fakeNetd struct {
 	redirects map[int]netip.AddrPort
 	// domainRefusal: the answer to every request to route a domain.
 	domainRefusal *protocol.Error
+	// trusted is the user's root in the system trust store, in DER.
+	trusted []byte
+	// trustFailure and untrustFailure: the answer to the next request to trust and to untrust a root.
+	trustFailure, untrustFailure *protocol.Error
+	// trustRequests counts the requests to trust a root.
+	trustRequests int
+}
+
+// trustHTTP answers the requests to trust and untrust the user's root, which the rule must allow.
+func (f *fakeNetd) trustHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	refuse := func(e *protocol.Error) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(e.Status())
+		_ = json.NewEncoder(w).Encode(protocol.ErrorBody{Error: e})
+	}
+	if r.Method == http.MethodDelete {
+		if failure := f.untrustFailure; failure != nil {
+			f.untrustFailure = nil
+			refuse(failure)
+			return
+		}
+		f.trusted = nil
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	f.trustRequests++
+	var spec protocol.TrustedRootSpec
+	if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if failure := f.trustFailure; failure != nil {
+		f.trustFailure = nil
+		refuse(failure)
+		return
+	}
+	if _, err := rootca.Check(spec.Certificate, uint32(os.Getuid())); err != nil {
+		refuse(&protocol.Error{Code: protocol.CodeRefused, Message: err.Error()})
+		return
+	}
+	f.trusted = spec.Certificate
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(protocol.TrustedRoot{UID: uint32(os.Getuid())})
 }
 
 // dnsHTTP answers the requests to route a domain and redirect DNS, on a network of the caller.
@@ -844,6 +890,8 @@ func newWorld(t *testing.T) *world {
 	mux.HandleFunc("DELETE /v1/networks/{network}/domains/{domain}", w.netd.dnsHTTP)
 	mux.HandleFunc("PUT /v1/networks/{network}/dns-redirect", w.netd.dnsHTTP)
 	mux.HandleFunc("DELETE /v1/networks/{network}/dns-redirect", w.netd.dnsHTTP)
+	mux.HandleFunc("PUT /v1/trusted-root", w.netd.trustHTTP)
+	mux.HandleFunc("DELETE /v1/trusted-root", w.netd.trustHTTP)
 	netd := &http.Server{Handler: mux}
 	go func() { _ = netd.Serve(listener) }()
 	t.Cleanup(func() { _ = netd.Close() })

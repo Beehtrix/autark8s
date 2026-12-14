@@ -162,6 +162,12 @@ func NewHandler(e *Engine) http.Handler {
 		keys, err := e.RemoveGitKey(r.Context(), r.PathValue("name"), r.PathValue("key"))
 		return protocol.GitKeyList{Keys: keys}, err
 	})
+	routes.Handle("PUT /v1/ca", func(r *http.Request) (any, error) {
+		return e.ShowCA(r.Context())
+	})
+	routes.Handle("DELETE /v1/ca", func(r *http.Request) (any, error) {
+		return nil, e.RemoveCA(r.Context())
+	})
 	return routes
 }
 

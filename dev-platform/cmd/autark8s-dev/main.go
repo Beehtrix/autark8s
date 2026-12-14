@@ -26,7 +26,7 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-key <command>\n\n" +
+var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-key|ca <command>\n\n" +
 	"Namespaces:\n" +
 	"  namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]\n" +
 	"      record a namespace and make its network\n" +
@@ -99,7 +99,12 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-
 	"  git-key ls --namespace <name> [--json]\n" +
 	"      list a namespace's Git keys\n" +
 	"  git-key rm <name> --namespace <name> [--json]\n" +
-	"      remove a Git key\n"
+	"      remove a Git key\n\n" +
+	"The root CA, one for all your namespaces, which the workstation trusts for names under .internal and private addresses:\n" +
+	"  ca show [--json]\n" +
+	"      print the root, making it and having the workstation trust it when there is none\n" +
+	"  ca rm [--json]\n" +
+	"      remove the root from the workstation's trust store and from the engine, once no namespace exists\n"
 
 // gitPort is the port of every Git service, in the usage.
 const gitPort = 2222
@@ -147,7 +152,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage)
 		return 0
 	}
-	if len(args) < 2 || !slices.Contains([]string{"namespace", "server", "vswitch", "service", "zone", "repo", "git-key"}, args[0]) {
+	if len(args) < 2 || !slices.Contains([]string{"namespace", "server", "vswitch", "service", "zone", "repo", "git-key", "ca"}, args[0]) {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
@@ -170,6 +175,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		send = repoCommand(command, flags)
 	case "git-key":
 		send = gitKeyCommand(command, flags)
+	case "ca":
+		send = caCommand(command)
 	default:
 		send = vswitchCommand(command, flags)
 	}
@@ -474,6 +481,27 @@ func gitKeyCommand(command string, flags *flag.FlagSet) request {
 			return nil, errUsage
 		}
 		return func(w io.Writer, asJSON bool) error { return showGitKeys(w, asJSON, keys) }, err
+	}
+}
+
+// caCommand returns what sends a root CA command's request.
+func caCommand(command string) request {
+	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
+		switch {
+		case command == "show" && len(names) == 0:
+			root, err := client.ShowCA(ctx)
+			return func(w io.Writer, asJSON bool) error {
+				if asJSON {
+					return printJSON(w, root)
+				}
+				_, err := io.WriteString(w, root.Certificate)
+				return err
+			}, err
+		case command == "rm" && len(names) == 0:
+			return nil, client.RemoveCA(ctx)
+		default:
+			return nil, errUsage
+		}
 	}
 }
 

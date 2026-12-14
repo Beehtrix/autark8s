@@ -80,11 +80,17 @@ type Linux struct {
 	// UFWConfig is ufw's settings file, and ForwardingFile the kernel's IPv4 forwarding switch, which is only read.
 	UFWConfig      string
 	ForwardingFile string
+	// Root is the folder the system trust store's files are under.
+	Root string
 }
 
 // NewLinux returns the System of this workstation.
 func NewLinux() *Linux {
-	return &Linux{Exec: RunTool, UFWConfig: "/etc/ufw/ufw.conf", ForwardingFile: "/proc/sys/net/ipv4/ip_forward"}
+	return &Linux{Exec: RunTool, UFWConfig: "/etc/ufw/ufw.conf", ForwardingFile: "/proc/sys/net/ipv4/ip_forward", Root: "/"}
+}
+
+func (l *Linux) TrustStore(context.Context) (TrustStore, error) {
+	return findTrustStore(l.Root, l.Exec)
 }
 
 const (

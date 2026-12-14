@@ -131,6 +131,12 @@ var migrations = []string{
 		UNIQUE (namespace, key),
 		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
 	) STRICT;`,
+	`CREATE TABLE root_ca (
+		only        INTEGER PRIMARY KEY CHECK (only = 1),
+		certificate BLOB NOT NULL,
+		key         BLOB NOT NULL,
+		state       TEXT NOT NULL CHECK (state IN ('held', 'removing'))
+	) STRICT;`,
 }
 
 // Store is the engine's record, in one SQLite file, open to one engine at a time.
@@ -800,5 +806,51 @@ func (t storeTx) insertGitKey(ctx context.Context, namespace string, k gitKeyRec
 
 func (t storeTx) removeGitKey(ctx context.Context, namespace, name string) error {
 	_, err := t.tx.ExecContext(ctx, "DELETE FROM git_keys WHERE namespace = ? AND name = ?", namespace, name)
+	return err
+}
+
+// rootState says whether the record's root is to be trusted, or is being removed.
+type rootState string
+
+const (
+	rootHeld     rootState = "held"
+	rootRemoving rootState = "removing"
+)
+
+// rootRecord is the user's root CA as the store holds it.
+type rootRecord struct {
+	// Certificate is the root in DER.
+	Certificate []byte
+	// Key is the root's private key in PKCS #8 DER: a secret, never answered or logged.
+	Key   []byte
+	State rootState
+}
+
+func (r reader) rootCA(ctx context.Context) (rootRecord, bool, error) {
+	rows, err := r.q.QueryContext(ctx, "SELECT certificate, key, state FROM root_ca")
+	if err != nil {
+		return rootRecord{}, false, err
+	}
+	defer rows.Close()
+	var root rootRecord
+	if !rows.Next() {
+		return root, false, rows.Err()
+	}
+	err = rows.Scan(&root.Certificate, &root.Key, &root.State)
+	return root, err == nil, err
+}
+
+func (t storeTx) insertRootCA(ctx context.Context, root rootRecord) error {
+	_, err := t.tx.ExecContext(ctx, "INSERT INTO root_ca (only, certificate, key, state) VALUES (1, ?, ?, ?)", root.Certificate, root.Key, string(root.State))
+	return err
+}
+
+func (t storeTx) setRootRemoving(ctx context.Context) error {
+	_, err := t.tx.ExecContext(ctx, "UPDATE root_ca SET state = ?", string(rootRemoving))
+	return err
+}
+
+func (t storeTx) removeRootCA(ctx context.Context) error {
+	_, err := t.tx.ExecContext(ctx, "DELETE FROM root_ca")
 	return err
 }

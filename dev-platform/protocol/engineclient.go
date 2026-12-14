@@ -228,3 +228,14 @@ func (c *EngineClient) RemoveGitKey(ctx context.Context, namespace, name string)
 	var out GitKeyList
 	return out.Keys, c.socket.do(ctx, http.MethodDelete, GitKeyPath(namespace, name), nil, &out)
 }
+
+// ShowCA answers the user's root CA, making it when there is none, and puts it in the workstation's trust store.
+func (c *EngineClient) ShowCA(ctx context.Context) (RootCA, error) {
+	var out RootCA
+	return out, c.socket.do(ctx, http.MethodPut, CAPath, nil, &out)
+}
+
+// RemoveCA removes the user's root CA from the workstation's trust store and from the engine.
+func (c *EngineClient) RemoveCA(ctx context.Context) error {
+	return c.socket.do(ctx, http.MethodDelete, CAPath, nil, nil)
+}

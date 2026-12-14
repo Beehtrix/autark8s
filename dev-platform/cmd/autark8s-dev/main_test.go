@@ -657,3 +657,35 @@ func TestGitKeyAddRefusesAPrivateKeyOrTwoKeysAndSendsNothing(t *testing.T) {
 		t.Fatalf("sent %+v", *requests)
 	}
 }
+
+func TestCAShowPrintsTheRootAndCARmSendsItsRequest(t *testing.T) {
+	root := protocol.RootCA{Certificate: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", Subject: "CN=x", SHA256: "ab"}
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(root)
+	})
+	if status, stdout, stderr := cli("ca", "show"); status != 0 || stdout != root.Certificate {
+		t.Fatalf("show: exit %d, printed %q: %s", status, stdout, stderr)
+	}
+	status, stdout, _ := cli("ca", "show", "--json")
+	var shown protocol.RootCA
+	if err := json.Unmarshal([]byte(stdout), &shown); status != 0 || err != nil || shown.SHA256 != root.SHA256 {
+		t.Fatalf("show --json: exit %d, printed %q", status, stdout)
+	}
+	if status, _, stderr := cli("ca", "rm"); status != 0 {
+		t.Fatalf("rm: exit %d: %s", status, stderr)
+	}
+	if status, _, _ := cli("ca", "show", "extra"); status != 2 {
+		t.Errorf("show with a name: exit %d", status)
+	}
+	var got []string
+	for _, r := range *requests {
+		got = append(got, r.method+" "+r.path)
+	}
+	if strings.Join(got, ", ") != "PUT /v1/ca, PUT /v1/ca, DELETE /v1/ca" {
+		t.Fatalf("sent %v", got)
+	}
+}
