@@ -16,7 +16,7 @@ var kindShapes = []struct {
 	{step, `["`, `"]`, "A step"},
 	{operator, `[["`, `"]]`, "Runs on your machine"},
 	{inform, `[/"`, `"/]`, "Only shows something"},
-	{halt, `>"`, `"]`, "Halts here unless the run has --yes"},
+	{halt, `>"`, `"]`, "Halts here unless the run is told yes (autark8s_yes)"},
 	{refuse, `{{"`, `"}}`, "Refuses here: the host's run stops with an error"},
 	{stop, `(["`, `"])`, "Stops here: the host's run, or the role, ends without an error"},
 }

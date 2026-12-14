@@ -1,9 +1,0 @@
----
-# The host's packages and the storage role: the dry run (`--check` prints the plan and changes nothing) and storage-only runs.
-- name: Make a host's drives match its storage block
-  hosts: hosts
-  roles:
-    - role: autark8s_repo
-      vars:
-        autark8s_repo_dry_run_ends: false
-    - storage

@@ -24,7 +24,6 @@ sections:
     route: playbooks
     pages:
       - docs/reference/playbooks/install.md
-      - docs/reference/playbooks/storage.md
       - docs/reference/playbooks/host.md
       - docs/reference/playbooks/update.md
       - docs/reference/playbooks/reboot.md

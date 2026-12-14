@@ -1,7 +1,7 @@
 # The reboot playbook
 
-Reboots a host, unlocks its encrypted root with autark8s-unlock, and waits until it answers again.
-A dry run (`--check`) does nothing.
+Reboots a host, unlocks its encrypted root with `autark8s host unlock`, and waits until it answers again.
+A dry run (`--check`) lists the VMs that would stop, and changes nothing.
 
 This page is generated from `playbooks/reboot.yml` in the host collection and the task files it runs: their header comments, task names and modules.
 
@@ -14,7 +14,7 @@ flowchart TB
   k1["A step"]:::step
   k2[["Runs on your machine"]]:::operator
   k3[/"Only shows something"/]:::inform
-  k4>"Halts here unless the run has --yes"]:::halt
+  k4>"Halts here unless the run is told yes (autark8s_yes)"]:::halt
   k5{{"Refuses here: the host's run stops with an error"}}:::refuse
   k6(["Stops here: the host's run, or the role, ends without an error"]):::stop
   k1 ~~~ k4
@@ -26,15 +26,19 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-  subgraph p1 ["Reboot, unlock and wait"]
-    n2["Reboot the host"]:::step
-    n3[["Wait for its SSH to go down"]]:::operator
-    n4[["Wait for the initramfs's SSH"]]:::operator
-    n5[["Unlock the encrypted root"]]:::operator
-    n6["Wait until the booted host answers"]:::step
+  n1["List the VMs that run"]:::step
+  n2[/"Show the VMs that would stop"/]:::inform
+  subgraph p3 ["Reboot, unlock and wait"]
+    n4["Reboot the host"]:::step
+    n5[["Wait for its SSH to go down"]]:::operator
+    n6[["Wait for the initramfs's SSH"]]:::operator
+    n7[["Unlock the encrypted root"]]:::operator
+    n8["Wait until the booted host answers"]:::step
   end
-  n2 --> n3
-  n3 --> n4
+  n1 -->|"dry run"| n2
+  n2 -->|"not a dry run"| n4
   n4 --> n5
   n5 --> n6
+  n6 --> n7
+  n7 --> n8
 ```

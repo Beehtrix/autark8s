@@ -1,11 +1,26 @@
 ---
-# Reboots a host, unlocks its encrypted root with autark8s-unlock, and waits until it answers again.
-# A dry run (--check) does nothing.
+# Reboots a host, unlocks its encrypted root with `autark8s host unlock`, and waits until it answers again.
+# A dry run (--check) lists the VMs that would stop, and changes nothing.
 - name: Reboot a host and unlock it
   hosts: hosts
   gather_facts: false
   serial: 1
   tasks:
+    - name: List the VMs that run
+      ansible.builtin.command: virsh --connect qemu:///system list --name --state-running
+      register: reboot_vms
+      check_mode: false
+      changed_when: false
+      failed_when: false
+      when: ansible_check_mode
+
+    - name: Show the VMs that would stop
+      ansible.builtin.debug:
+        msg:
+          host: "{{ inventory_hostname }}"
+          stop: "{{ reboot_vms.stdout_lines | select | list if reboot_vms.rc == 0 else 'unknown: ' ~ (reboot_vms.stderr | default('no virsh', true)) }}"
+      when: ansible_check_mode
+
     - name: Reboot, unlock and wait
       when: not ansible_check_mode
       block:
@@ -32,7 +47,14 @@
           delegate_to: localhost
 
         - name: Unlock the encrypted root
-          ansible.builtin.command: "autark8s-unlock {{ inventory_hostname }}"
+          ansible.builtin.command:
+            argv:
+              - autark8s
+              - --project
+              - "{{ lookup('ansible.builtin.env', 'AUTARK8S_PROJECT') | default('.', true) }}"
+              - host
+              - unlock
+              - "{{ inventory_hostname }}"
           delegate_to: localhost
           changed_when: true
 

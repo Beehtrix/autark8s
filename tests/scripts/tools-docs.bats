@@ -68,11 +68,11 @@ tools_docs() {
 }
 
 @test "fails naming a tool whose header has no Usage line" {
-  sed 's/^# Usage: autark8s-unlock/# Use: autark8s-unlock/' "$bin/autark8s-unlock" >"$BATS_TEST_TMPDIR/u"
-  cat "$BATS_TEST_TMPDIR/u" >"$bin/autark8s-unlock"
+  sed 's/^# Usage: autark8s-doctor/# Use: autark8s-doctor/' "$bin/autark8s-doctor" >"$BATS_TEST_TMPDIR/u"
+  cat "$BATS_TEST_TMPDIR/u" >"$bin/autark8s-doctor"
   run tools_docs
   [ "$status" -ne 0 ]
-  [[ "$output" == *"autark8s-unlock"* ]]
+  [[ "$output" == *"autark8s-doctor"* ]]
 }
 
 @test "two runs give the same bytes" {

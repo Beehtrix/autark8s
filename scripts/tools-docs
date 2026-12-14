@@ -35,9 +35,6 @@ autark8s-ramdisk
 ## Hosts
 autark8s-robot
 autark8s-host-capacity
-autark8s-host-luks-init
-autark8s-ansible
-autark8s-unlock
 autark8s-prove-mirror
 autark8s-hetzner-auction-watch
 ## A cluster'"'"'s keys and secrets

@@ -2498,6 +2498,14 @@ def storage_describe(action):
     return f"{a['action']} {a['target']}{f' ({extra()})' if extra else ''}"
 
 
+ERASING = ("retire_pool", "remove_vg", "erase_luks", "delete_partition", "wipe_drive")
+
+
+def storage_erases(actions):
+    """Returns the line of each action that loses data: removing a pool, a volume group, LUKS, a partition or a drive's contents, or replacing them."""
+    return [storage_describe(a) for a in actions or [] if a["action"] in ERASING or a.get("replaces")]
+
+
 def storage_dump_safe(observed):
     """Returns the observation with each luksDump cut to its UUID, label and data segment, for a fixture."""
     keep = re.compile(
@@ -2551,6 +2559,7 @@ class FilterModule:
             "storage_collect": storage_collect,
             "storage_drive_commands": storage_drive_commands,
             "storage_describe": storage_describe,
+            "storage_erases": storage_erases,
             "storage_preflight": storage_preflight,
             "storage_vm_probes": storage_vm_probes,
             "storage_dump_safe": storage_dump_safe,

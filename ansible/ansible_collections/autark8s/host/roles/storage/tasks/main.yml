@@ -46,6 +46,8 @@
 - name: Show the plan
   ansible.builtin.debug:
     msg:
+      host: "{{ inventory_hostname }}"
+      erases: "{{ storage_plan_result.actions | autark8s.host.storage_erases }}"
       refusals: "{{ storage_plan_result.errors }}"
       notes: "{{ storage_plan_result.notes }}"
       actions: "{{ storage_plan_result.actions | map('autark8s.host.storage_describe') | list }}"

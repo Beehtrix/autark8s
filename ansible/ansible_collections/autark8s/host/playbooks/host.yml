@@ -1,6 +1,17 @@
 ---
 # Sets up a host from its topology: base, its resolvers, SSH, storage, libvirt, bridges and VLANs,
 # the firewall, the API proxy, diagnosis, the libvirt and SMART exporters, and Alloy.
+# A dry run (--check) shows the storage plan first, complete on a host that lacks packages the other roles use.
+- name: Show a host's storage plan
+  hosts: hosts
+  roles:
+    - role: autark8s_repo
+      vars:
+        autark8s_repo_dry_run_ends: false
+      when: ansible_check_mode
+    - role: storage
+      when: ansible_check_mode
+
 - name: Set up a host
   hosts: hosts
   roles:
@@ -8,7 +19,9 @@
     - base
     - resolvers
     - ssh
-    - storage
+    # The first play showed its dry run.
+    - role: storage
+      when: not ansible_check_mode
     - libvirt
     - network
     - nftables

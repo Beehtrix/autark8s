@@ -20,6 +20,7 @@ from ansible_collections.autark8s.host.plugins.filter.storage_plan import (
     storage_describe,
     storage_drive_commands,
     storage_dump_safe,
+    storage_erases,
     storage_plan,
     storage_preflight,
     storage_prepare,
@@ -4233,6 +4234,23 @@ def test_each_action_is_shown_in_one_line_with_what_the_operator_needs_to_check(
     assert line.startswith(f"{action['action']} {action['target']}") and "\n" not in line
     assert [f for f in facts if f not in line] == []
     assert [a for a in absent if a in line] == []
+
+
+def test_the_erasing_actions_are_listed_apart_and_the_rest_left_out():
+    actions = [
+        {"action": "wipe_drive", "target": "sdb", "holds": ["vms"]},
+        {"action": "remove_vg", "target": "old"},
+        {"action": "erase_luks", "target": "md1"},
+        {"action": "delete_partition", "target": "sda3"},
+        {"action": "retire_pool", "target": "old"},
+        {"action": "format_luks", "target": "md2", "device": "/dev/md2", "replaces": ["an ext4 file system"]},
+        {"action": "format_luks", "target": "md3", "device": "/dev/md3"},
+        {"action": "create_partition", "target": "sdc1", "number": 1, "drive": "sdc", "start": 2048, "end": 4096},
+        {"action": "close_luks", "target": "md4"},
+    ]
+    erases = storage_erases(actions)
+    assert [line.split()[1] for line in erases] == ["sdb", "old", "md1", "sda3", "old", "md2"]
+    assert "holds vms" in erases[0] and "replaces an ext4 file system" in erases[5]
 
 
 # The ops' preflight before destroying a device

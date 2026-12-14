@@ -13,7 +13,7 @@ flowchart TB
   k1["A step"]:::step
   k2[["Runs on your machine"]]:::operator
   k3[/"Only shows something"/]:::inform
-  k4>"Halts here unless the run has --yes"]:::halt
+  k4>"Halts here unless the run is told yes (autark8s_yes)"]:::halt
   k5{{"Refuses here: the host's run stops with an error"}}:::refuse
   k6(["Stops here: the host's run, or the role, ends without an error"]):::stop
   k1 ~~~ k4

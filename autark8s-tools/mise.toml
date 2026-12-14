@@ -7,13 +7,13 @@ min_version = "2026.11.16"
 # dependencies in .mise/locks/.
 python = "3.13.18"
 uv = "0.13.13"
-# ansible-core runs the playbooks (autark8s-ansible).
+# ansible-core runs the playbooks (autark8s host).
 "pipx:ansible-core" = "2.22.1"
 # opentofu creates the VMs and bootstraps the clusters (autark8s-tofu, the tofu-fmt and tofu-validate checks).
 opentofu = "1.13.11"
 # talosctl validates the rendered machine configs and reads the clusters (autark8s-talosconfig).
 talosctl = "1.14.7"
-# sops encrypts the secrets in the repo, with age keys (autark8s-secret-skeleton, autark8s-unlock).
+# sops encrypts the secrets in the repo, with age keys (autark8s-secret-skeleton).
 sops = "3.13.3"
 age = "1.4.0"
 # yq reads YAML and JSON in the scripts and the checks.

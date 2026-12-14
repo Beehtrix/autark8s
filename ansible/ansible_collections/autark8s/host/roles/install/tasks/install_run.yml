@@ -5,7 +5,7 @@
   ansible.builtin.assert:
     that: ansible_limit is defined
     fail_msg: >-
-      No host is named: the playbook installs only the hosts its limit names (autark8s-ansible install <host>...,
+      No host is named: the playbook installs only the hosts its limit names (autark8s host install <host>...,
       or --limit <host>). Nothing was contacted.
     quiet: true
 
@@ -143,8 +143,8 @@
     - name: Stop the dry run here
       ansible.builtin.debug:
         msg: >-
-          Dry run: nothing was changed. To install {{ inventory_hostname }}, run again with
-          {{ '--apply and, for the warning, --yes' if install_verdict.warnings | length > 0 else '--apply' }}.
+          Dry run: nothing was changed. To install {{ inventory_hostname }}{{ ' despite the warning' if install_verdict.warnings | length > 0 else '' }},
+          answer yes or run again with --apply.
       when: ansible_check_mode
 
     - name: Halt for a warning unless the run was told yes
@@ -152,7 +152,7 @@
         that: install_verdict.warnings | length == 0 or autark8s_yes | default(false) | bool
         fail_msg: >-
           {{ install_verdict.warnings | join('; ') }}. Nothing was changed. To install {{ inventory_hostname }}
-          all the same, run the same command again with --yes.
+          all the same, run autark8s host install {{ inventory_hostname }} --apply, or set autark8s_yes.
         quiet: true
       when: not ansible_check_mode
 

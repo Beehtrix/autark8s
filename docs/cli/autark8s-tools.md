@@ -119,60 +119,6 @@ capacity the host file's `storage` block doesn't give shows as unknown. A line
 over 100% is overcommitted, and shows in orange on a terminal unless `NO_COLOR`
 is set. Memory or a pool over 100% fails the `host-capacity` check.
 
-### autark8s-host-luks-init
-
-```sh
-autark8s-host-luks-init
-```
-
-Gives every host in `topology/hosts/` that has no `luks_passphrase` a random one,
-in `ansible/inventory/host_vars/<host>.sops.yaml`, encrypted by the rules in
-`.sops.yaml`. It never replaces a passphrase: one can't be recovered once lost.
-Plain text goes to `sops` on its standard input or as an argument, never to a file.
-
-### autark8s-ansible
-
-```sh
-autark8s-ansible <playbook> <host>... [--apply] [--yes] [-- <ansible-playbook args...>]
-```
-
-Runs the playbook `autark8s.host.<playbook>` against the named hosts, each named by its file in
-`topology/hosts/`. It is a dry run (`--check`) unless `--apply` is given. `--yes` answers a
-playbook's warning ahead of time: it reaches the playbook as the variable `autark8s_yes`, and
-a playbook that halts for a warning says so. Arguments after `--` go to `ansible-playbook` as
-they are.
-
-The hosts of one run are worked on at the same time, five at once (Ansible's forks), each task
-on every host before the next. The reboot playbook is the exception: it reboots a run's hosts one
-after another, each back and unlocked before the next goes down. Two runs at once are
-not coordinated (two installs both write `~/.ssh/known_hosts`): name every host in one run.
-
-Ansible's settings are set here, each only when the caller's environment leaves it unset, so a
-project's own `ansible/ansible.cfg` or environment can replace one:
-
-- the inventory: the tools' own, from `topology/`, beside the project's
-  `ansible/inventory/group_vars` and `host_vars`
-- the collections path: `ansible/` (a checkout of the platform holds the collection's source
-  there), then `ansible/collections/`, where `ansible-galaxy collection install -r
-  ansible/requirements.yml -p ansible/collections` puts them
-- the vars plugins: `host_group_vars` and `community.sops.sops`, which decrypts `*.sops.yaml`
-- the remote user: `root`
-- SSH pipelining: on, which keeps module arguments, such as a LUKS passphrase, off the host's disk
-
-### autark8s-unlock
-
-```sh
-autark8s-unlock <host> [-- <ssh options...>]
-```
-
-Unlocks a rebooted host's encrypted root: answers the passphrase prompt of its
-initramfs over SSH with `luks_passphrase` from the host's SOPS host vars. The
-passphrase is held in memory only, and is typed after the prompt appears: an
-initramfs that answers before it asks is waited for, up to a minute. It
-fails when the initramfs still asks for a passphrase afterwards. The host must
-answer with a key in `known_hosts`: a host with an unknown key gets no
-passphrase. Options after `--` go to `ssh` as they are.
-
 ### autark8s-prove-mirror
 
 ```sh

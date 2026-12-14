@@ -29,5 +29,5 @@
       {{ inventory_hostname }} is installed, and
       {{ 'its initramfs waits for the passphrase' if install_answers.stdout | trim == 'initramfs' else 'its system answers' }}
       with the key now in {{ install_known_hosts_file }}. Next:
-      {{ 'autark8s-unlock ' ~ inventory_hostname ~ ', then ' if install_answers.stdout | trim == 'initramfs' else '' }}autark8s-ansible
-      storage {{ inventory_hostname }} for the dry run, then autark8s-ansible host {{ inventory_hostname }} --apply.
+      {{ 'autark8s host unlock ' ~ inventory_hostname ~ ', then ' if install_answers.stdout | trim == 'initramfs' else '' }}autark8s host
+      configure {{ inventory_hostname }}, which shows its dry run, the storage plan first, before it asks.
