@@ -160,7 +160,8 @@ install_host() {
   (
     while [[ -d $state && ! -e $state/install.ended ]]; do
       [[ $(empty_password_login) != *EMPTY-PASSWORD-LOGIN* ]] || touch "$state/empty-password-accepted"
-      sleep 3
+      # sshd's PerSourcePenalties refuse the host's one address once failed logins add up to 15 s, 5 s each: each must lapse first.
+      sleep 10
     done
   ) &
   vm_say "running the install playbook"
