@@ -149,7 +149,7 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 	if err := e.checkSpec(&spec); err != nil {
 		return protocol.Server{}, err
 	}
-	if err := e.pullImage(ctx); err != nil {
+	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return protocol.Server{}, err
 	}
 	e.mu.Lock()
@@ -599,7 +599,7 @@ func (e *Engine) Server(ctx context.Context, id string) (protocol.Server, error)
 // StartServer starts a server's VM, finishing its creation first when that was cut off. A server that runs is
 // answered as it is.
 func (e *Engine) StartServer(ctx context.Context, id string) (protocol.Server, error) {
-	if err := e.pullImage(ctx); err != nil {
+	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return protocol.Server{}, err
 	}
 	e.mu.Lock()
@@ -639,7 +639,7 @@ func (e *Engine) StopServer(ctx context.Context, id string) (protocol.Server, er
 // through its QMP socket, or when that fails, by cutting its power and starting it again. A server that does not run
 // is refused.
 func (e *Engine) ResetServer(ctx context.Context, id string) (protocol.Server, error) {
-	if err := e.pullImage(ctx); err != nil {
+	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return protocol.Server{}, err
 	}
 	e.mu.Lock()

@@ -824,6 +824,7 @@ func newWorld(t *testing.T) *world {
 		Dir:        filepath.Join(w.dir, "state", "services"),
 		Free:       w.containers.free,
 		Answers:    w.containers.answers,
+		Git:        w.containers.git.dial,
 	}
 	w.netSock = filepath.Join(w.dir, "net.sock")
 	listener, err := net.Listen("unix", w.netSock)
@@ -972,11 +973,13 @@ type fakeContainers struct {
 	pulling, release chan struct{}
 	// startFailure: the answer to every start, after which systemd keeps starting the unit again.
 	startFailure error
+	// git is every Git service's Soft Serve.
+	git *fakeGit
 }
 
 func newFakeContainers() *fakeContainers {
 	return &fakeContainers{images: map[string]bool{DNSImage: true}, registry: true, units: map[string]*fakeService{},
-		taken: map[netip.AddrPort]bool{}, answering: map[netip.AddrPort]string{}}
+		taken: map[netip.AddrPort]bool{}, answering: map[netip.AddrPort]string{}, git: newFakeGit()}
 }
 
 var errNoPodman = &protocol.Error{Code: protocol.CodeUnsupported, Message: "Podman is not installed"}
@@ -1034,6 +1037,9 @@ func (c *fakeContainers) Start(_ context.Context, unit string, ct Container) err
 		return c.startFailure
 	}
 	c.units[unit] = &fakeService{state: protocol.ServiceRunning, container: ct}
+	if ct.Image == GitImage {
+		return c.git.start(unit, ct)
+	}
 	if !c.silent {
 		conf, err := os.ReadFile(filepath.Join(ct.Mounts[0].Host, "named.conf"))
 		if err != nil {
@@ -1059,6 +1065,7 @@ func listenOf(conf string) netip.AddrPort {
 func (c *fakeContainers) Stop(_ context.Context, unit string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.git.stop(unit)
 	delete(c.units, unit)
 	for at, holder := range c.answering {
 		if holder == unit {
@@ -1172,4 +1179,5 @@ func (c *fakeContainers) reboot() {
 	defer c.mu.Unlock()
 	c.units = map[string]*fakeService{}
 	c.answering = map[netip.AddrPort]string{}
+	c.git.reboot()
 }

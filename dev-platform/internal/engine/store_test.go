@@ -6,10 +6,12 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -215,5 +217,48 @@ func TestTheRecordIsTheUsersAloneWhateverTheUmask(t *testing.T) {
 		} else if info.Mode() != mode {
 			t.Errorf("%s has mode %v, want %v", path, info.Mode(), mode)
 		}
+	}
+}
+
+func TestARecordFromBeforeTheGitServiceKeepsItsDNSServicesAndZones(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "engine.db")+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	statements := append(slices.Clone(migrations[:4]),
+		"PRAGMA user_version = 4",
+		"INSERT INTO namespaces (name, network, state) VALUES ('dev', 0, 'created')",
+		"INSERT INTO services (namespace, kind, tsig_secret) VALUES ('dev', 'dns', 'c2VjcmV0')",
+		"INSERT INTO zones (zone, namespace, kind) VALUES ('dev.internal', 'dev', 'dns'), ('b.internal', 'dev', 'dns')")
+	for _, statement := range statements {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenStore(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	rec, found, err := store.service(ctx, "dev", protocol.ServiceDNS)
+	if err != nil || !found || rec.Secret != "c2VjcmV0" || !slices.Equal(rec.Zones, []string{"b.internal", "dev.internal"}) {
+		t.Fatalf("the DNS service after the migration: %+v, %t, %v", rec, found, err)
+	}
+	err = store.inTx(ctx, func(tx storeTx) error {
+		if err := tx.insertService(ctx, serviceRecord{Namespace: "dev", Kind: protocol.ServiceGit, Secret: newAdminSeed()}); err != nil {
+			return err
+		}
+		return tx.putRepository(ctx, "dev", "app", repositoryAdded)
+	})
+	if err != nil {
+		t.Fatalf("a Git service in the migrated record: %v", err)
+	}
+	if zones, err := store.zoneOwners(ctx); err != nil || zones["dev.internal"] != "dev" {
+		t.Errorf("zones: %v, %v", zones, err)
 	}
 }

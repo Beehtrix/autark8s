@@ -16,8 +16,8 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-// ServiceHost is what the engine runs a namespace's services with: their containers, their files, and the checks of
-// a DNS service's port.
+// ServiceHost is what the engine runs a namespace's services with: their containers, their files, the checks of a
+// service's port, and the commands it runs on a Git service.
 type ServiceHost struct {
 	Containers Containers
 	// Dir holds a folder for each namespace's services, with one for each kind inside.
@@ -26,12 +26,14 @@ type ServiceHost struct {
 	Free func(netip.AddrPort) error
 	// Answers waits until a DNS server answers on an address's port, and fails when none does in time.
 	Answers func(context.Context, netip.AddrPort) error
+	// Git connects to a Git service as its admin.
+	Git func(context.Context, GitServer) (GitConn, error)
 }
 
 // NewServiceHost runs services as Podman containers in units of the user's systemd session, with their files in a
 // folder of the engine's state and their containers' IDs in its runtime folder.
 func NewServiceHost(state, runtime string) ServiceHost {
-	return ServiceHost{Containers: Podman{Runtime: runtime}, Dir: filepath.Join(state, "services"), Free: portFree, Answers: dnsAnswers}
+	return ServiceHost{Containers: Podman{Runtime: runtime}, Dir: filepath.Join(state, "services"), Free: portFree, Answers: dnsAnswers, Git: dialGit}
 }
 
 func checkKind(kind protocol.ServiceKind) error {
@@ -62,13 +64,21 @@ func dnsContainer(folder string) Container {
 	}
 }
 
-// pullImage fetches the DNS service's image when the user's store lacks it. It runs without the lock.
-func (e *Engine) pullImage(ctx context.Context) error {
-	present, err := e.services.Containers.Present(ctx, DNSImage)
+// serviceImage is the image a kind of service runs.
+func serviceImage(kind protocol.ServiceKind) string {
+	if kind == protocol.ServiceGit {
+		return GitImage
+	}
+	return DNSImage
+}
+
+// pullImage fetches a service's image when the user's store lacks it. It runs without the lock.
+func (e *Engine) pullImage(ctx context.Context, image string) error {
+	present, err := e.services.Containers.Present(ctx, image)
 	if err != nil || present {
 		return err
 	}
-	return e.services.Containers.Pull(ctx, DNSImage)
+	return e.services.Containers.Pull(ctx, image)
 }
 
 // serviceUp brings a namespace's DNS service in line with its network, recording it first when it is missing: its
@@ -270,21 +280,28 @@ func (e *Engine) removeServices(ctx context.Context, name string) error {
 		return err
 	}
 	for _, rec := range records {
-		if err := e.services.Containers.Stop(ctx, serviceUnit(name, rec.Kind)); err != nil {
-			return err
-		}
-		if err := os.RemoveAll(e.services.folder(name, rec.Kind)); err != nil {
-			return err
-		}
-		if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.removeService(ctx, name, rec.Kind) }); err != nil {
+		if err := e.removeService(ctx, name, rec.Kind); err != nil {
 			return err
 		}
 	}
 	return os.RemoveAll(filepath.Join(e.services.Dir, name))
 }
 
-// StartService starts a namespace's service, making its network first when it is missing. A service that runs reads
-// its configuration again.
+// removeService stops a namespace's service and removes its files, then its record, so a removal cut off is finished
+// by the next.
+func (e *Engine) removeService(ctx context.Context, name string, kind protocol.ServiceKind) error {
+	if err := e.services.Containers.Stop(ctx, serviceUnit(name, kind)); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(e.services.folder(name, kind)); err != nil {
+		return err
+	}
+	return e.store.inTx(ctx, func(tx storeTx) error { return tx.removeService(ctx, name, kind) })
+}
+
+// StartService starts a namespace's service, recording it first when it is missing and making its network first when
+// that is missing. A DNS service that runs reads its configuration again; a Git service that runs is synced with the
+// record.
 func (e *Engine) StartService(ctx context.Context, name string, kind protocol.ServiceKind) (protocol.Service, error) {
 	if err := checkName(name); err != nil {
 		return protocol.Service{}, err
@@ -292,7 +309,10 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 	if err := checkKind(kind); err != nil {
 		return protocol.Service{}, err
 	}
-	if err := e.pullImage(ctx); err != nil {
+	if err := e.pullImage(ctx, DNSImage); err != nil {
+		return protocol.Service{}, err
+	}
+	if err := e.pullImage(ctx, serviceImage(kind)); err != nil {
 		return protocol.Service{}, err
 	}
 	e.mu.Lock()
@@ -307,7 +327,11 @@ func (e *Engine) StartService(ctx context.Context, name string, kind protocol.Se
 	if err != nil {
 		return protocol.Service{}, err
 	}
-	if err := e.serviceUp(ctx, ns, false); err != nil {
+	up := e.serviceUp
+	if kind == protocol.ServiceGit {
+		up = e.gitUp
+	}
+	if err := up(ctx, ns, false); err != nil {
 		return protocol.Service{}, err
 	}
 	return e.serviceView(ctx, name, kind, false)
@@ -326,10 +350,14 @@ func (e *Engine) StopService(ctx context.Context, name string, kind protocol.Ser
 	if err := e.services.Containers.Stop(ctx, serviceUnit(name, kind)); err != nil {
 		return protocol.Service{}, err
 	}
+	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.setServiceFailed(ctx, name, kind, false) }); err != nil {
+		return protocol.Service{}, err
+	}
 	return e.serviceView(ctx, name, kind, false)
 }
 
-// RemoveService refuses the DNS service, which goes with its namespace.
+// RemoveService removes a namespace's Git service with its repositories and keys. It refuses the DNS service, which
+// goes with its namespace. A service the namespace does not hold is removed.
 func (e *Engine) RemoveService(ctx context.Context, name string, kind protocol.ServiceKind) error {
 	if err := checkName(name); err != nil {
 		return err
@@ -337,8 +365,19 @@ func (e *Engine) RemoveService(ctx context.Context, name string, kind protocol.S
 	if err := checkKind(kind); err != nil {
 		return err
 	}
-	return fail(protocol.CodeRefused, "the %s service goes with its namespace: it is removed with autark8s-dev namespace rm %s, and stopped with autark8s-dev service stop %s --namespace %s",
-		kind, name, kind, name)
+	if kind == protocol.ServiceDNS {
+		return fail(protocol.CodeRefused, "the %s service goes with its namespace: it is removed with autark8s-dev namespace rm %s, and stopped with autark8s-dev service stop %s --namespace %s",
+			kind, name, kind, name)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if _, err := e.recorded(ctx, name); err != nil {
+		return err
+	}
+	if _, found, err := e.store.service(ctx, name, kind); err != nil || !found {
+		return err
+	}
+	return e.removeService(ctx, name, kind)
 }
 
 // Services lists every service, or one namespace's, without their secrets.
@@ -382,6 +421,9 @@ func (e *Engine) recordedService(ctx context.Context, name string, kind protocol
 	if err != nil {
 		return serviceRecord{}, err
 	}
+	if !found && kind == protocol.ServiceGit {
+		return serviceRecord{}, fail(protocol.CodeNotFound, "namespace %s has no Git service: autark8s-dev service start git --namespace %s makes it", name, name)
+	}
 	if !found {
 		return serviceRecord{}, fail(protocol.CodeNotFound, "namespace %s has no %s service yet: autark8s-dev namespace up %s makes it", name, kind, name)
 	}
@@ -408,14 +450,28 @@ func (e *Engine) serviceView(ctx context.Context, name string, kind protocol.Ser
 		State:     states[unit],
 		Unit:      unit,
 		Files:     e.services.folder(name, kind),
-		Image:     DNSImage,
-		Address:   dnsAddress(ns).String(),
-		Zones:     rec.Zones,
-		Key:       &protocol.TSIGKey{Name: name, Algorithm: protocol.TSIGAlgorithm},
+		Image:     serviceImage(kind),
 	}
 	if s.State == "" {
 		s.State = protocol.ServiceStopped
 	}
+	if rec.Failed && s.State == protocol.ServiceStopped {
+		s.State = protocol.ServiceFailed
+	}
+	if kind == protocol.ServiceGit {
+		at := gitAddress(ns)
+		s.Address = at.String()
+		hostKey, err := readGitHostKey(s.Files)
+		switch {
+		case err == nil:
+			s.KnownHosts = knownHostsLine(at, hostKey)
+		case !errors.Is(err, os.ErrNotExist):
+			return protocol.Service{}, err
+		}
+		return s, nil
+	}
+	s.Address, s.Zones = dnsAddress(ns).String(), rec.Zones
+	s.Key = &protocol.TSIGKey{Name: name, Algorithm: protocol.TSIGAlgorithm}
 	if s.Zones == nil {
 		s.Zones = []string{}
 	}
@@ -434,7 +490,7 @@ func (e *Engine) AddZone(ctx context.Context, name, zone string) ([]string, erro
 	if err := checkZone(zone); err != nil {
 		return nil, err
 	}
-	if err := e.pullImage(ctx); err != nil {
+	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return nil, err
 	}
 	e.mu.Lock()
@@ -491,7 +547,7 @@ func (e *Engine) RemoveZone(ctx context.Context, name, zone string) ([]string, e
 	if err := checkZone(zone); err != nil {
 		return nil, err
 	}
-	if err := e.pullImage(ctx); err != nil {
+	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return nil, err
 	}
 	e.mu.Lock()

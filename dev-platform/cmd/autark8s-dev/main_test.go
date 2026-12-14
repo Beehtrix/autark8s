@@ -207,6 +207,15 @@ func TestWrongUseSendsNothing(t *testing.T) {
 		{"zone", "add", "dev.internal"},
 		{"zone", "ls", "--namespace", "dev", "extra"},
 		{"zone", "rm", "--namespace", "dev"},
+		{"repo", "add", "app"},
+		{"repo", "ls", "--namespace", "dev", "extra"},
+		{"repo", "rm", "--namespace", "dev"},
+		{"git-key", "ls"},
+		{"git-key", "rm", "me"},
+		{"git-key", "add", "me", "--namespace", "dev", "--access", "read"},
+		{"git-key", "add", "me", "--namespace", "dev", "--key", "missing.pub"},
+		{"git-key", "add", "me", "--namespace", "dev", "--key", "missing.pub", "--access", "admin"},
+		{"git-key", "add", "me", "--namespace", "dev", "--key", "missing.pub", "--access", "read"},
 		{"vswitch", "ls", "extra"},
 		{"vswitch", "create", "--namespace", "dev", "--gateway", "192.0.2.1/24"},
 		{"vswitch", "create", "--namespace", "dev", "--vlan", "4000"},
@@ -561,6 +570,90 @@ func TestServiceCommandsSendTheirRequests(t *testing.T) {
 		{"DELETE", "/v1/namespaces/dev/services/dns", ""},
 	}
 	if !slices.Equal(*requests, want) {
+		t.Fatalf("sent %+v", *requests)
+	}
+}
+
+var devGit = protocol.Service{Namespace: "dev", Kind: protocol.ServiceGit, State: protocol.ServiceRunning, Image: "docker.io/charmcli/soft-serve@sha256:0000",
+	Unit: "autark8s-dev-git-dev.service", Address: "198.51.100.1:2222", KnownHosts: "[198.51.100.1]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB"}
+
+func TestServiceShowOfGitPrintsItsKnownHostsLine(t *testing.T) {
+	fakeEngine(t, answer(devGit))
+	status, stdout, stderr := cli("service", "show", "git", "--namespace", "dev")
+	if status != 0 {
+		t.Fatalf("exit %d: %s", status, stderr)
+	}
+	for _, line := range []string{"Address:      198.51.100.1:2222", "Known hosts:  [198.51.100.1]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB"} {
+		if !strings.Contains(stdout, line) {
+			t.Errorf("lacks %q:\n%s", line, stdout)
+		}
+	}
+	if strings.Contains(stdout, "Zones") {
+		t.Errorf("a Git service shows zones:\n%s", stdout)
+	}
+}
+
+// keyFile writes a file of keys in a test's folder.
+func keyFile(t *testing.T, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "key.pub")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestRepoAndGitKeyCommandsSendTheirRequests(t *testing.T) {
+	requests := fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/git-keys") {
+			_ = json.NewEncoder(w).Encode(protocol.GitKeyList{Keys: []protocol.GitKey{{Name: "me", Key: "ssh-ed25519 AAAA", Access: protocol.GitWrite, Fingerprint: "SHA256:abc"}}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(protocol.RepositoryList{Repositories: []protocol.Repository{{Name: "app", URL: "ssh://git@198.51.100.1:2222/app.git"}}})
+	})
+	key := keyFile(t, "# mine\nssh-ed25519 AAAA me@example\n")
+	status, stdout, stderr := cli("repo", "ls", "--namespace", "dev")
+	if status != 0 || !strings.Contains(stdout, "app    ssh://git@198.51.100.1:2222/app.git") {
+		t.Errorf("repo ls: exit %d: %s%s", status, stdout, stderr)
+	}
+	status, stdout, stderr = cli("git-key", "add", "me", "--namespace", "dev", "--key", key, "--access", "write")
+	if status != 0 || !strings.Contains(stdout, "me     write    SHA256:abc") {
+		t.Errorf("git-key add: exit %d: %s%s", status, stdout, stderr)
+	}
+	for _, args := range [][]string{
+		{"repo", "add", "app", "--namespace", "dev"},
+		{"repo", "rm", "app", "--namespace", "dev"},
+		{"git-key", "ls", "--namespace", "dev"},
+		{"git-key", "rm", "me", "--namespace", "dev"},
+		{"service", "rm", "git", "--namespace", "dev"},
+	} {
+		if status, _, stderr := cli(args...); status != 0 {
+			t.Errorf("%v: exit %d: %s", args, status, stderr)
+		}
+	}
+	want := []sent{
+		{"GET", "/v1/namespaces/dev/repositories", ""},
+		{"PUT", "/v1/namespaces/dev/git-keys/me", `{"key":"ssh-ed25519 AAAA me@example","access":"write"}`},
+		{"PUT", "/v1/namespaces/dev/repositories/app", ""},
+		{"DELETE", "/v1/namespaces/dev/repositories/app", ""},
+		{"GET", "/v1/namespaces/dev/git-keys", ""},
+		{"DELETE", "/v1/namespaces/dev/git-keys/me", ""},
+		{"DELETE", "/v1/namespaces/dev/services/git", ""},
+	}
+	if !slices.Equal(*requests, want) {
+		t.Fatalf("sent %+v", *requests)
+	}
+}
+
+func TestGitKeyAddRefusesAPrivateKeyOrTwoKeysAndSendsNothing(t *testing.T) {
+	requests := fakeEngine(t, answer(protocol.GitKeyList{}))
+	for _, text := range []string{"-----BEGIN OPENSSH PRIVATE KEY" + "-----\n", "ssh-ed25519 AAAA a\nssh-ed25519 BBBB b\n", "# nothing\n"} {
+		status, _, stderr := cli("git-key", "add", "me", "--namespace", "dev", "--key", keyFile(t, text), "--access", "read")
+		if status != 2 {
+			t.Errorf("%q: exit %d: %s", text, status, stderr)
+		}
+	}
+	if len(*requests) != 0 {
 		t.Fatalf("sent %+v", *requests)
 	}
 }

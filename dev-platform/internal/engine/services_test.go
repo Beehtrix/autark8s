@@ -364,7 +364,7 @@ func TestTheDNSServiceStopsStartsAndGoesWithItsNamespace(t *testing.T) {
 	if code(err) != protocol.CodeRefused || !strings.Contains(err.Error(), "autark8s-dev namespace rm dev") {
 		t.Fatalf("a removal of the DNS service: %v", err)
 	}
-	if _, err := w.client.StartService(ctxTests, "dev", "git"); code(err) != protocol.CodeInvalid {
+	if _, err := w.client.StartService(ctxTests, "dev", "ftp"); code(err) != protocol.CodeInvalid {
 		t.Errorf("a kind that does not exist: %v", err)
 	}
 	if err := w.client.RemoveNamespace(ctxTests, "dev"); err != nil {

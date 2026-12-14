@@ -170,7 +170,7 @@ func (c *EngineClient) Service(ctx context.Context, namespace string, kind Servi
 	return out, c.socket.do(ctx, http.MethodGet, ServicePath(namespace, kind), nil, &out)
 }
 
-// RemoveService asks to remove a service; the DNS service is refused, since it goes with its namespace.
+// RemoveService removes a service with its files; the DNS service is refused, since it goes with its namespace.
 func (c *EngineClient) RemoveService(ctx context.Context, namespace string, kind ServiceKind) error {
 	return c.socket.do(ctx, http.MethodDelete, ServicePath(namespace, kind), nil, nil)
 }
@@ -191,4 +191,40 @@ func (c *EngineClient) RemoveZone(ctx context.Context, namespace, zone string) (
 func (c *EngineClient) Zones(ctx context.Context, namespace string) ([]string, error) {
 	var out ZoneList
 	return out.Zones, c.socket.do(ctx, http.MethodGet, ZonesPath(namespace), nil, &out)
+}
+
+// Repositories lists the repositories of a namespace's Git service.
+func (c *EngineClient) Repositories(ctx context.Context, namespace string) ([]Repository, error) {
+	var out RepositoryList
+	return out.Repositories, c.socket.do(ctx, http.MethodGet, RepositoriesPath(namespace), nil, &out)
+}
+
+// AddRepository adds a repository to a namespace's Git service, and answers the namespace's repositories.
+func (c *EngineClient) AddRepository(ctx context.Context, namespace, name string) ([]Repository, error) {
+	var out RepositoryList
+	return out.Repositories, c.socket.do(ctx, http.MethodPut, RepositoryPath(namespace, name), nil, &out)
+}
+
+// RemoveRepository removes a repository and its history, and answers the namespace's repositories.
+func (c *EngineClient) RemoveRepository(ctx context.Context, namespace, name string) ([]Repository, error) {
+	var out RepositoryList
+	return out.Repositories, c.socket.do(ctx, http.MethodDelete, RepositoryPath(namespace, name), nil, &out)
+}
+
+// GitKeys lists the keys of a namespace's Git service.
+func (c *EngineClient) GitKeys(ctx context.Context, namespace string) ([]GitKey, error) {
+	var out GitKeyList
+	return out.Keys, c.socket.do(ctx, http.MethodGet, GitKeysPath(namespace), nil, &out)
+}
+
+// AddGitKey registers a key with a namespace's Git service, and answers the namespace's keys.
+func (c *EngineClient) AddGitKey(ctx context.Context, namespace, name string, spec GitKeySpec) ([]GitKey, error) {
+	var out GitKeyList
+	return out.Keys, c.socket.do(ctx, http.MethodPut, GitKeyPath(namespace, name), spec, &out)
+}
+
+// RemoveGitKey removes a key from a namespace's Git service, and answers the namespace's keys.
+func (c *EngineClient) RemoveGitKey(ctx context.Context, namespace, name string) ([]GitKey, error) {
+	var out GitKeyList
+	return out.Keys, c.socket.do(ctx, http.MethodDelete, GitKeyPath(namespace, name), nil, &out)
 }

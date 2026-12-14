@@ -26,7 +26,7 @@ import (
 	"github.com/a-h-i/autark8s/dev-platform/protocol"
 )
 
-var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone <command>\n\n" +
+var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-key <command>\n\n" +
 	"Namespaces:\n" +
 	"  namespace create <name> --gateway <address/prefix> [--gateway ...] [--json]\n" +
 	"      record a namespace and make its network\n" +
@@ -67,22 +67,42 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone <command>
 	"      detach a server from the vSwitch\n" +
 	"  vswitch rm <id> [--json]\n" +
 	"      detach the vSwitch's servers and remove it\n\n" +
-	"Services (a namespace's DNS service is made, started again and removed with it):\n" +
+	"Services (a namespace's DNS service is made, started again and removed with it; its Git service starts on demand):\n" +
 	"  service ls [--namespace <name>] [--json]\n" +
 	"      list every namespace's services, or one namespace's, without their keys\n" +
-	"  service show dns --namespace <name> [--json]\n" +
-	"      show a namespace's DNS service in full: its address, zones and TSIG key, secret included\n" +
-	"  service stop dns --namespace <name> [--json]\n" +
-	"      stop a namespace's DNS service\n" +
-	"  service start dns --namespace <name> [--json]\n" +
-	"      start a namespace's DNS service again, making its network first when it is missing\n\n" +
+	"  service show dns|git --namespace <name> [--json]\n" +
+	"      show a namespace's service in full: for DNS its address, zones and TSIG key, secret included; for Git its\n" +
+	"      address and its known_hosts line\n" +
+	"  service stop dns|git --namespace <name> [--json]\n" +
+	"      stop a namespace's service\n" +
+	"  service start dns|git --namespace <name> [--json]\n" +
+	"      start a namespace's service, making its network first when it is missing; the first start of git makes it\n" +
+	"  service rm git --namespace <name> [--json]\n" +
+	"      remove a namespace's Git service with its repositories and keys\n\n" +
 	"Zones:\n" +
 	"  zone add <name> --namespace <name> [--json]\n" +
 	"      add a zone, a name ending in .internal, to a namespace's DNS service; the workstation resolves it there\n" +
 	"  zone ls --namespace <name> [--json]\n" +
 	"      list a namespace's zones\n" +
 	"  zone rm <name> --namespace <name> [--json]\n" +
-	"      remove a zone and every record in it\n"
+	"      remove a zone and every record in it\n\n" +
+	"Repositories of a namespace's Git service:\n" +
+	"  repo add <name> --namespace <name> [--json]\n" +
+	"      add a repository, pushed to and cloned from at ssh://git@<gateway>:" + fmt.Sprint(gitPort) + "/<name>.git\n" +
+	"  repo ls --namespace <name> [--json]\n" +
+	"      list a namespace's repositories\n" +
+	"  repo rm <name> --namespace <name> [--json]\n" +
+	"      remove a repository and its history\n\n" +
+	"Keys of a namespace's Git service, each for every repository of the namespace:\n" +
+	"  git-key add <name> --namespace <name> --key <public key file> --access read|write [--json]\n" +
+	"      register a public key: read clones, write also pushes\n" +
+	"  git-key ls --namespace <name> [--json]\n" +
+	"      list a namespace's Git keys\n" +
+	"  git-key rm <name> --namespace <name> [--json]\n" +
+	"      remove a Git key\n"
+
+// gitPort is the port of every Git service, in the usage.
+const gitPort = 2222
 
 // vlanRange is the VLAN IDs a vSwitch may have, in words.
 var vlanRange = fmt.Sprintf("%d to %d", protocol.MinVLAN, protocol.MaxVLAN)
@@ -127,7 +147,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage)
 		return 0
 	}
-	if len(args) < 2 || !slices.Contains([]string{"namespace", "server", "vswitch", "service", "zone"}, args[0]) {
+	if len(args) < 2 || !slices.Contains([]string{"namespace", "server", "vswitch", "service", "zone", "repo", "git-key"}, args[0]) {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
@@ -146,6 +166,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		send = serviceCommand(command, flags)
 	case "zone":
 		send = zoneCommand(command, flags)
+	case "repo":
+		send = repoCommand(command, flags)
+	case "git-key":
+		send = gitKeyCommand(command, flags)
 	default:
 		send = vswitchCommand(command, flags)
 	}
@@ -397,6 +421,87 @@ func zoneCommand(command string, flags *flag.FlagSet) request {
 		}
 		return func(w io.Writer, asJSON bool) error { return showZones(w, asJSON, zones) }, err
 	}
+}
+
+// repoCommand declares a repository command's flags, and returns what sends its request.
+func repoCommand(command string, flags *flag.FlagSet) request {
+	var namespace string
+	flags.StringVar(&namespace, "namespace", "", "the namespace whose Git service holds the repository")
+	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
+		var repositories []protocol.Repository
+		var err error
+		switch {
+		case namespace == "" && slices.Contains([]string{"add", "ls", "rm"}, command):
+			return nil, wrongUse("repo %s needs --namespace", command)
+		case command == "ls" && len(names) == 0:
+			repositories, err = client.Repositories(ctx, namespace)
+		case command == "add" && len(names) == 1:
+			repositories, err = client.AddRepository(ctx, namespace, names[0])
+		case command == "rm" && len(names) == 1:
+			repositories, err = client.RemoveRepository(ctx, namespace, names[0])
+		default:
+			return nil, errUsage
+		}
+		return func(w io.Writer, asJSON bool) error { return showRepositories(w, asJSON, repositories) }, err
+	}
+}
+
+// gitKeyCommand declares a Git key command's flags, and returns what sends its request.
+func gitKeyCommand(command string, flags *flag.FlagSet) request {
+	var namespace, keyFile, access string
+	flags.StringVar(&namespace, "namespace", "", "the namespace whose Git service holds the key")
+	if command == "add" {
+		flags.StringVar(&keyFile, "key", "", "a file of one public key")
+		flags.StringVar(&access, "access", "", "read or write")
+	}
+	return func(ctx context.Context, client *protocol.EngineClient, names []string) (reply, error) {
+		var keys []protocol.GitKey
+		var err error
+		switch {
+		case namespace == "" && slices.Contains([]string{"add", "ls", "rm"}, command):
+			return nil, wrongUse("git-key %s needs --namespace", command)
+		case command == "ls" && len(names) == 0:
+			keys, err = client.GitKeys(ctx, namespace)
+		case command == "add" && len(names) == 1:
+			spec, specErr := gitKeySpec(keyFile, access)
+			if specErr != nil {
+				return nil, specErr
+			}
+			keys, err = client.AddGitKey(ctx, namespace, names[0], spec)
+		case command == "rm" && len(names) == 1:
+			keys, err = client.RemoveGitKey(ctx, namespace, names[0])
+		default:
+			return nil, errUsage
+		}
+		return func(w io.Writer, asJSON bool) error { return showGitKeys(w, asJSON, keys) }, err
+	}
+}
+
+// gitKeySpec reads a key file of one public key, and checks the access.
+func gitKeySpec(keyFile, access string) (protocol.GitKeySpec, error) {
+	switch {
+	case keyFile == "":
+		return protocol.GitKeySpec{}, wrongUse("git-key add needs --key, a file of one public key, such as ~/.ssh/id_ed25519.pub")
+	case access != string(protocol.GitRead) && access != string(protocol.GitWrite):
+		return protocol.GitKeySpec{}, wrongUse("git-key add needs --access read or --access write")
+	}
+	raw, err := os.ReadFile(keyFile)
+	if err != nil {
+		return protocol.GitKeySpec{}, wrongUse("the key file: %v", err)
+	}
+	if strings.Contains(string(raw), "PRIVATE KEY") {
+		return protocol.GitKeySpec{}, wrongUse("%s is a private key: give its public key, such as %s.pub", keyFile, keyFile)
+	}
+	var keys []string
+	for line := range strings.Lines(string(raw)) {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			keys = append(keys, line)
+		}
+	}
+	if len(keys) != 1 {
+		return protocol.GitKeySpec{}, wrongUse("%s holds %d keys: give a file of one", keyFile, len(keys))
+	}
+	return protocol.GitKeySpec{Key: keys[0], Access: protocol.GitAccess(access)}, nil
 }
 
 // completeSpec checks that a create names what it needs, and reads its image's absolute path and its key files.
@@ -660,7 +765,12 @@ func showService(w io.Writer, asJSON bool, s protocol.Service) error {
 	row("Service", "%s", s.Kind)
 	row("Status", "%s", s.State)
 	row("Address", "%s", s.Address)
-	row("Zones", "%s", orNone(strings.Join(s.Zones, ", ")))
+	if s.Kind == protocol.ServiceDNS {
+		row("Zones", "%s", orNone(strings.Join(s.Zones, ", ")))
+	}
+	if s.KnownHosts != "" {
+		row("Known hosts", "%s", s.KnownHosts)
+	}
 	if s.Key != nil {
 		row("Key name", "%s", s.Key.Name)
 		row("Algorithm", "%s", s.Key.Algorithm)
@@ -688,6 +798,38 @@ func showZones(w io.Writer, asJSON bool, zones []string) error {
 		}
 	}
 	return nil
+}
+
+// showRepositories writes the repositories as JSON, or as a table of their names and URLs.
+func showRepositories(w io.Writer, asJSON bool, repositories []protocol.Repository) error {
+	if repositories == nil {
+		repositories = []protocol.Repository{}
+	}
+	if asJSON {
+		return printJSON(w, protocol.RepositoryList{Repositories: repositories})
+	}
+	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(table, "NAME\tURL")
+	for _, r := range repositories {
+		fmt.Fprintf(table, "%s\t%s\n", r.Name, r.URL)
+	}
+	return table.Flush()
+}
+
+// showGitKeys writes the keys as JSON, or as a table of their names, access and fingerprints.
+func showGitKeys(w io.Writer, asJSON bool, keys []protocol.GitKey) error {
+	if keys == nil {
+		keys = []protocol.GitKey{}
+	}
+	if asJSON {
+		return printJSON(w, protocol.GitKeyList{Keys: keys})
+	}
+	table := tabwriter.NewWriter(w, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(table, "NAME\tACCESS\tFINGERPRINT")
+	for _, k := range keys {
+		fmt.Fprintf(table, "%s\t%s\t%s\n", k.Name, k.Access, k.Fingerprint)
+	}
+	return table.Flush()
 }
 
 // showVSwitches writes the answer as JSON, or the vSwitches as a table.

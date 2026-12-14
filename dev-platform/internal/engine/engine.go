@@ -99,7 +99,7 @@ func (e *Engine) Create(ctx context.Context, name string, spec protocol.Namespac
 	if err := checkGateways(spec.Gateways); err != nil {
 		return protocol.Namespace{}, err
 	}
-	if err := e.pullImage(ctx); err != nil {
+	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return protocol.Namespace{}, err
 	}
 	e.mu.Lock()
@@ -160,7 +160,7 @@ func (e *Engine) MakeNetwork(ctx context.Context, name string) (protocol.Namespa
 	if err := checkName(name); err != nil {
 		return protocol.Namespace{}, err
 	}
-	if err := e.pullImage(ctx); err != nil {
+	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return protocol.Namespace{}, err
 	}
 	e.mu.Lock()
@@ -280,6 +280,9 @@ func (e *Engine) makeNetwork(ctx context.Context, ns namespaceRecord) (protocol.
 			}
 			if err := e.serviceUp(ctx, ns, before != BridgeMine); err != nil {
 				return protocol.Namespace{}, &serviceNotStarted{err}
+			}
+			if err := e.gitUpWhenRecorded(ctx, ns, before != BridgeMine); err != nil {
+				return protocol.Namespace{}, err
 			}
 			return e.view(ns)
 		case bridge == BridgeOther:

@@ -40,7 +40,7 @@ func (e *Engine) CreateVSwitch(ctx context.Context, spec protocol.ProviderVSwitc
 	if err := checkVSwitchSpec(spec); err != nil {
 		return protocol.ProviderVSwitch{}, err
 	}
-	if err := e.pullImage(ctx); err != nil {
+	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return protocol.ProviderVSwitch{}, err
 	}
 	e.mu.Lock()
@@ -185,7 +185,7 @@ func (e *Engine) RemoveVSwitch(ctx context.Context, id string) error {
 	if err := checkVSwitchID(id); err != nil {
 		return err
 	}
-	if err := e.pullImage(ctx); err != nil {
+	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return err
 	}
 	e.mu.Lock()

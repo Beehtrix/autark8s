@@ -35,10 +35,12 @@ type Containers interface {
 }
 
 // Container is what a service's container runs: an image of the user's store, folders of the workstation mounted in
-// it, and its command, its entry point first.
+// it, its environment, and its command, its entry point first. The environment carries no secret: Podman and systemd
+// show it.
 type Container struct {
 	Image   string
 	Mounts  []Mount
+	Env     []string
 	Command []string
 }
 
@@ -68,6 +70,9 @@ func containerOptions(c Container) []string {
 			options = "ro,Z"
 		}
 		args = append(args, "--volume="+m.Host+":"+m.Path+":"+options)
+	}
+	for _, variable := range c.Env {
+		args = append(args, "--env="+variable)
 	}
 	return append(args, "--entrypoint="+c.Command[0], c.Image)
 }

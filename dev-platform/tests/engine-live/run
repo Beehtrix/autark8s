@@ -90,6 +90,29 @@
 # - after both namespaces are removed: no DNS unit or container, no services' folder, no DNS redirect table, no domain
 #   routed in systemd-resolved; the image is kept
 #
+# A namespace's Git service starts on demand, and the run checks it in both namespaces, with keys it makes itself:
+#
+# - a new namespace has no Git service; `service start git` starts one, which listens only on port 2222 of the
+#   namespace's gateway
+# - from its first start a key not registered, and no key, get nothing: no repository list, no clone
+# - a write key pushes and clones; a read key clones and its push is refused; a key not registered and no key get
+#   nothing; every clone checks the host key against the line `service show git` prints, which ssh-keyscan agrees with
+# - a key applies to a repository added after it; a key removed no longer clones; a repository removed is gone
+# - the service stopped and started, in a new container, keeps its host key, repositories and keys
+# - the other namespace's repositories and keys are apart: neither namespace's key reads the other's repository
+# - `service rm git` removes its unit, container and files; started again it has no repository and a new host key;
+#   removing the namespace removes it
+# - its network removed behind the engine and made again, the service is started again and still serves its repository
+# - a server of the namespace clones a repository through its gateway, with a key registered for it
+# - a read key that pushed a new repository is removed, and refused; the service then stops and starts
+# - a key that renamed its own user is removed, and refused
+# - a write key raises a read key to write, and the next sync sets it back; a write key makes a repository the engine
+#   made public, and the next sync keeps it listed, makes it private again and sets the levels back
+# - `repo add` of a name a key pushed is refused
+# - with the Git service failing to come up, its image removed, a server of the namespace still starts and the
+#   service is listed as failed
+# - after both namespaces are removed: no Git unit, container or files; the image is kept
+#
 # Then it removes what it made: its namespaces and their servers, the engine's units and binary, the record when it
 # made it, the network daemon, and the group, or your membership of it, if it added them.
 #
@@ -135,6 +158,9 @@ key=$state/id_ed25519
 made_servers=()
 dns_image=$(sed -n 's/^const DNSImage = "\(.*\)"$/\1/p' "$module/internal/engine/dns.go")
 dns_port=$(sed -n 's/^const DNSPort = \([0-9]*\)$/\1/p' "$module/internal/engine/dns.go")
+git_image=$(sed -n 's/^const GitImage = "\(.*\)"$/\1/p' "$module/internal/engine/git.go")
+git_port=$(sed -n 's/^const GitPort = \([0-9]*\)$/\1/p' "$module/internal/engine/git.go")
+gitkeys=$state/git
 offline=http://127.0.0.1:9
 offline_dropin=$user_units/autark8s-dev-engined.service.d/engine-live-offline.conf
 za=$a.internal zb=$b.internal
@@ -774,7 +800,7 @@ dns_unit() {
 
 # service_is <namespace> <state>: whether the engine lists a namespace's DNS service in a state.
 service_is() {
-  cli service ls --namespace "$1" --json | jq -e --arg state "$2" '.services | length == 1 and .[0].state == $state'
+  cli service ls --namespace "$1" --json | jq -e --arg state "$2" '[.services[] | select(.kind == "dns")] | length == 1 and .[0].state == $state'
 }
 
 # dns_runs <namespace>: whether a namespace's DNS service is listed running, and its unit and container run.
@@ -902,6 +928,152 @@ dns_tables() {
   sudo nft list tables | grep -o 'autark8s_dev_[0-9]*_dns' || true
 }
 
+# git_unit <namespace>: the unit of a namespace's Git service.
+git_unit() {
+  echo "autark8s-dev-git-$1.service"
+}
+
+# git_runs <namespace>: whether a namespace's Git service is listed running, and its unit and container run.
+git_runs() {
+  cli service show git --namespace "$1" --json | jq -e '.state == "running"' || return 1
+  systemctl --user is-active "$(git_unit "$1")" || return 1
+  podman container exists "autark8s-dev-git-$1"
+}
+
+# git_gone <namespace>: whether nothing of a namespace's Git service is left: its unit, container or files.
+git_gone() {
+  [[ -z $(systemctl --user list-units --all --no-legend "$(git_unit "$1")") ]] || return 1
+  ! podman container exists "autark8s-dev-git-$1" || return 1
+  [[ ! -e $record/services/$1/git ]]
+}
+
+# no_git_listed <namespace>: whether the engine lists no Git service for a namespace.
+no_git_listed() {
+  cli service ls --namespace "$1" --json | jq -e '[.services[] | select(.kind == "git")] | length == 0'
+}
+
+# git_listens_only <gateway>: whether the Git service's process listens on the gateway's Git port and on no other
+# port of that address or of every address.
+git_listens_only() {
+  local out others
+  out=$(ss -Hltnp | grep '"soft"') || return 1
+  echo "$out"
+  grep -q " $1:$git_port " <<<"$out" || return 1
+  others=$(awk '{ print $4 }' <<<"$out" | grep -v ":$git_port\$")
+  [[ -z $others ]]
+}
+
+# prints <text> <CLI arguments...>: whether the CLI succeeds, printing the text.
+prints() {
+  local text=$1 out
+  shift
+  out=$(cli "$@") || return 1
+  echo "$out"
+  [[ $out == *"$text"* ]]
+}
+
+# known_hosts <namespace>: writes the known_hosts line `service show git` prints to a file of the run's, and prints
+# its path.
+known_hosts() {
+  local file=$gitkeys/known_hosts-$1
+  cli service show git --namespace "$1" --json | jq -er .known_hosts >"$file" || return 1
+  echo "$file"
+}
+
+# keyscan_agrees <namespace> <gateway>: whether the host key the service shows is the line `service show git` prints.
+keyscan_agrees() {
+  local scanned printed
+  scanned=$(ssh-keyscan -p "$git_port" -t ed25519 "$2" 2>/dev/null | grep -v '^#') || return 1
+  printed=$(cat "$(known_hosts "$1")") || return 1
+  echo "scanned: $scanned"
+  echo "printed: $printed"
+  [[ -n $scanned && $scanned == "$printed" ]]
+}
+
+# git_as <key|none> <namespace> <git args...>: git with only the key, or with no key, checking the host key against
+# the namespace's known_hosts line.
+git_as() {
+  local key=$1 hosts auth
+  hosts=$(known_hosts "$2") || return 1
+  shift 2
+  if [[ $key == none ]]; then
+    auth="-o PubkeyAuthentication=no -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no"
+  else
+    auth="-i $gitkeys/$key -o IdentitiesOnly=yes"
+  fi
+  GIT_SSH_COMMAND="ssh -F /dev/null $auth -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hosts -o GlobalKnownHostsFile=/dev/null" \
+    git -c user.name=engine-live -c user.email=engine-live@example.invalid "$@"
+}
+
+# repo_url <gateway> <repository>: where a repository of the namespace with that gateway is.
+repo_url() {
+  echo "ssh://git@$1:$git_port/$2.git"
+}
+
+# pushes <key> <namespace> <gateway> <repository>: whether the key pushes a new commit to the repository's main; it
+# prints the commit and keeps it in $gitkeys/last-commit.
+pushes() {
+  local work
+  work=$(mktemp -d "$gitkeys/work.XXXXXX") || return 1
+  git_as "$1" "$2" clone --quiet "$(repo_url "$3" "$4")" "$work/repo" || return 1
+  git -C "$work/repo" checkout --quiet -B main || return 1
+  echo "$RANDOM$RANDOM" >"$work/repo/file" && git -C "$work/repo" add file || return 1
+  git_as "$1" "$2" -C "$work/repo" commit --quiet -m "engine-live $1" || return 1
+  git_as "$1" "$2" -C "$work/repo" push --quiet origin main || return 1
+  git -C "$work/repo" rev-parse HEAD | tee "$gitkeys/last-commit"
+}
+
+# pushes_new <key> <namespace> <gateway> <repository>: whether the key pushes a commit to a repository that does not
+# exist, which makes it.
+pushes_new() {
+  local work
+  work=$(mktemp -d "$gitkeys/work.XXXXXX") || return 1
+  git init --quiet -b main "$work/repo" || return 1
+  echo "$RANDOM$RANDOM" >"$work/repo/file" && git -C "$work/repo" add file || return 1
+  git_as "$1" "$2" -C "$work/repo" commit --quiet -m "engine-live $1" || return 1
+  git_as "$1" "$2" -C "$work/repo" push --quiet "$(repo_url "$3" "$4")" main
+}
+
+# soft_as <key> <namespace> <gateway> <command...>: whether Soft Serve runs one of its commands for the key.
+soft_as() {
+  local key=$1 gateway=$3 hosts
+  hosts=$(known_hosts "$2") || return 1
+  shift 3 || return 1
+  ssh -F /dev/null -i "$gitkeys/$key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 \
+    -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" -o GlobalKnownHostsFile=/dev/null -p "$git_port" "$gateway" "$@"
+}
+
+# clones <key|none> <namespace> <gateway> <repository> <commit>: whether the key clones the repository, at the commit.
+clones() {
+  local work
+  work=$(mktemp -d "$gitkeys/work.XXXXXX") || return 1
+  git_as "$1" "$2" clone --quiet --branch main "$(repo_url "$3" "$4")" "$work/repo" || return 1
+  [[ $(git -C "$work/repo" rev-parse HEAD) == "$5" ]]
+}
+
+# lists_nothing <key|none> <gateway>: whether Soft Serve lists no repository to the key, or refuses it.
+lists_nothing() {
+  local out auth
+  if [[ $1 == none ]]; then
+    auth=(-o PubkeyAuthentication=no -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no)
+  else
+    auth=(-i "$gitkeys/$1" -o IdentitiesOnly=yes)
+  fi
+  out=$(ssh -F /dev/null "${auth[@]}" -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no \
+    -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -p "$git_port" "$2" repo list --all 2>&1)
+  echo "$out"
+  [[ -z $out || $out == *"denied"* || $out == *"not authorized"* ]]
+}
+
+# server_clones <server address> <gateway> <repository> <commit>: whether a server clones the repository through its
+# gateway with the key server-key, at the commit; git is installed on it first when it lacks it.
+server_clones() {
+  on "$1" "command -v git >/dev/null || { apt-get -qq update && DEBIAN_FRONTEND=noninteractive apt-get -qq install -y git >/dev/null; }" || return 1
+  on "$1" "umask 077 && cat >/root/git-key" <"$gitkeys/server-key" || return 1
+  on "$1" "cat >/root/git-known-hosts" <"$(known_hosts "$b")" || return 1
+  on "$1" "rm -rf /root/clone && GIT_SSH_COMMAND='ssh -i /root/git-key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/root/git-known-hosts' git clone --quiet --branch main $(repo_url "$2" "$3") /root/clone && test \$(git -C /root/clone rev-parse HEAD) = $4"
+}
+
 # registry_unreachable: whether a pull with the engine's proxy fails, so the engine cannot reach the registry.
 registry_unreachable() {
   ! HTTPS_PROXY=$offline HTTP_PROXY=$offline podman pull --quiet "${dns_image%@*}:latest"
@@ -938,6 +1110,13 @@ left_behind() {
   for id in $(podman ps -a --format '{{.Names}}' --filter name='^autark8s-dev-dns-' 2>/dev/null); do
     echo "the DNS container $id: podman rm --force $id"
   done
+  for id in $(systemctl --user list-units --all --no-legend --plain 'autark8s-dev-git-*' | awk '{ print $1 }'); do
+    echo "the Git service $id: systemctl --user stop $id"
+  done
+  for id in $(podman ps -a --format '{{.Names}}' --filter name='^autark8s-dev-git-' 2>/dev/null); do
+    echo "the Git container $id: podman rm --force $id"
+  done
+  if [[ -e $gitkeys ]]; then echo "the run's Git keys and clones $gitkeys: rm -r $gitkeys"; fi
   for id in $(dns_tables); do
     echo "the DNS redirect table $id: sudo nft delete table ip $id"
   done
@@ -981,6 +1160,7 @@ cleanup() {
     fi
   done
   rm -f "$key" "$key.pub" "$state/known_hosts" "$state/$a.tsig" "$state/$b.tsig"
+  rm -rf "$gitkeys"
   if [[ -n $(networks_left) ]]; then
     say "networks of yours are left, so the network daemon and the engine stay installed"
   else
@@ -999,7 +1179,7 @@ cleanup() {
 }
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
-for tool in go curl jq sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen sha512sum python3 podman nsupdate resolvectl dig; do
+for tool in go curl jq sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen ssh-keyscan sha512sum python3 podman nsupdate resolvectl dig git ss; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 [[ -n ${XDG_RUNTIME_DIR:-} ]] || die "XDG_RUNTIME_DIR is not set: run it in your login session"
@@ -1047,8 +1227,16 @@ if ! podman image exists "$dns_image"; then
   say "pulling the DNS service's image $dns_image"
   podman pull --quiet "$dns_image" >/dev/null || die "the DNS service's image could not be pulled"
 fi
+if ! podman image exists "$git_image"; then
+  say "pulling the Git service's image $git_image"
+  podman pull --quiet "$git_image" >/dev/null || die "the Git service's image could not be pulled"
+fi
 rm -f "$key" "$key.pub" "$state/known_hosts"
 ssh-keygen -q -t ed25519 -N '' -C engine-live -f "$key" || die "ssh-keygen failed"
+rm -rf "$gitkeys" && mkdir -m 700 "$gitkeys" || die "$gitkeys could not be made"
+for name in writer reader stranger other server-key pusher renamer; do
+  ssh-keygen -q -t ed25519 -N '' -C "engine-live-$name" -f "$gitkeys/$name" || die "ssh-keygen failed"
+done
 say "building the network daemon, the engine and the CLI"
 (cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev) || die "the build failed"
 
@@ -1124,6 +1312,103 @@ check "the workstation is told unsigned.$zb does not exist, within 2 seconds" un
 check "the workstation is told other.$zb does not exist, within 2 seconds" unknown_here "other.$zb"
 gate "the DNS services"
 
+say "the namespaces' Git services, started on demand"
+ga=${a_gateway%/*} gb=${b_gateway%/*}
+check "$a has no Git service yet" no_git_listed "$a"
+check "and no Git unit, container or files" git_gone "$a"
+check "start $a's Git service" cli service start git --namespace "$a"
+check "it runs" git_runs "$a"
+check "it listens on $a's gateway, port $git_port, and on no other port" git_listens_only "$ga"
+check "a key not registered gets no repository list from the new service" lists_nothing stranger "$ga"
+check "no key gets no repository list" lists_nothing none "$ga"
+check "add repository app to $a" cli repo add app --namespace "$a"
+check "add it again" cli repo add app --namespace "$a"
+check "repo ls prints its URL" prints "$(repo_url "$ga" app)" repo ls --namespace "$a"
+check_not "a key not registered cannot clone it" clones stranger "$a" "$ga" app x
+check_not "no key cannot clone it" clones none "$a" "$ga" app x
+check "add the write key" cli git-key add me --namespace "$a" --key "$gitkeys/writer.pub" --access write
+check "add it again" cli git-key add me --namespace "$a" --key "$gitkeys/writer.pub" --access write
+check "add the read key" cli git-key add flux --namespace "$a" --key "$gitkeys/reader.pub" --access read
+check "the same key under another name is refused, naming the first" refused_with "as the Git key me" git-key add copy --namespace "$a" --key "$gitkeys/writer.pub" --access read
+cli git-key ls --namespace "$a" | sed 's/^/      /'
+check "service show git prints the line ssh-keyscan finds" keyscan_agrees "$a" "$ga"
+check "the write key pushes to app" pushes writer "$a" "$ga" app
+commit_a=$(cat "$gitkeys/last-commit" 2>/dev/null)
+check "the write key clones it" clones writer "$a" "$ga" app "$commit_a"
+check "the read key clones it" clones reader "$a" "$ga" app "$commit_a"
+check_not "the read key's push is refused" pushes reader "$a" "$ga" app
+check_not "a key not registered cannot clone it" clones stranger "$a" "$ga" app "$commit_a"
+check_not "no key cannot clone it" clones none "$a" "$ga" app "$commit_a"
+check "add repository infra, after the keys" cli repo add infra --namespace "$a"
+check "the write key pushes to infra" pushes writer "$a" "$ga" infra
+check "add a read key other" cli git-key add other --namespace "$a" --key "$gitkeys/other.pub" --access read
+check "it clones app" clones other "$a" "$ga" app "$commit_a"
+check "remove it" cli git-key rm other --namespace "$a"
+check_not "a removed key cannot clone app" clones other "$a" "$ga" app "$commit_a"
+check "remove repository infra" cli repo rm infra --namespace "$a"
+check_not "the write key cannot clone infra" clones writer "$a" "$ga" infra x
+hosts_a=$(cat "$(known_hosts "$a")" 2>/dev/null)
+container_a=$(podman container inspect --format '{{.Id}}' "autark8s-dev-git-$a" 2>/dev/null)
+check "stop $a's Git service" cli service stop git --namespace "$a"
+check_not "its container is gone" podman container exists "autark8s-dev-git-$a"
+check "start it" cli service start git --namespace "$a"
+check "it runs in a new container" test "$(podman container inspect --format '{{.Id}}' "autark8s-dev-git-$a" 2>/dev/null)" != "$container_a"
+check "its host key is the same" test "$(cat "$(known_hosts "$a")")" = "$hosts_a"
+check "ssh-keyscan finds it" keyscan_agrees "$a" "$ga"
+check "the read key clones app, at the commit pushed before the stop" clones reader "$a" "$ga" app "$commit_a"
+check "add a read key pusher" cli git-key add pusher --namespace "$a" --key "$gitkeys/pusher.pub" --access read
+check "the read key pusher pushes a new repository, scratch" pushes_new pusher "$a" "$ga" scratch
+check "remove the key pusher, which owns scratch" cli git-key rm pusher --namespace "$a"
+check_not "pusher cannot clone scratch" clones pusher "$a" "$ga" scratch x
+check_not "pusher cannot clone app" clones pusher "$a" "$ga" app "$commit_a"
+check "pusher gets no repository list" lists_nothing pusher "$ga"
+check "stop $a's Git service" cli service stop git --namespace "$a"
+check "start it" cli service start git --namespace "$a"
+check "it runs" git_runs "$a"
+check "add a read key renamer" cli git-key add renamer --namespace "$a" --key "$gitkeys/renamer.pub" --access read
+check "renamer renames its own Soft Serve user" soft_as renamer "$a" "$ga" set-username engine-live-renamed
+check "renamer still clones app" clones renamer "$a" "$ga" app "$commit_a"
+check "remove the key renamer" cli git-key rm renamer --namespace "$a"
+check_not "renamer cannot clone app" clones renamer "$a" "$ga" app "$commit_a"
+check "the write key takes the read key off app" soft_as writer "$a" "$ga" repo collab remove app r-flux
+check "and adds it back as read-write" soft_as writer "$a" "$ga" repo collab add app r-flux read-write
+check "the read key pushes to app until the next sync" pushes reader "$a" "$ga" app
+commit_a=$(cat "$gitkeys/last-commit" 2>/dev/null)
+check "start the running service, which syncs it" cli service start git --namespace "$a"
+check_not "the read key's push is refused again" pushes reader "$a" "$ga" app
+check "the read key still clones app" clones reader "$a" "$ga" app "$commit_a"
+check "the write key raises the read key on app again" soft_as writer "$a" "$ga" repo collab remove app r-flux
+check "to read-write" soft_as writer "$a" "$ga" repo collab add app r-flux read-write
+check "the write key makes app public" soft_as writer "$a" "$ga" repo private app false
+check "start the running service, which syncs it" cli service start git --namespace "$a"
+check "repo ls still lists app" prints "$(repo_url "$ga" app)" repo ls --namespace "$a"
+check "app is private again" test "$(soft_as writer "$a" "$ga" repo private app)" = true
+check_not "the read key's push to app is refused" pushes reader "$a" "$ga" app
+check "the read key clones app" clones reader "$a" "$ga" app "$commit_a"
+check "the write key pushes a new repository, pushed" pushes_new writer "$a" "$ga" pushed
+check "repo add of the pushed name is refused, naming the cause" refused_with "made by pushing" repo add pushed --namespace "$a"
+check_not "repo ls does not list it" prints pushed repo ls --namespace "$a"
+check "start $b's Git service" cli service start git --namespace "$b"
+check "add repository app to $b" cli repo add app --namespace "$b"
+check "add the server's key to $b, as write" cli git-key add server --namespace "$b" --key "$gitkeys/server-key.pub" --access write
+check "$b lists only its repository" test "$(cli repo ls --namespace "$b" --json | jq -c '[.repositories[].name]')" = '["app"]'
+check "$b lists only its key" test "$(cli git-key ls --namespace "$b" --json | jq -c '[.keys[].name]')" = '["server"]'
+check "the server's key pushes to $b's app" pushes server-key "$b" "$gb" app
+commit_b=$(cat "$gitkeys/last-commit" 2>/dev/null)
+check_not "$a's write key cannot clone $b's app" clones writer "$b" "$gb" app "$commit_b"
+check_not "$b's key cannot clone $a's app" clones server-key "$a" "$ga" app "$commit_a"
+cli service ls | sed 's/^/      /'
+hosts_a=$(cat "$(known_hosts "$a")" 2>/dev/null)
+check "remove $a's Git service" cli service rm git --namespace "$a"
+check "its unit, container and files are gone" git_gone "$a"
+check "its repositories are not listed" refused_with "service start git --namespace $a" repo ls --namespace "$a"
+check "start it again" cli service start git --namespace "$a"
+check "it has no repository" test "$(cli repo ls --namespace "$a" --json | jq '.repositories | length')" = 0
+check "and no key" test "$(cli git-key ls --namespace "$a" --json | jq '.keys | length')" = 0
+check "and a new host key" test "$(cat "$(known_hosts "$a")")" != "$hosts_a"
+check "$b's Git service still runs" git_runs "$b"
+gate "the Git services"
+
 say "removing $a"
 check "remove $a" cli namespace rm "$a"
 check "remove $a again" cli namespace rm "$a"
@@ -1133,7 +1418,9 @@ check "$b's bridge still holds $b_gateway" bridge_holds "$net_b" "$b_gateway"
 check "$b's firewall table is still there" sudo nft list table ip "autark8s_dev_$net_b"
 check "$b's network is made again with nothing to do" cli namespace up "$b"
 check "$a's DNS service is gone, with its files" dns_gone "$a"
+check "$a's Git service is gone, with its files" git_gone "$a"
 check "$b's DNS service still runs" dns_runs "$b"
+check "$b's Git service still runs" git_runs "$b"
 check "the workstation still resolves web.$zb" resolves "web.$zb" 203.0.113.10
 check_not "and no longer routes $za" bash -c "resolvectl domain | grep -qw '$za'"
 
@@ -1158,6 +1445,8 @@ check "$b's bridge holds $b_gateway again" bridge_holds "$(network_of "$b")" "$b
 check "$b is listed with its network" listed "$b" network_exists true
 check "$b's DNS service runs again" dns_runs "$b"
 check "the workstation resolves web.$zb again" resolves "web.$zb" 203.0.113.10
+check "$b's Git service runs again" git_runs "$b"
+check "the server's key clones $b's app again" clones server-key "$b" "$gb" app "$commit_b"
 
 say "two servers in $b, from the image"
 s1_address=203.0.113.10 s2_address=203.0.113.11 s3_address=198.51.100.10
@@ -1187,6 +1476,7 @@ check "s1 reaches the internet by name, through the gateway" on "$s1_address" ti
 check "s1 resolves web.$zb through the gateway" server_resolves "$s1_address" "web.$zb" 203.0.113.10
 check "s1 is told missing.$zb does not exist, within 3 seconds" server_unknown "$s1_address" "missing.$zb"
 check "s1's console is kept in its files" grep -q -a 'cloud-init' "$record/servers/$s1/console.log"
+check "s1 clones $b's app through its gateway, with the server's key" server_clones "$s1_address" "$gb" app "$commit_b"
 
 say "the engine stopped while the servers run"
 check "stop the engine" stop_engine
@@ -1324,10 +1614,16 @@ check "s1 is listed as stopped" server_is "$s1" stopped
 check "a reset of the stopped s1 is refused, saying to start it" refused_reset "$s1"
 check "s1 is still stopped" server_is "$s1" stopped
 check_not "s1's VM is gone" vm_runs "$s1"
+check "stop $b's Git service" cli service stop git --namespace "$b"
+check "remove the Git service's image, as a prune does, so the service fails to come up" podman rmi "$git_image"
 net_b=$(network_of "$b")
 check "the network daemon removes network $net_b" as_member curl --silent --fail --unix-socket "$socket" -X DELETE "http://autark8s-dev/v1/networks/$net_b"
 check "start s1" cli server start "$s1"
 check "start s1 again" cli server start "$s1"
+check "$b's Git service is listed as failed" test "$(cli service show git --namespace "$b" --json | jq -r .state)" = failed
+check "pull the Git service's image again" podman pull --quiet "$git_image"
+check "start $b's Git service" cli service start git --namespace "$b"
+check "it runs" git_runs "$b"
 check "$b's bridge holds $b_gateway again" bridge_holds "$(network_of "$b")" "$b_gateway"
 check "s1 answers SSH again" wait_ssh "$s1_address"
 check "the file written before the stop is there" on "$s1_address" grep -qx engine-live /root/marker
@@ -1495,6 +1791,9 @@ check "no DNS redirect table is left" test -z "$(dns_tables)"
 check "no DNS container is left" test -z "$(podman ps -a --format '{{.Names}}' --filter name='^autark8s-dev-dns-')"
 check "systemd-resolved routes no domain of theirs" test -z "$(routed_domains)"
 check "the DNS service's image is kept" podman image exists "$dns_image"
+check "$b's Git service is gone, with its files" git_gone "$b"
+check "no Git container is left" test -z "$(podman ps -a --format '{{.Names}}' --filter name='^autark8s-dev-git-')"
+check "the Git service's image is kept" podman image exists "$git_image"
 
 engine_log
 result

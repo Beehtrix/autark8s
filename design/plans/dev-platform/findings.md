@@ -246,6 +246,7 @@ Tried on the test laptop: Soft Serve v0.12.4 (`docker.io/charmcli/soft-serve`, b
 
 - **It runs as a service does.** On the host's network with only its SSH listener, by three environment switches; the image is 60.7 MB and it holds 14 to 17 MB of memory at rest. No config file is needed. Proven.
 - **A new server is open:** anyone may read, with or without a key. Two settings close it (`anon-access no-access`, `allow-keyless false`), set before a repository exists. Proven.
+- **It can start closed:** `SOFT_SERVE_ANON_ACCESS` and `SOFT_SERVE_ALLOW_KEYLESS` in its environment override those settings on every check, from the first start; the `settings` command then warns and changes nothing that applies. Proven in the build of #432.
 - **Access is per repository:** a key is a user, and a user is a collaborator of a repository as read-only or read-write. With both settings closed, a read key clones and cannot push, a write key does both, and an unregistered key or none gets nothing. Proven.
 - **A registered key, a read key too, can make a repository** and push to the one it made. It cannot change another repository, a user or a setting. No setting stops it. Proven.
 - **It is driven over SSH with an admin key,** with no terminal: `settings`, `repo create`, `user create`, `repo collab add`, `user delete`. The first admin key comes from `SOFT_SERVE_INITIAL_ADMIN_KEYS`, on the first start only. Adding what exists fails, so a caller lists first. Proven.

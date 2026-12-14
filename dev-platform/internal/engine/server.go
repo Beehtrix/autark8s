@@ -134,6 +134,34 @@ func NewHandler(e *Engine) http.Handler {
 		zones, err := e.RemoveZone(r.Context(), r.PathValue("name"), r.PathValue("zone"))
 		return protocol.ZoneList{Zones: zones}, err
 	})
+	routes.Handle("GET /v1/namespaces/{name}/repositories", func(r *http.Request) (any, error) {
+		repositories, err := e.Repositories(r.Context(), r.PathValue("name"))
+		return protocol.RepositoryList{Repositories: repositories}, err
+	})
+	routes.Handle("PUT /v1/namespaces/{name}/repositories/{repository}", func(r *http.Request) (any, error) {
+		repositories, err := e.AddRepository(r.Context(), r.PathValue("name"), r.PathValue("repository"))
+		return protocol.RepositoryList{Repositories: repositories}, err
+	})
+	routes.Handle("DELETE /v1/namespaces/{name}/repositories/{repository}", func(r *http.Request) (any, error) {
+		repositories, err := e.RemoveRepository(r.Context(), r.PathValue("name"), r.PathValue("repository"))
+		return protocol.RepositoryList{Repositories: repositories}, err
+	})
+	routes.Handle("GET /v1/namespaces/{name}/git-keys", func(r *http.Request) (any, error) {
+		keys, err := e.GitKeys(r.Context(), r.PathValue("name"))
+		return protocol.GitKeyList{Keys: keys}, err
+	})
+	routes.Handle("PUT /v1/namespaces/{name}/git-keys/{key}", func(r *http.Request) (any, error) {
+		var spec protocol.GitKeySpec
+		if err := routes.ReadBody(r, &spec); err != nil {
+			return nil, err
+		}
+		keys, err := e.AddGitKey(r.Context(), r.PathValue("name"), r.PathValue("key"), spec)
+		return protocol.GitKeyList{Keys: keys}, err
+	})
+	routes.Handle("DELETE /v1/namespaces/{name}/git-keys/{key}", func(r *http.Request) (any, error) {
+		keys, err := e.RemoveGitKey(r.Context(), r.PathValue("name"), r.PathValue("key"))
+		return protocol.GitKeyList{Keys: keys}, err
+	})
 	return routes
 }
 

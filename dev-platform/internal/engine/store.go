@@ -93,6 +93,44 @@ var migrations = []string{
 		kind      TEXT NOT NULL CHECK (kind = 'dns'),
 		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
 	) STRICT;`,
+	`CREATE TABLE zones_kept AS SELECT zone, namespace, kind FROM zones;
+	DROP TABLE zones;
+	CREATE TABLE services_next (
+		namespace TEXT NOT NULL REFERENCES namespaces (name),
+		kind      TEXT NOT NULL CHECK (kind IN ('dns', 'git')),
+		secret    TEXT NOT NULL,
+		failed    INTEGER NOT NULL DEFAULT 0 CHECK (failed IN (0, 1)),
+		PRIMARY KEY (namespace, kind)
+	) STRICT;
+	INSERT INTO services_next (namespace, kind, secret) SELECT namespace, kind, tsig_secret FROM services;
+	DROP TABLE services;
+	ALTER TABLE services_next RENAME TO services;
+	CREATE TABLE zones (
+		zone      TEXT PRIMARY KEY,
+		namespace TEXT NOT NULL,
+		kind      TEXT NOT NULL CHECK (kind = 'dns'),
+		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
+	) STRICT;
+	INSERT INTO zones (zone, namespace, kind) SELECT zone, namespace, kind FROM zones_kept;
+	DROP TABLE zones_kept;
+	CREATE TABLE repositories (
+		namespace TEXT NOT NULL,
+		kind      TEXT NOT NULL CHECK (kind = 'git'),
+		name      TEXT NOT NULL,
+		state     TEXT NOT NULL CHECK (state IN ('adding', 'added', 'removing')),
+		PRIMARY KEY (namespace, name),
+		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
+	) STRICT;
+	CREATE TABLE git_keys (
+		namespace TEXT NOT NULL,
+		kind      TEXT NOT NULL CHECK (kind = 'git'),
+		name      TEXT NOT NULL,
+		key       TEXT NOT NULL,
+		access    TEXT NOT NULL CHECK (access IN ('read', 'write')),
+		PRIMARY KEY (namespace, name),
+		UNIQUE (namespace, key),
+		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
+	) STRICT;`,
 }
 
 // Store is the engine's record, in one SQLite file, open to one engine at a time.
@@ -592,14 +630,16 @@ func (r reader) attachedTo(ctx context.Context, server string) ([]string, error)
 type serviceRecord struct {
 	Namespace string
 	Kind      protocol.ServiceKind
-	// Secret is the DNS service's TSIG secret.
+	// Secret is the DNS service's TSIG secret, or the seed of the Git service's admin key, in base64.
 	Secret string
 	Zones  []string
+	// Failed says the service did not come up the last time its namespace's network was made, or it was started.
+	Failed bool
 }
 
 // services reads every service, or one namespace's when it is named, by namespace and kind, each with its zones.
 func (r reader) services(ctx context.Context, namespace string) ([]serviceRecord, error) {
-	rows, err := r.q.QueryContext(ctx, `SELECT s.namespace, s.kind, s.tsig_secret, z.zone
+	rows, err := r.q.QueryContext(ctx, `SELECT s.namespace, s.kind, s.secret, s.failed, z.zone
 		FROM services s LEFT JOIN zones z ON z.namespace = s.namespace AND z.kind = s.kind
 		WHERE ? = '' OR s.namespace = ? ORDER BY s.namespace, s.kind, z.zone`, namespace, namespace)
 	if err != nil {
@@ -610,7 +650,7 @@ func (r reader) services(ctx context.Context, namespace string) ([]serviceRecord
 	for rows.Next() {
 		var s serviceRecord
 		var zone sql.NullString
-		if err := rows.Scan(&s.Namespace, &s.Kind, &s.Secret, &zone); err != nil {
+		if err := rows.Scan(&s.Namespace, &s.Kind, &s.Secret, &s.Failed, &zone); err != nil {
 			return nil, err
 		}
 		if n := len(records); n == 0 || records[n-1].Namespace != s.Namespace || records[n-1].Kind != s.Kind {
@@ -657,7 +697,12 @@ func (r reader) zoneOwners(ctx context.Context) (map[string]string, error) {
 }
 
 func (t storeTx) insertService(ctx context.Context, s serviceRecord) error {
-	_, err := t.tx.ExecContext(ctx, "INSERT INTO services (namespace, kind, tsig_secret) VALUES (?, ?, ?)", s.Namespace, string(s.Kind), s.Secret)
+	_, err := t.tx.ExecContext(ctx, "INSERT INTO services (namespace, kind, secret) VALUES (?, ?, ?)", s.Namespace, string(s.Kind), s.Secret)
+	return err
+}
+
+func (t storeTx) setServiceFailed(ctx context.Context, namespace string, kind protocol.ServiceKind, failed bool) error {
+	_, err := t.tx.ExecContext(ctx, "UPDATE services SET failed = ? WHERE namespace = ? AND kind = ?", failed, namespace, string(kind))
 	return err
 }
 
@@ -673,5 +718,87 @@ func (t storeTx) insertZone(ctx context.Context, namespace, zone string) error {
 
 func (t storeTx) removeZone(ctx context.Context, namespace, zone string) error {
 	_, err := t.tx.ExecContext(ctx, "DELETE FROM zones WHERE zone = ? AND namespace = ?", zone, namespace)
+	return err
+}
+
+// repositoryState is where a repository is in its life: adding until the Git service has made it, added, or removing
+// until the Git service has deleted it.
+type repositoryState string
+
+const (
+	repositoryAdding   repositoryState = "adding"
+	repositoryAdded    repositoryState = "added"
+	repositoryRemoving repositoryState = "removing"
+)
+
+// repositoryRecord is a repository of a namespace's Git service as the store holds it.
+type repositoryRecord struct {
+	Name  string
+	State repositoryState
+}
+
+// repositories reads a namespace's repositories, by name.
+func (r reader) repositories(ctx context.Context, namespace string) ([]repositoryRecord, error) {
+	rows, err := r.q.QueryContext(ctx, "SELECT name, state FROM repositories WHERE namespace = ? ORDER BY name", namespace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var records []repositoryRecord
+	for rows.Next() {
+		var rec repositoryRecord
+		if err := rows.Scan(&rec.Name, &rec.State); err != nil {
+			return nil, err
+		}
+		records = append(records, rec)
+	}
+	return records, rows.Err()
+}
+
+// putRepository records a repository in a state, added or marked as removing.
+func (t storeTx) putRepository(ctx context.Context, namespace, name string, state repositoryState) error {
+	_, err := t.tx.ExecContext(ctx, `INSERT INTO repositories (namespace, kind, name, state) VALUES (?, ?, ?, ?)
+		ON CONFLICT (namespace, name) DO UPDATE SET state = excluded.state`, namespace, string(protocol.ServiceGit), name, string(state))
+	return err
+}
+
+func (t storeTx) removeRepository(ctx context.Context, namespace, name string) error {
+	_, err := t.tx.ExecContext(ctx, "DELETE FROM repositories WHERE namespace = ? AND name = ?", namespace, name)
+	return err
+}
+
+// gitKeyRecord is a key of a namespace's Git service as the store holds it; Key is its type and base64 body.
+type gitKeyRecord struct {
+	Name   string
+	Key    string
+	Access protocol.GitAccess
+}
+
+// gitKeys reads a namespace's Git keys, by name.
+func (r reader) gitKeys(ctx context.Context, namespace string) ([]gitKeyRecord, error) {
+	rows, err := r.q.QueryContext(ctx, "SELECT name, key, access FROM git_keys WHERE namespace = ? ORDER BY name", namespace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var records []gitKeyRecord
+	for rows.Next() {
+		var rec gitKeyRecord
+		if err := rows.Scan(&rec.Name, &rec.Key, &rec.Access); err != nil {
+			return nil, err
+		}
+		records = append(records, rec)
+	}
+	return records, rows.Err()
+}
+
+func (t storeTx) insertGitKey(ctx context.Context, namespace string, k gitKeyRecord) error {
+	_, err := t.tx.ExecContext(ctx, "INSERT INTO git_keys (namespace, kind, name, key, access) VALUES (?, ?, ?, ?, ?)",
+		namespace, string(protocol.ServiceGit), k.Name, k.Key, string(k.Access))
+	return err
+}
+
+func (t storeTx) removeGitKey(ctx context.Context, namespace, name string) error {
+	_, err := t.tx.ExecContext(ctx, "DELETE FROM git_keys WHERE namespace = ? AND name = ?", namespace, name)
 	return err
 }
