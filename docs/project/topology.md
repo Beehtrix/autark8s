@@ -37,7 +37,7 @@ A cluster never takes anything from a host, nor a host from a cluster. Ansible r
 
 `observability.base_remote_url` is optional: the base URL every host and cluster sends its metrics, logs and traces to, as `https://<host>` or `https://<host>/<path>`, with no port, query or trailing slash. Without it, they send to `https://observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from `kubernetes/settings/dns-vars.yaml`: the ingest of the [Observability](../capabilities/observability.md) capability. Hosts read it from the inventory; clusters read it from `kubernetes/settings/observability-vars.yaml`, which `autark8s-render-cluster-vars` writes.
 
-`state` is optional: the S3-compatible bucket that holds every cluster's OpenTofu state, as `bucket`, `region` and `endpoint` (an `https` URL), all three together. `autark8s add cluster:tofu` writes them into a new cluster's root.
+`state.default` is optional: where a new cluster keeps its OpenTofu state when `autark8s cluster add` is given no other place. It holds one key, the backend's name: `s3`, with `bucket`, `endpoint` (an `https` URL) and `region`, all three together. `cluster add` writes it into the cluster's root, and sets it from the first cluster's `--state-s3-*` flags when the project has none.
 
 ## `hosts/<name>.yaml`: one per host
 

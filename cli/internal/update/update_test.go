@@ -21,6 +21,8 @@ import (
 	"strings"
 	"testing"
 
+	"filippo.io/age"
+
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/update"
@@ -175,21 +177,28 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 	if err := os.WriteFile(host, []byte("name: host-1\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	autark8s(t, "--project", root, "state", "set", "--bucket", "state", "--region", "region-1", "--endpoint", "https://s3.example.com")
+	for _, tool := range []string{"sops", "talosctl"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " is not installed")
+		}
+	}
+	admin, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	autark8s(t, "--project", root, "admin", "add", "ada", "--age", admin.Recipient().String())
 	modules := "oci://ghcr.io/a-h-i/autark8s/tofu?tag=" + pinned
 	if strings.Contains(tools, "/") {
 		modules = "../../../platform/tofu/modules"
 	}
 	for i, c := range clusters {
-		autark8s(t, "--project", root, "add", "cluster:topology", c, "--host", "host-1", "--api-hostname", "k8s."+c+".example.com")
-		autark8s(t, "--project", root, "add", "cluster:tofu", c, "--modules", modules)
-		main := "tofu/clusters/" + c + "/main.tf"
-		write(t, root, main, strings.ReplaceAll(read(t, root, main), "?digest="+moduleDigestOf(pinned), "?tag="+pinned))
-		k := []string{"--project", root, "add", "cluster:kubernetes", c, "--artifact", artifact, "--tag", pinned}
+		k := []string{"--project", root, "cluster", "add", c, "--host", "host-1", "--api-hostname", "k8s." + c + ".example.com", "--modules", modules, "--artifact", artifact, "--tag", pinned}
 		if i == 0 {
-			k = append(k, "--digest", digestOf(pinned))
+			k = append(k, "--digest", digestOf(pinned), "--state-s3-bucket", "state", "--state-s3-region", "region-1", "--state-s3-endpoint", "https://s3.example.com")
 		}
 		autark8s(t, k...)
+		main := "tofu/clusters/" + c + "/main.tf"
+		write(t, root, main, strings.ReplaceAll(read(t, root, main), "?digest="+moduleDigestOf(pinned), "?tag="+pinned))
 	}
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "init")
@@ -1197,8 +1206,8 @@ func TestTheUpdateToV020RenamesTheCommandsAV010ProjectCarriesAndTheNextRunChange
 		t.Fatal("the starter has no admin check task to make a v0.1.0 one from")
 	}
 	write(t, root, "mise.toml", old)
-	header := "# admins.<name>.ssh_key: a key; `autark8s admin add:ssh` sets it.\n# admins.<name>.age_key: a recipient; `autark8s admin add:age` sets it.\n# clusters.<name>.age_key: `autark8s cluster add:age` sets it.\n"
-	write(t, root, "autark8s.yaml", header+"dns: {}\n")
+	header := "# state: the S3-compatible bucket that holds every cluster's OpenTofu state; `autark8s state set` sets it.\n# admins.<name>.ssh_key: a key; `autark8s admin add:ssh` sets it.\n# admins.<name>.age_key: a recipient; `autark8s admin add:age` sets it.\n# clusters.<name>.age_key: `autark8s cluster add:age` sets it.\n"
+	write(t, root, "autark8s.yaml", header+"dns: {}\nstate:\n  bucket: example-tofu-state # ours\n  region: region-1\n  endpoint: https://s3.region-1.example.com\n")
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "a v0.1.0 project")
 	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.2.0"), Snapshots: update.Snapshots{"v0.2.0": update.Registered()["v0.2.0"]}, Apply: true}); err != nil {
@@ -1210,14 +1219,16 @@ func TestTheUpdateToV020RenamesTheCommandsAV010ProjectCarriesAndTheNextRunChange
 			t.Errorf("mise.toml lacks %s:\n%s", want, mise)
 		}
 	}
-	for _, want := range []string{"`autark8s admin add --ssh` sets it", "`autark8s admin add --age` sets it", "`autark8s cluster add:age` sets it"} {
+	for _, want := range []string{"`autark8s admin add --ssh` sets it", "`autark8s admin add --age` sets it", "`autark8s cluster add` sets it",
+		"# state.default.s3: the S3-compatible bucket a new cluster keeps its OpenTofu state in",
+		"state:\n  default:\n    s3:\n      bucket: example-tofu-state # ours\n      region: region-1\n      endpoint: https://s3.region-1.example.com\n"} {
 		if !strings.Contains(yaml, want) {
 			t.Errorf("autark8s.yaml lacks %s:\n%s", want, yaml)
 		}
 	}
-	for _, old := range []string{"check:ssh", "check:age", "add:ssh", "add:age"} {
-		if strings.Contains(mise+yaml, "admin "+old) {
-			t.Errorf("the old name admin %s is left", old)
+	for _, old := range []string{"admin check:ssh", "admin check:age", "admin add:ssh", "admin add:age", "cluster add:age", "state set"} {
+		if strings.Contains(mise+yaml, old) {
+			t.Errorf("the old name %s is left", old)
 		}
 	}
 	steps := update.Registered()["v0.2.0"].Steps

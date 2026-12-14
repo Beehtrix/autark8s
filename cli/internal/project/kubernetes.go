@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"embed"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"text/template"
@@ -81,43 +80,20 @@ func (k KubernetesFolder) files(root string) []struct {
 	}
 }
 
-// AddClusterKubernetes writes the cluster's folder under kubernetes/ into the project at root: its
-// Flux entry, the platform's release, and the three layers with the parts every cluster runs. The
-// cluster must be in the topology, and no file of the folder may exist.
-func AddClusterKubernetes(root string, k KubernetesFolder) ([]string, error) {
+// folderFiles are the cluster's folder under kubernetes/: its Flux entry, the platform's release, and the three
+// layers with the parts every cluster runs.
+func (k KubernetesFolder) folderFiles(root string) ([]file, error) {
 	if err := k.validate(); err != nil {
 		return nil, err
 	}
-	cluster, err := topology.ReadCluster(root, k.Cluster)
-	if err != nil {
-		return nil, err
-	}
-	k.ID = cluster.ID
 	dir := filepath.Join(root, "kubernetes", k.Cluster)
-	contents := map[string][]byte{}
+	var files []file
 	for _, f := range k.files(root) {
-		if _, err := os.Stat(filepath.Join(dir, f.path)); err == nil {
-			return nil, fmt.Errorf("%s: %w", filepath.Join(dir, f.path), ErrExists)
-		}
 		var out bytes.Buffer
 		if err := f.set.ExecuteTemplate(&out, f.name, k); err != nil {
 			return nil, err
 		}
-		contents[f.path] = out.Bytes()
+		files = append(files, file{filepath.Join(dir, filepath.FromSlash(f.path)), out.Bytes()})
 	}
-	var paths []string
-	for _, f := range k.files(root) {
-		path := filepath.Join(dir, filepath.FromSlash(f.path))
-		if err := writeNew(path, contents[f.path]); err != nil {
-			return paths, err
-		}
-		paths = append(paths, path)
-	}
-	// A cluster whose nodes have data disks runs TopoLVM from the start.
-	if cluster.HasDataDisks {
-		if _, err := AddComponent(root, k.Cluster, "infra:topolvm"); err != nil {
-			return paths, err
-		}
-	}
-	return paths, nil
+	return files, nil
 }

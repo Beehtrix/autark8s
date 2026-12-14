@@ -19,7 +19,7 @@ func projectWithClusters(t *testing.T) string {
 	for _, name := range []string{"a", "b"} {
 		c := goodCluster()
 		c.Name = name
-		if _, err := AddClusterTopology(root, c); err != nil {
+		if _, err := addTopology(root, c); err != nil {
 			t.Fatal(err)
 		}
 	}

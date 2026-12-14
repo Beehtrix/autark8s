@@ -123,7 +123,7 @@ group_admin() {
   fi
   check "xorriso works (OpenTofu builds config ISOs with it)" xorriso -version
   # Lists the fingerprints of GitHub's host keys: proves it runs, creates nothing.
-  check "ssh-keygen works (deploy-key-init creates keys with it)" ssh-keygen -l -f "$(tools_root)/share/known_hosts.github"
+  check "ssh-keygen works (the install playbook and autark8s-robot read keys with it)" ssh-keygen -l -f "$(tools_root)/share/known_hosts.github"
 }
 
 group_repo

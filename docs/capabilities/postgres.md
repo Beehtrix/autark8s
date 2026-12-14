@@ -46,7 +46,7 @@ autark8s labels every node with its host's name, in `topology.kubernetes.io/zone
 autark8s add component <cluster> infra:cloudnative-pg
 ```
 
-It lists the operator in the cluster's `controllers` and its monitoring in `configs`. cert-manager, which the plugin needs, and the volumes are on every cluster that `autark8s add cluster:kubernetes` made.
+It lists the operator in the cluster's `controllers` and its monitoring in `configs`. cert-manager, which the plugin needs, and the volumes are on every cluster that `autark8s cluster add` made.
 
 ## 2. Declare an app's database
 

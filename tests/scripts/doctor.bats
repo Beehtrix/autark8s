@@ -148,7 +148,7 @@ setup() {
   [ "${#lines[@]}" -eq 1 ]
 }
 
-# autark8s-deploy-key-init creates Flux's deploy key with ssh-keygen.
+# The install playbook and autark8s-robot read keys with ssh-keygen.
 @test "doctor admin reports a broken ssh-keygen" {
   printf '#!/bin/sh\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/ssh-keygen"
   chmod +x "$BATS_TEST_TMPDIR/bin/ssh-keygen"

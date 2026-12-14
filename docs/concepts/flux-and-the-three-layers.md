@@ -20,7 +20,7 @@ A component is a part of the platform that a cluster takes, such as `infra:envoy
 
 ## The deploy key
 
-Flux reads your repository with a read-only deploy key, one per cluster. `autark8s-deploy-key-init <cluster>` makes it and prints the public half, which you add to the GitHub repository as `flux-<cluster>`. The private half is in `talos/<cluster>/bootstrap.sops.yaml`, encrypted to the admins.
+Flux reads your repository with a read-only deploy key, one per cluster. `autark8s cluster add` makes it and prints the public half, which you add to the GitHub repository as `flux-<cluster>`. The private half is in `talos/<cluster>/bootstrap.sops.yaml`, encrypted to the admins.
 
 ## The bootstrap, once
 

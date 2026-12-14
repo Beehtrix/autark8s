@@ -35,21 +35,12 @@
       }
     },
     "state": {
+      "description": "Where a new cluster keeps its OpenTofu state when autark8s cluster add is given no other place",
       "type": "object",
       "additionalProperties": false,
-      "required": ["bucket", "region", "endpoint"],
       "properties": {
-        "bucket": {
-          "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
-        },
-        "region": {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9.-]*$"
-        },
-        "endpoint": {
-          "type": "string",
-          "pattern": "^https://[^/\\s\"$]+"
+        "default": {
+          "$ref": "#/$defs/stateBackend"
         }
       }
     },
@@ -91,6 +82,34 @@
     }
   },
   "$defs": {
+    "stateBackend": {
+      "description": "One state backend, named by its one key",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "s3": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["bucket", "endpoint", "region"],
+          "properties": {
+            "bucket": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+            },
+            "endpoint": {
+              "type": "string",
+              "pattern": "^https://[^/\\s\"$]+"
+            },
+            "region": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9.-]*$"
+            }
+          }
+        }
+      }
+    },
     "resolvers": {
       "type": "object",
       "additionalProperties": false,
@@ -125,7 +144,11 @@
           "cluster": { "primary": "9.9.9.9", "secondary": "149.112.112.112" }
         }
       },
-      "state": { "bucket": "example-tofu-state", "region": "region-1", "endpoint": "https://s3.region-1.example.com" },
+      "state": {
+        "default": {
+          "s3": { "bucket": "example-tofu-state", "region": "region-1", "endpoint": "https://s3.region-1.example.com" }
+        }
+      },
       "admins": {
         "example-admin": {
           "ssh_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDxDCZpDPp5gmbsAMM37S8Kdlom46Wcbnw2LEOrDjgtZ",
