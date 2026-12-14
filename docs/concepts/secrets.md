@@ -12,7 +12,7 @@ age is a small encryption tool. An age key has two halves:
 A project has two kinds:
 
 - **Each admin's,** at `~/.config/sops/age/keys.txt`. An admin can decrypt every file.
-- **Each cluster's,** made by `autark8s-cluster-key-init`. It decrypts that cluster's Kubernetes secrets and nothing else. Its private half is in the repo, encrypted to the admins, and the bootstrap gives it to the cluster's Flux.
+- **Each cluster's,** made by `autark8s cluster add`. It decrypts that cluster's Kubernetes secrets and nothing else. Its private half is in the repo, encrypted to the admins, and the bootstrap gives it to the cluster's Flux.
 
 ## SOPS and `.sops.yaml`
 
@@ -21,6 +21,7 @@ SOPS encrypts a file's values to a list of recipients, and leaves its keys reada
 - **`.sops.yaml`** holds the rules: which recipients a file is encrypted to, by its path. A cluster's Kubernetes secrets go to the admins and that cluster; `talos/`, `tofu/`, `ansible/` and `accounts/` to the admins only. A path no rule matches can't be encrypted.
 - **The CLI writes it** from `autark8s.yaml`, when `autark8s admin` or `autark8s cluster` adds a key. Never edit it by hand.
 - **A new recipient** doesn't open the files already encrypted: [adding an admin](../procedures/add-an-admin.md) re-encrypts them with `sops updatekeys`.
+- **A removed recipient** may still know every value it could read. `autark8s admin remove` re-encrypts every file without it and with a new data key (`sops rotate`), so it can't read what is written later; change each value it could read where the value comes from.
 - **A new secret** is made with `autark8s-secret-skeleton`, which writes the file encrypted with empty values. Fill it in with `sops edit`, never in an editor.
 
 ## Plain text only in memory

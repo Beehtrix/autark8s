@@ -11,33 +11,22 @@ Run every command from the repo root. Steps marked **(person)** create or decryp
 
 The cluster's file says which hosts its VMs run on, and that decides what each host is given ([hosts, clusters and nodes](../concepts/hosts-clusters-and-nodes.md)).
 
-1. **The cluster:** `autark8s add cluster:topology <cluster> --host <host> --api-hostname k8s.<cluster>.<DNS_DOMAIN>` writes `topology/clusters/<cluster>.yaml` with the next free cluster ID, each `--host` under `hosts`, and one control plane node on the first. Edit it to add the nodes ([docs/project/topology.md](../project/topology.md)).
-2. **A host the repo doesn't know:** [describe-a-host.md](../procedures/describe-a-host.md) writes its host file.
+1. **A host the repo doesn't know:** [describe-a-host.md](../procedures/describe-a-host.md) writes its host file.
+2. **The cluster (person),** with `.sops.yaml` current (`autark8s sops render --check`): `autark8s cluster add <cluster> --host <host> --api-hostname k8s.<cluster>.<DNS_DOMAIN> --dns <route53|azure-dns> …` writes every part of it in one run. `topology/clusters/<cluster>.yaml` gets the next free cluster ID, each `--host` under `hosts`, and one control plane node on the first; edit it to add the nodes ([docs/project/topology.md](../project/topology.md)). The command also writes the Kubernetes folder ([docs/project/kubernetes.md](../project/kubernetes.md#making-a-clusters-folder)), the OpenTofu root with its DNS zone and state bucket ([docs/project/opentofu.md](../project/opentofu.md#making-a-clusters-root)), and the cluster's [secrets](../../design/secrets.md): its age key and Flux deploy key in `talos/<cluster>/bootstrap.sops.yaml`, its [Talos](../concepts/talos-linux.md) secrets, and its state passphrase. It sets the cluster's age recipient in `autark8s.yaml` and gives the cluster its rule in `.sops.yaml`. The state bucket is the project's default unless the `--state-s3-*` flags name another.
 3. **A cluster on more than one host, or with a public address,** on a [vSwitch](../concepts/networks.md): [put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md).
 4. **The generated files:**
    1. `autark8s-render-cluster-vars <cluster>` writes `cluster-vars.yaml` and `lb-pools.yaml` into `kubernetes/<cluster>/`, and `kubernetes/settings/observability-vars.yaml`, the ingest every cluster sends to.
    2. `autark8s-render-storage <cluster>`. For a cluster without data disks it writes nothing, and the rest of this step is skipped. Otherwise it writes `storage-classes.yaml` and `topolvm-nodes-patch.yaml` into `kubernetes/<cluster>/controllers/topolvm/`. A refusal names the node and the disk.
-   3. Once step 5 has made the cluster's folder, `autark8s add component <cluster> infra:topolvm` lists TopoLVM and those two files in `kubernetes/<cluster>/controllers/kustomization.yaml`. The default class is a patch that sets `storageclass.kubernetes.io/is-default-class: "true"` on one class, or each app sets a class.
-5. **The cluster's folders,** as [docs/project/kubernetes.md](../project/kubernetes.md#making-a-clusters-folder) says for the Flux side, and [docs/project/opentofu.md](../project/opentofu.md#making-a-clusters-root) for the OpenTofu root. The root also takes the state bucket and the DNS zone: [the OpenTofu page](../project/opentofu.md#the-credentials).
-6. Check that the VMs fit, and that the generated files are current: `autark8s-check --only topology-schema --only host-capacity --only cluster-vars --only storage-classes --only kustomize`, and `autark8s-host-capacity` shows how much of each host the VMs take. Commit.
-7. **Each host:** a new one is installed with [install-a-host.md](../procedures/install-a-host.md). One that already runs gets the cluster's bridge, and its API proxy the cluster's API name, with `autark8s-ansible host <host> --apply`. The apply below reaches the new control planes through that proxy.
+   3. `autark8s add component <cluster> infra:topolvm` lists TopoLVM and those two files in `kubernetes/<cluster>/controllers/kustomization.yaml`. The default class is a patch that sets `storageclass.kubernetes.io/is-default-class: "true"` on one class, or each app sets a class.
+5. Check that the VMs fit, and that the generated files are current: `autark8s-check --only topology-schema --only host-capacity --only cluster-vars --only storage-classes --only kustomize`, and `autark8s-host-capacity` shows how much of each host the VMs take. Commit.
+6. **Each host:** a new one is installed with [install-a-host.md](../procedures/install-a-host.md). One that already runs gets the cluster's bridge, and its API proxy the cluster's API name, with `autark8s-ansible host <host> --apply`. The apply below reaches the new control planes through that proxy.
 
 ## 2. The cluster's secrets
 
-1. **Its keys and [Talos](../concepts/talos-linux.md) secrets (person),** with your age key in place and `XDG_RUNTIME_DIR` in memory, in this order:
-
-   ```
-   autark8s-cluster-key-init <cluster>
-   autark8s-talos-secrets-init <cluster>
-   autark8s-deploy-key-init <cluster>
-   ```
-
-   `cluster-key-init` adds the cluster's age recipient to `autark8s.yaml`, which gives the cluster its rule in `.sops.yaml`. Without the `autark8s` CLI installed it prints the `autark8s cluster add:age <cluster> <recipient>` command instead: run it. [design/secrets.md](../../design/secrets.md) says what each file holds.
-
-2. **The deploy key (person),** which [Flux](../concepts/flux-and-the-three-layers.md#the-deploy-key) reads the repository with: add the public key `deploy-key-init` printed to your GitHub repository as a read-only deploy key named `flux-<cluster>` ([the quickstart](../quickstart.md#7-hand-the-cluster-to-flux), section 7).
-3. **The [state's](../concepts/opentofu-roots-and-state.md) secrets (person):** `autark8s-tofu-state-init <cluster>` writes `tofu/clusters/<cluster>/state.sops.yaml`; write `backend.sops.yaml` and `dns.sops.yaml` beside it as [the OpenTofu page](../project/opentofu.md#the-credentials) says.
-4. **Its telemetry credential (person),** for a cluster that sends its metrics and logs to the observability cluster's [ingest](../concepts/the-observability-ingest.md): the Secret `alloy-ingest` in `kubernetes/<cluster>/controllers/alloy/`, with the cluster's name as the user ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest), section 6). The ingest has to know the same pair: [add-an-observability-tenant.md](add-an-observability-tenant.md) adds the cluster's tenant to the observability cluster as well.
-5. **The workloads' secrets (person):** each `*.sops.yaml` the cluster's overlays list gets its values with `sops edit`. List them with `find kubernetes -path '*/<cluster>/*' -name '*.sops.yaml'`.
+1. **The deploy key (person),** which [Flux](../concepts/flux-and-the-three-layers.md#the-deploy-key) reads the repository with: add the public key `cluster add` printed to your GitHub repository as a read-only deploy key named `flux-<cluster>` ([the quickstart](../quickstart.md#7-hand-the-cluster-to-flux), section 7).
+2. **The [state's](../concepts/opentofu-roots-and-state.md) credentials (person):** fill in `tofu/clusters/<cluster>/backend.sops.yaml` and `dns.sops.yaml` with the `sops edit` commands `cluster add` printed, as [the OpenTofu page](../project/opentofu.md#the-credentials) says.
+3. **Its telemetry credential (person),** for a cluster that sends its metrics and logs to the observability cluster's [ingest](../concepts/the-observability-ingest.md): the Secret `alloy-ingest` in `kubernetes/<cluster>/controllers/alloy/`, with the cluster's name as the user ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest), section 6). The ingest has to know the same pair: [add-an-observability-tenant.md](add-an-observability-tenant.md) adds the cluster's tenant to the observability cluster as well.
+4. **The workloads' secrets (person):** each `*.sops.yaml` the cluster's overlays list gets its values with `sops edit`. List them with `find kubernetes -path '*/<cluster>/*' -name '*.sops.yaml'`.
 
 Commit and push them: Flux reads its secrets from git.
 

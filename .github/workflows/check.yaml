@@ -22,7 +22,7 @@ jobs:
       # when a tool has no lock entry.
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          version: 2026.12.5
+          version: 2026.12.6
           install_args: --locked
       # The Ansible collections that ansible-lint resolves modules from. With
       # the cache restored, the install finds them all and does nothing.
@@ -32,7 +32,7 @@ jobs:
           key: ansible-collections-${{ hashFiles('ansible/requirements.yml') }}
       - name: Ansible collections
         run: mise run ansible-deps
-      # The static checks, the script tests and the Go tests, in parallel. The
-      # Python unit tests run in the python-unit workflow.
-      - name: Static checks, script tests and Go tests
-        run: "mise run check ::: test ::: test-go"
+      # The static checks and the script tests, in parallel. The Go tests run in
+      # the go-unit workflow, the Python unit tests in the python-unit workflow.
+      - name: Static checks and script tests
+        run: "mise run check ::: test"

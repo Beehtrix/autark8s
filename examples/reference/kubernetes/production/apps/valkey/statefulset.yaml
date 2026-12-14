@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: valkey
-          image: docker.io/valkey/valkey:9.2.1
+          image: docker.io/valkey/valkey:9.2.2
           args: [valkey-server, /etc/valkey/valkey.conf]
           ports:
             - name: valkey

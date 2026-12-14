@@ -5,6 +5,7 @@ rules:
     ignore:
       - bsd-userland.yaml
       - check.yaml
+      - go-unit.yaml
       - host-vm.yaml
       - images.yaml
       - install-vm.yaml

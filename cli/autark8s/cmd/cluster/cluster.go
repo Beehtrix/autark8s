@@ -4,14 +4,19 @@
 // Package cluster holds the cluster command and its subcommands, one per file.
 package cluster
 
-import "github.com/spf13/cobra"
+import (
+	"github.com/spf13/cobra"
 
-// Command returns the cluster command.
-func Command() *cobra.Command {
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
+	"github.com/a-h-i/autark8s/cli/internal/update"
+)
+
+// Command returns the cluster command; build is the running CLI's; verify gives, for a project's folder, what verifies the platform's artifacts.
+func Command(build buildinfo.Build, verify func(root string) update.Verifier) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cluster",
 		Short: "Manage a cluster's settings in the project",
 	}
-	cmd.AddCommand(addAgeCommand())
+	cmd.AddCommand(addCommand(build, verify))
 	return cmd
 }

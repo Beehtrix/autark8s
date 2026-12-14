@@ -14,6 +14,7 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
+      go-unit: ${{ steps.match.outputs.go-unit }}
       python-unit: ${{ steps.match.outputs.python-unit }}
       selinux: ${{ steps.match.outputs.selinux }}
       host-vm: ${{ steps.match.outputs.host-vm }}
@@ -30,7 +31,7 @@ jobs:
         id: match
         run: |
           changed=$(git diff --name-only HEAD^1 HEAD)
-          for workflow in python-unit selinux host-vm images install-vm; do
+          for workflow in go-unit python-unit selinux host-vm images install-vm; do
             run=false
             if grep -qx .github/workflows/ci.yaml <<< "$changed"; then
               run=true
@@ -56,6 +57,13 @@ jobs:
           done
   check:
     uses: ./.github/workflows/check.yaml
+  go-unit:
+    needs: changes
+    if: needs.changes.outputs.go-unit == 'true'
+    uses: ./.github/workflows/go-unit.yaml
+    permissions:
+      contents: read
+      pull-requests: write
   python-unit:
     needs: changes
     if: needs.changes.outputs.python-unit == 'true'
@@ -84,7 +92,7 @@ jobs:
     uses: ./.github/workflows/install-vm.yaml
   gate:
     if: always()
-    needs: [changes, check, python-unit, selinux, host-vm, images, install-vm]
+    needs: [changes, check, go-unit, python-unit, selinux, host-vm, images, install-vm]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped

@@ -24,7 +24,7 @@ func addCommand() *cobra.Command {
 			"Give at least one of `--ssh` and `--age`; both keys are checked before either is written.\n\n" +
 			"`--ssh` takes the key itself, as a `.pub` file holds it, or the path of that file: a path that does not end in `.pub` gets it, so the private key is never read. " +
 			"The key's comment is dropped; the name says whose it is. An admin has one key of each kind: a second key of the same person gets a name of its own.\n\n" +
-			"`--age` takes the admin's age recipient, the public key `age-keygen -y` prints. The secrets that exist are re-encrypted by a person, with the command this prints.\n\n" +
+			"`--age` takes the admin's age recipient, the public key `age-keygen -y` prints. The secrets that exist are re-encrypted to it, with the age key of the admin who runs the command; a file that admin cannot decrypt is named, with the command to re-encrypt it.\n\n" +
 			"In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.",
 		Example: "  autark8s admin add ada --ssh ~/.ssh/id_ed25519 --age age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p\n  autark8s admin add bob --ssh \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\"",
 		Args:    cobra.MaximumNArgs(1),
@@ -61,7 +61,7 @@ func addCommand() *cobra.Command {
 				}
 			}
 			if keys.Age != "" {
-				report.SOPS(out, added.SOPS)
+				return report.SOPS(out, root, added.SOPS, false)
 			}
 			return nil
 		},

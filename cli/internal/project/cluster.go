@@ -78,38 +78,37 @@ func (c Cluster) validate() error {
 	return nil
 }
 
-// AddClusterTopology writes the cluster's starter topology file into the project at root: one
-// control plane node on the first host. It never overwrites a file.
-func AddClusterTopology(root string, c Cluster) (string, error) {
+// topologyFile is the cluster's starter topology file, one control plane node on the first host, with its ID
+// taken: the lowest free one when c.ID is 0.
+func (c *Cluster) topologyFile(root string) (file, error) {
 	if err := c.validate(); err != nil {
-		return "", err
+		return file{}, err
 	}
 	for _, h := range c.Hosts {
 		host, err := topology.ReadHost(root, h)
 		if err != nil {
-			return "", err
+			return file{}, err
 		}
 		if h == c.Hosts[0] && !slices.Contains(host.VolumeGroups, c.StoragePool) {
-			return "", fmt.Errorf("host %s has no volume group %s (it has: %s)", h, c.StoragePool, orNone(host.VolumeGroups))
+			return file{}, fmt.Errorf("host %s has no volume group %s (it has: %s)", h, c.StoragePool, orNone(host.VolumeGroups))
 		}
 	}
 	used, err := topology.ClusterIDs(root)
 	if err != nil {
-		return "", err
+		return file{}, err
 	}
 	if c.ID == 0 {
 		if c.ID = lowestFree(used); c.ID == 0 {
-			return "", fmt.Errorf("every cluster ID up to %d is taken", maxClusterID)
+			return file{}, fmt.Errorf("every cluster ID up to %d is taken", maxClusterID)
 		}
 	} else if other, taken := used[c.ID]; taken {
-		return "", fmt.Errorf("id %d is cluster %s's", c.ID, other)
+		return file{}, fmt.Errorf("id %d is cluster %s's", c.ID, other)
 	}
 	var out bytes.Buffer
 	if err := clusterTemplate.Execute(&out, c); err != nil {
-		return "", err
+		return file{}, err
 	}
-	path := topology.ClusterFile(root, c.Name)
-	return path, writeNew(path, out.Bytes())
+	return file{topology.ClusterFile(root, c.Name), out.Bytes()}, nil
 }
 
 func lowestFree(used map[int]string) int {

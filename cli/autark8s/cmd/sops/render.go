@@ -18,7 +18,7 @@ func renderCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "render",
 		Short:   "Write .sops.yaml from autark8s.yaml",
-		Long:    "Writes `.sops.yaml` from the admins' and the clusters' age keys in `autark8s.yaml`: a rule per cluster that has a key, and one for what only admins read.\n\nWith `--check` it writes nothing and fails when the file is not what it would write.",
+		Long:    "Writes `.sops.yaml` from the admins' and the clusters' age keys in `autark8s.yaml`: a rule per cluster that has a key, and one for what only admins read. When a rule's recipients change, it re-encrypts every secret to them, with the age key of the admin who runs it; it names each file it could not re-encrypt.\n\nWith `--check` it writes nothing and fails when the file is not what it would write.",
 		Example: "  autark8s sops render\n  autark8s sops render --check",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -31,8 +31,7 @@ func renderCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				report.SOPS(cmd.OutOrStdout(), change)
-				return nil
+				return report.SOPS(cmd.OutOrStdout(), root, change, false)
 			}
 			current, err := project.SOPSIsCurrent(root)
 			if err != nil {

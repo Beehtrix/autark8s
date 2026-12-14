@@ -22,22 +22,21 @@ kubernetes/
 
 ## Making a cluster's folder
 
-For a cluster that is in the topology:
+`autark8s cluster add` writes the folder with the rest of the cluster. Then write the cluster's variables:
 
 ```sh
-autark8s add cluster:kubernetes <cluster>
 autark8s-render-cluster-vars <cluster>
 ```
 
-- The command pins the CLI's own release. `--tag @AUTARK8S_TAG@` pins another; `--artifact <oci:// address>` takes the same release from a mirror.
+- `cluster add` pins the CLI's own release. `--tag @AUTARK8S_TAG@` pins another; `--artifact <oci:// address>` takes the same release from a mirror.
 - `--digest sha256:...` pins the release's content as well as its tag.
-- The second command writes `cluster-vars.yaml` and `lb-pools.yaml` from the cluster's topology file and its vSwitch file, and `kubernetes/settings/observability-vars.yaml` from `observability.base_remote_url` of `autark8s.yaml` or `DNS_DOMAIN`. Run it again after you change the cluster's name, its `id`, its vSwitch addresses, `observability.base_remote_url` or `DNS_DOMAIN`. The `cluster-vars` check fails while they are out of date.
+- `autark8s-render-cluster-vars` writes `cluster-vars.yaml` and `lb-pools.yaml` from the cluster's topology file and its vSwitch file, and `kubernetes/settings/observability-vars.yaml` from `observability.base_remote_url` of `autark8s.yaml` or `DNS_DOMAIN`. Run it again after you change the cluster's name, its `id`, its vSwitch addresses, `observability.base_remote_url` or `DNS_DOMAIN`. The `cluster-vars` check fails while they are out of date.
 
 ## How the platform and your files meet
 
 `<cluster>.autark8s.yaml` holds three [Flux](../concepts/flux-and-the-three-layers.md) objects, and is managed by the CLI: don't edit it by hand. `autark8s update` moves the release of its `OCIRepository` and nothing else in it.
 
-1. An `OCIRepository` fetches the platform's artifact at the pinned release. For an artifact at `oci://ghcr.io/<owner>/<repo>/kubernetes`, its `verify` block makes Flux take the release only with a valid keyless cosign signature from that repository's release workflow, `.github/workflows/release.yaml`, run on a release tag, `vX.Y.Z` or `vX.Y.Z-rc.N`. Flux's source-controller then needs to reach `rekor.sigstore.dev`. An artifact at any other address, such as a mirror, gets no `verify` block, and `autark8s add cluster:kubernetes` warns.
+1. An `OCIRepository` fetches the platform's artifact at the pinned release. For an artifact at `oci://ghcr.io/<owner>/<repo>/kubernetes`, its `verify` block makes Flux take the release only with a valid keyless cosign signature from that repository's release workflow, `.github/workflows/release.yaml`, run on a release tag, `vX.Y.Z` or `vX.Y.Z-rc.N`. Flux's source-controller then needs to reach `rekor.sigstore.dev`. An artifact at any other address, such as a mirror, gets no `verify` block, and `autark8s cluster add` warns.
 2. An `ArtifactGenerator` lays the platform under `kubernetes/autark8s/`, beside your repository's `kubernetes/` folder, as one tree.
 3. A Flux `Kustomization` applies the platform's cluster entry from that tree, which starts the three layers below.
 

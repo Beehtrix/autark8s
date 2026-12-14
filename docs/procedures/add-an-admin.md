@@ -7,18 +7,11 @@ Gives one more person the right to decrypt every secret in the repo, and to log 
 
 The existing admin does every step, from the repo root.
 
-1. **Add the age public key** to `autark8s.yaml`: `autark8s admin add <name> --age <age public key>`. It rewrites `.sops.yaml`, with the new admin in every rule.
-2. **Re-encrypt every file to the new list (person):**
-
-   ```
-   git ls-files -z '*.sops.yaml' ':!:.sops.yaml' | xargs -0 -n1 sops updatekeys -y
-   ```
-
-   - It covers only the files git tracks. Run `sops updatekeys -y <path>` on any untracked one.
+1. **Add the age public key (person)** to `autark8s.yaml`: `autark8s admin add <name> --age <age public key>`. It rewrites `.sops.yaml`, with the new admin in every rule, and re-encrypts every secrets file git lists, tracked or not yet added, to the new list, with your age key.
    - Every file changes: only its list of recipients, not its values.
-
-3. **Add the SSH public key** to `autark8s.yaml`: `autark8s admin add <name> --ssh <public key or the path to its file>`.
-4. **Check and commit:**
+   - A file you can't decrypt is named, with the `sops updatekeys -y <path>` command for an admin who can, and the command exits 1.
+2. **Add the SSH public key** to `autark8s.yaml`: `autark8s admin add <name> --ssh <public key or the path to its file>`.
+3. **Check and commit:**
 
    ```
    autark8s-check --only sops-encrypted

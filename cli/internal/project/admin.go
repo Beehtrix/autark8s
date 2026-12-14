@@ -17,7 +17,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -251,23 +250,6 @@ func RemoveAdmin(root, name string) (bool, SOPSChange, error) {
 		return false, SOPSUnchanged, err
 	}
 	return renderAfterChange(root)
-}
-
-// SetClusterAgeKey sets clusters.<cluster>.age_key in the project file of the project at root to the
-// cluster's age recipient and rewrites the SOPS configuration from it. It says whether the project file
-// changed and what the rewrite did.
-func SetClusterAgeKey(root, cluster, recipient string) (bool, SOPSChange, error) {
-	if _, err := topology.ReadCluster(root, cluster); err != nil {
-		return false, SOPSUnchanged, err
-	}
-	if err := ageRecipient(recipient); err != nil {
-		return false, SOPSUnchanged, fmt.Errorf("not an age recipient, as autark8s-cluster-key-init prints it: %w", err)
-	}
-	have, err := ReadSettings(root)
-	if err != nil {
-		return false, SOPSUnchanged, err
-	}
-	return setAgeKey(root, have, clusterHolder(cluster), []string{"clusters", cluster, "age_key"}, recipient, "a cluster's key is replaced by hand, with its secrets")
 }
 
 // setAgeKey makes the age recipient h's, at the path in the project file of the project at root, and rewrites the

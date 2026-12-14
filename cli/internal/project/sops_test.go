@@ -49,7 +49,7 @@ func TestTheSOPSConfigGivesEachClusterTheAdminsAndItsOwnKey(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, change, err := SetClusterAgeKey(root, "b", testAge("b")); err != nil || change != SOPSRecipientsChanged {
+	if _, change, err := setClusterAgeKey(root, "b", testAge("b")); err != nil || change != SOPSRecipientsChanged {
 		t.Fatalf("change %v, %v", change, err)
 	}
 	got := readSOPS(t, root)
@@ -94,7 +94,7 @@ func TestAChangeToAnAgeKeyRewritesTheSOPSConfig(t *testing.T) {
 	if _, change, err := addAge(root, "grace", testAge("g")); err != nil || change != SOPSRecipientsChanged {
 		t.Errorf("a second admin: change %v, %v", change, err)
 	}
-	if _, change, err := SetClusterAgeKey(root, "a", testAge("c")); err != nil || change != SOPSRecipientsChanged {
+	if _, change, err := setClusterAgeKey(root, "a", testAge("c")); err != nil || change != SOPSRecipientsChanged {
 		t.Errorf("a cluster: change %v, %v", change, err)
 	}
 	if hadAge, change, err := RemoveAdmin(root, "grace"); err != nil || !hadAge || change != SOPSRecipientsChanged {
@@ -110,7 +110,7 @@ func TestAChangeToAnAgeKeyRewritesTheSOPSConfig(t *testing.T) {
 
 func TestAClusterKeyWithNoAdminToDecryptIsWrittenAndSaysTheSOPSConfigIsNot(t *testing.T) {
 	root := tofuProject(t)
-	changed, _, err := SetClusterAgeKey(root, "a", testAge("c"))
+	changed, _, err := setClusterAgeKey(root, "a", testAge("c"))
 	if !changed || err == nil || !strings.Contains(err.Error(), "no admin has an age key") {
 		t.Errorf("changed %v, %v", changed, err)
 	}
@@ -137,7 +137,7 @@ func TestAgeKeysAreOnePerOwnerAndNeverReplaced(t *testing.T) {
 	if _, _, err := addAge(root, "ada", testAge("a")); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := SetClusterAgeKey(root, "a", testAge("c")); err != nil {
+	if _, _, err := setClusterAgeKey(root, "a", testAge("c")); err != nil {
 		t.Fatal(err)
 	}
 	if changed, _, err := addAge(root, "ada", testAge("a")); err != nil || changed {
@@ -151,9 +151,6 @@ func TestAgeKeysAreOnePerOwnerAndNeverReplaced(t *testing.T) {
 		"what is not a recipient": func() (bool, error) {
 			return changedOnly(addAge(root, "eve", "AGE-SECRET-KEY-1"+strings.Repeat("Q", 58)))
 		},
-		"another key for a cluster":    func() (bool, error) { return changedOnly(SetClusterAgeKey(root, "a", testAge("x"))) },
-		"an admin's key for a cluster": func() (bool, error) { return changedOnly(SetClusterAgeKey(root, "b", testAge("a"))) },
-		"a cluster the topology lacks": func() (bool, error) { return changedOnly(SetClusterAgeKey(root, "c", testAge("x"))) },
 	} {
 		if changed, err := try(); err == nil || changed {
 			t.Errorf("%s: accepted", name)
@@ -200,7 +197,7 @@ func TestRenderingOverAHandWrittenFileSaysWhetherTheRecipientsChanged(t *testing
 	if _, _, err := addAge(root, "ada", testAge("a")); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := SetClusterAgeKey(root, "b", testAge("b")); err != nil {
+	if _, _, err := setClusterAgeKey(root, "b", testAge("b")); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, SOPSFile)

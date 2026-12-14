@@ -5,10 +5,10 @@ terraform {
   # exports the bucket's credentials. No use_lockfile: not every S3-compatible
   # store supports the conditional writes the lock needs.
   backend "s3" {
-    bucket                      = "{{ .StateBucket }}"
+    bucket                      = "{{ .State.S3.Bucket }}"
     key                         = "{{ .Cluster }}/terraform.tfstate"
-    region                      = "{{ .StateRegion }}"
-    endpoints                   = { s3 = "{{ .StateEndpoint }}" }
+    region                      = "{{ .State.S3.Region }}"
+    endpoints                   = { s3 = "{{ .State.S3.Endpoint }}" }
     skip_region_validation      = true
     skip_credentials_validation = true
     skip_requesting_account_id  = true

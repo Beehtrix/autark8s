@@ -14,7 +14,7 @@ Every node of a cluster is a VM that runs Talos Linux: an operating system for K
 - A node's settings are its machine config. You don't edit it on the node: OpenTofu renders one per VM from the topology and the cluster's Talos secrets, and the apply gives each VM its config.
 - To change a node, add a patch under `talos/<cluster>/patches/` and apply the root again ([Talos](../project/talos.md#clusterpatches-the-clusters-own-patches), [OpenTofu roots and state](opentofu-roots-and-state.md)).
 - The Talos and Kubernetes versions are the cluster's file, `talos_version` and `kubernetes_version` ([Topology](../project/topology.md)).
-- The Talos secrets bundle is made once per cluster, by `autark8s-talos-secrets-init <cluster>`, and is encrypted to the admins.
+- The Talos secrets bundle is made once per cluster, by `autark8s cluster add`, and is encrypted to the admins.
 
 ## Where to go next
 

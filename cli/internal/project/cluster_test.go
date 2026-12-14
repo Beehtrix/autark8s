@@ -32,9 +32,9 @@ func goodCluster() Cluster {
 	}
 }
 
-func TestAddClusterTopologyWritesOneControlPlaneOnTheFirstHost(t *testing.T) {
+func TestAClustersTopologyFileWritesOneControlPlaneOnTheFirstHost(t *testing.T) {
 	root := projectWithHost(t)
-	path, err := AddClusterTopology(root, goodCluster())
+	path, err := addTopology(root, goodCluster())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestAddClusterTopologyWritesOneControlPlaneOnTheFirstHost(t *testing.T) {
 	}
 }
 
-func TestAddClusterTopologyTakesTheLowestFreeID(t *testing.T) {
+func TestAClustersTopologyFileTakesTheLowestFreeID(t *testing.T) {
 	root := projectWithHost(t)
 	for _, c := range []struct {
 		name string
@@ -72,11 +72,11 @@ func TestAddClusterTopologyTakesTheLowestFreeID(t *testing.T) {
 	}{{"a", 1}, {"b", 3}} {
 		cluster := goodCluster()
 		cluster.Name, cluster.ID = c.name, c.id
-		if _, err := AddClusterTopology(root, cluster); err != nil {
+		if _, err := addTopology(root, cluster); err != nil {
 			t.Fatal(err)
 		}
 	}
-	path, err := AddClusterTopology(root, goodCluster())
+	path, err := addTopology(root, goodCluster())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestAddClusterTopologyTakesTheLowestFreeID(t *testing.T) {
 	}
 }
 
-func TestAddClusterTopologyRefusesWhatWouldNotWork(t *testing.T) {
+func TestAClustersTopologyFileRefusesWhatWouldNotWork(t *testing.T) {
 	for name, change := range map[string]func(*Cluster){
 		"a host the project lacks":      func(c *Cluster) { c.Hosts = []string{"host-9"} },
 		"a second host it lacks":        func(c *Cluster) { c.Hosts = []string{"host-1", "host-9"} },
@@ -102,12 +102,12 @@ func TestAddClusterTopologyRefusesWhatWouldNotWork(t *testing.T) {
 		root := projectWithHost(t)
 		other := goodCluster()
 		other.Name, other.ID = "other", 5
-		if _, err := AddClusterTopology(root, other); err != nil {
+		if _, err := addTopology(root, other); err != nil {
 			t.Fatal(err)
 		}
 		c := goodCluster()
 		change(&c)
-		if _, err := AddClusterTopology(root, c); err == nil {
+		if _, err := addTopology(root, c); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 		if entries, _ := os.ReadDir(filepath.Join(root, "topology", "clusters")); len(entries) != 1 {
@@ -116,14 +116,14 @@ func TestAddClusterTopologyRefusesWhatWouldNotWork(t *testing.T) {
 	}
 }
 
-func TestAddClusterTopologyKeepsAnExistingFile(t *testing.T) {
+func TestAClustersTopologyFileIsNotWrittenOverAnExistingOne(t *testing.T) {
 	root := projectWithHost(t)
-	if _, err := AddClusterTopology(root, goodCluster()); err != nil {
+	if _, err := addTopology(root, goodCluster()); err != nil {
 		t.Fatal(err)
 	}
 	second := goodCluster()
 	second.ID = 9
-	if _, err := AddClusterTopology(root, second); !errors.Is(err, ErrExists) {
+	if _, err := addTopology(root, second); !errors.Is(err, ErrExists) {
 		t.Fatalf("got %v, want ErrExists", err)
 	}
 }

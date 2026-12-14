@@ -2,10 +2,10 @@
 #
 # dns.default.host: the resolvers every host asks, unless its topology file has its own `dns`.
 # dns.default.cluster: the resolvers every node of every cluster asks, unless its cluster file has its own `dns`.
-# state: the S3-compatible bucket that holds every cluster's OpenTofu state; `autark8s state set` sets it.
+# state.default.s3: the S3-compatible bucket a new cluster keeps its OpenTofu state in, unless `autark8s cluster add` is given another; the first cluster sets it.
 # admins.<name>.ssh_key: an admin's SSH public key; `autark8s admin add --ssh` sets it.
 # admins.<name>.age_key: an admin's age recipient; `autark8s admin add --age` sets it.
-# clusters.<name>.age_key: a cluster's age recipient; `autark8s cluster add:age` sets it.
+# clusters.<name>.age_key: a cluster's age recipient; `autark8s cluster add` sets it.
 # .sops.yaml is written from the age keys: `autark8s sops render`.
 dns:
   default:
@@ -16,9 +16,11 @@ dns:
       primary: 9.9.9.9
       secondary: 149.112.112.112
 state:
-  bucket: example-tofu-state
-  region: region-1
-  endpoint: https://s3.region-1.example.com
+  default:
+    s3:
+      bucket: example-tofu-state
+      endpoint: https://s3.region-1.example.com
+      region: region-1
 admins:
   example-admin:
     ssh_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDxDCZpDPp5gmbsAMM37S8Kdlom46Wcbnw2LEOrDjgtZ

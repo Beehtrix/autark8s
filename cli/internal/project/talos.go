@@ -10,24 +10,16 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-// AddClusterTalos writes talos/<cluster>/patches/ in the project at root: an empty folder for each
-// place a machine config patch of the cluster can go. It returns the folders it made.
-func AddClusterTalos(root, cluster string) ([]string, error) {
-	c, err := topology.ReadCluster(root, cluster)
-	if err != nil {
-		return nil, err
-	}
+// talosFiles are the cluster's talos/<cluster>/patches/ folders, each kept by an empty .gitkeep: one for each
+// place a machine config patch of the cluster can go.
+func talosFiles(root string, c topology.Cluster) []file {
 	folders := []string{"all", "controlplane", "worker", "nodes"}
 	for _, pool := range c.Pools {
 		folders = append(folders, filepath.Join("pools", pool))
 	}
-	var made []string
+	var files []file
 	for _, folder := range folders {
-		dir := filepath.Join(root, "talos", cluster, "patches", folder)
-		if err := writeNew(filepath.Join(dir, ".gitkeep"), nil); err != nil {
-			return made, err
-		}
-		made = append(made, dir)
+		files = append(files, file{filepath.Join(root, "talos", c.Name, "patches", folder, ".gitkeep"), nil})
 	}
-	return made, nil
+	return files
 }

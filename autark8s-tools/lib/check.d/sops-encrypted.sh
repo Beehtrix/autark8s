@@ -13,7 +13,8 @@
 # unencrypted_suffix say what isn't. The creation rules file, .sops.yaml, is not
 # an encrypted file.
 
-# Prints the path of every leaf that SOPS should have encrypted but isn't ENC[...].
+# Prints the path of every leaf that SOPS should have encrypted but isn't ENC[...], with a tab and "empty" after
+# one whose value is empty.
 SOPS_PLAINTEXT_LEAVES='
   (.sops.encrypted_regex // "") as $er |
   (.sops.encrypted_suffix // "") as $es |
@@ -29,7 +30,8 @@ SOPS_PLAINTEXT_LEAVES='
       ($us == "" or ([$keys[] | select(test($us + "$"))] | length == 0)))
   ) |
   select(tag != "!!str" or (test("^ENC\\[") | not)) |
-  path | map(tostring) | join(".")
+  (. == "") as $empty |
+  (path | map(tostring) | join(".")) + (if $empty then "\tempty" else "" end)
 '
 
 check_sops_encrypted() {
@@ -46,9 +48,13 @@ check_sops_encrypted() {
       bad=1
       continue
     fi
-    while IFS= read -r leaf; do
+    while IFS=$'\t' read -r leaf empty; do
       [[ -n $leaf ]] || continue
-      echo "$f: $leaf is not encrypted"
+      if [[ -n $empty ]]; then
+        echo "$f: $leaf is empty: fill it in with sops edit $f"
+      else
+        echo "$f: $leaf is not encrypted"
+      fi
       bad=1
     done <<<"$leaves"
   done < <(check_files | grep -E '\.sops\.ya?ml$')

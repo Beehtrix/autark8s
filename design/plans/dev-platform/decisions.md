@@ -177,7 +177,18 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **The engine's record** changes the table of #455's first form in place (`ca`: the engine's key, the intermediate, the root, the state). That form was never released.
   - **Removing the dev platform** runs `autark8s-dev-netd --remove-roots` as root before the daemon is removed: it deletes every user's anchor and rebuilds the store. Removing the engine runs `ca rm` first.
   - **The unit:** the root daemon may write the trust store's folders only (`ReadWritePaths`), and its `UMask` is `0022`, since Debian's tool writes the bundle with the process's umask and every user must read it.
-- **Needs from autark8s:** a way to hand a private root to each part of a cluster that calls an HTTPS stand-in (Q19; findings.md, "Which parts of autark8s need a private root").
+- **Needs from autark8s:** a way to hand a private root to each part of a cluster that calls an HTTPS stand-in (#456, Q19; findings.md, "Which parts of autark8s need a private root").
+
+## The root daemon
+
+### Names
+
+| Name                                 | What                                                    | Decided                                    |
+| ------------------------------------ | ------------------------------------------------------- | ------------------------------------------ |
+| `autark8s-dev-netd`                  | The root daemon                                         | Ahmed, on the lead's recommendation (#208) |
+| `/run/autark8s-dev/net.sock`         | Its socket                                              | Ahmed, on the lead's recommendation (#208) |
+| `autark8s-dev`                       | The group the socket is open to                         | Ahmed (2026-12-06)                         |
+| `a8s+` in firewalld's `trusted` zone | The permanent binding the install adds for every `a8s*` | Ahmed, on the lead's recommendation (#266) |
 
 ### Its surface: narrow requests, each checking its own limit
 
