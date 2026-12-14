@@ -1,0 +1,18 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package vswitch holds the vswitch command and its subcommands, one per file.
+package vswitch
+
+import "github.com/spf13/cobra"
+
+// Command returns the vswitch command.
+func Command() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "vswitch",
+		Short: "Manage the project's vSwitches",
+	}
+	cmd.AddCommand(addCommand())
+	return cmd
+}

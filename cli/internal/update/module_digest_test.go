@@ -57,7 +57,7 @@ func TestAV00xProjectsModulesOnGhcrGainTheVerifiedDigestInV010sCommitAndAMirrorK
 	mirrored := modulesOn(t, root, "mirrored", onModuleMirror)
 
 	res, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Digests: moduleMirrorDigests{}, Yes: true,
+		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Digests: moduleMirrorDigests{}, Apply: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestModulesByDigestMoveToEachVersionsVerifiedDigest(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	before := modulesOn(t, root, "a", byDigest(moduleDigestOf(pinned)))
 
-	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Yes: true}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Apply: true}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -105,7 +105,7 @@ func TestAModuleDigestThatIsNotThePinnedReleasesIsRefusedBeforeAnyChange(t *test
 	modulesOn(t, root, "a", byDigest(moduleDigestOf("v0.0.1")))
 	start := git(t, root, "rev-parse", "HEAD")
 
-	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true})
+	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Apply: true})
 	if err == nil || !strings.Contains(err.Error(), mainTF("a")+": module.cluster source: "+moduleDigestOf("v0.0.1")) || !strings.Contains(err.Error(), pinned) {
 		t.Errorf("error %v, want one listing each source with its digest and naming %s", err, pinned)
 	}
@@ -126,7 +126,7 @@ func TestModulesWhoseSignatureFailsStopTheUpdateBeforeAnyChange(t *testing.T) {
 		}
 		start := git(t, root, "rev-parse", "HEAD")
 		_, err := runUpdate(t, root, update.Options{
-			Releases: releases(pinned, "v0.0.3", "v0.0.4"), Yes: true,
+			Releases: releases(pinned, "v0.0.3", "v0.0.4"), Apply: true,
 			Verify: fakeVerifier{refuseModules: map[string]string{c.version: "no matching signatures"}},
 		})
 		if err == nil || !strings.Contains(err.Error(), c.version) || !strings.Contains(err.Error(), "OpenTofu modules") || !strings.Contains(err.Error(), "no matching signatures") {
@@ -142,7 +142,7 @@ func TestAModuleMirrorWhoseTagNamesAnotherDigestStopsTheUpdateBeforeAnyChange(t 
 	start := git(t, root, "rev-parse", "HEAD")
 
 	_, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3"), Digests: moduleMirrorDigests{wrong: digestOf("another")}, Yes: true,
+		Releases: releases(pinned, "v0.0.3"), Digests: moduleMirrorDigests{wrong: digestOf("another")}, Apply: true,
 	})
 	if err == nil || !strings.Contains(err.Error(), "v0.0.3") || !strings.Contains(err.Error(), mainTF("a")) || !strings.Contains(err.Error(), moduleDigestOf("v0.0.3")) {
 		t.Errorf("error %v, want one naming v0.0.3, the cluster's main.tf and the verified digest", err)

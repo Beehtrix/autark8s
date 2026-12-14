@@ -59,11 +59,15 @@ func ageOwners(s Settings) keyOwners {
 	return o
 }
 
-// sshOwners indexes the admins' SSH keys in the settings, as written.
+// sshOwners indexes the admins' SSH keys in the settings, each as its type and data when it parses.
 func sshOwners(s Settings) keyOwners {
 	o := keyOwners{kind: "SSH key", held: map[string][]holder{}, key: map[holder]string{}}
 	for _, name := range slices.Sorted(maps.Keys(s.Admins)) {
-		o.add(adminHolder(name), s.Admins[name].SSHKey)
+		key := s.Admins[name].SSHKey
+		if parsed, err := publicKey(key); err == nil {
+			key = parsed
+		}
+		o.add(adminHolder(name), key)
 	}
 	return o
 }

@@ -8,6 +8,7 @@ package flags
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -22,5 +23,5 @@ func ProjectRoot(cmd *cobra.Command) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return project.Root(start)
+	return project.Root(homepath.Expand(start))
 }

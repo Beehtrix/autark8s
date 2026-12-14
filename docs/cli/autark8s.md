@@ -16,7 +16,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 
 ```text
   autark8s init infra
-  autark8s --project infra add host epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144
+  autark8s --project infra host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144
 ```
 
 **Options**
@@ -33,11 +33,12 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s admin](#autark8s-admin)	 - Manage the project's admins
 * [autark8s cluster](#autark8s-cluster)	 - Manage a cluster's settings in the project
 * [autark8s generate](#autark8s-generate)	 - Write one of init's starter files again
-* [autark8s host](#autark8s-host)	 - Keep a host file in step with its server
+* [autark8s host](#autark8s-host)	 - Describe the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s sops](#autark8s-sops)	 - Manage the project's SOPS configuration
 * [autark8s state](#autark8s-state)	 - Manage where the clusters' OpenTofu state is kept
 * [autark8s update](#autark8s-update)	 - Move the project to a newer release of autark8s
+* [autark8s vswitch](#autark8s-vswitch)	 - Manage the project's vSwitches
 
 ## autark8s add
 
@@ -63,8 +64,6 @@ Add a part to the project
 * [autark8s add cluster:tofu](#autark8s-add-clustertofu)	 - Add a cluster's OpenTofu root
 * [autark8s add cluster:topology](#autark8s-add-clustertopology)	 - Add a cluster's starter file to the topology
 * [autark8s add component](#autark8s-add-component)	 - Add an optional part of the platform to a cluster
-* [autark8s add host](#autark8s-add-host)	 - Add a host's starter file to the topology
-* [autark8s add vswitch](#autark8s-add-vswitch)	 - Add a vSwitch's starter file to the topology
 
 ## autark8s add cluster:kubernetes
 
@@ -293,84 +292,6 @@ autark8s add component <cluster> <component> [flags]
 
 * [autark8s add](#autark8s-add)	 - Add a part to the project
 
-## autark8s add host
-
-Add a host's starter file to the topology
-
-**Synopsis**
-
-Writes `topology/hosts/<name>.yaml` with every CPU shared and no storage. Edit it to say which CPUs are exclusive and how the drives are used.
-
-With `--read-hardware` it reads the server's memory, CPUs, uplink and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. The first time `ssh` meets the server it asks you to accept its host key and keeps it in `~/.ssh/known_hosts`, where the install checks it. Without it, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
-
-```text
-autark8s add host <name> [flags]
-```
-
-**Examples**
-
-```text
-  autark8s add host epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --read-hardware
-  autark8s add host epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144
-```
-
-**Options**
-
-```text
-      --address string   the host's public IPv4 address
-      --cpus int         how many CPUs the host has, counting threads
-  -h, --help             help for host
-      --memory-mib int   the host's memory in MiB
-      --read-hardware    read the CPUs, memory, uplink and drives over SSH as root, instead of taking --cpus and --memory-mib
-      --region string    where the host is, such as fsn1.hetzner
-```
-
-**Options inherited from parent commands**
-
-```text
-      --project string   a folder inside the project to work on (default ".")
-```
-
-**SEE ALSO**
-
-* [autark8s add](#autark8s-add)	 - Add a part to the project
-
-## autark8s add vswitch
-
-Add a vSwitch's starter file to the topology
-
-**Synopsis**
-
-Writes `topology/vswitches/<name>.yaml` with the clusters on it and no public addresses. Edit it to add the subnets and each cluster's addresses.
-
-```text
-autark8s add vswitch <name> [flags]
-```
-
-**Examples**
-
-```text
-  autark8s add vswitch ingress --cluster ci
-```
-
-**Options**
-
-```text
-      --cluster strings   a cluster whose nodes are on the vSwitch; repeat it
-  -h, --help              help for vswitch
-      --vlan int          the vSwitch's VLAN ID, 4000 to 4091 (default: the lowest no vSwitch has)
-```
-
-**Options inherited from parent commands**
-
-```text
-      --project string   a folder inside the project to work on (default ".")
-```
-
-**SEE ALSO**
-
-* [autark8s add](#autark8s-add)	 - Add a part to the project
-
 ## autark8s admin
 
 Manage the project's admins
@@ -390,36 +311,41 @@ Manage the project's admins
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
-* [autark8s admin add:age](#autark8s-admin-addage)	 - Let an admin decrypt the project's secrets
-* [autark8s admin add:ssh](#autark8s-admin-addssh)	 - Add an admin's SSH public key to the project
-* [autark8s admin check:age](#autark8s-admin-checkage)	 - Check the admins' and the clusters' age keys in the project
-* [autark8s admin check:ssh](#autark8s-admin-checkssh)	 - Check the admins' SSH public keys in the project
+* [autark8s admin add](#autark8s-admin-add)	 - Add an admin's keys to the project
+* [autark8s admin check](#autark8s-admin-check)	 - Check the admins' and the clusters' keys in the project
 * [autark8s admin remove](#autark8s-admin-remove)	 - Remove an admin from the project
 
-## autark8s admin add:age
+## autark8s admin add
 
-Let an admin decrypt the project's secrets
+Add an admin's keys to the project
 
 **Synopsis**
 
-Sets `admins.<name>.age_key` in `autark8s.yaml` to the admin's age recipient, the public key `age-keygen -y` prints, and rewrites `.sops.yaml` from it.
+Sets `admins.<name>.ssh_key` and `admins.<name>.age_key` in `autark8s.yaml`, as many as are given, and rewrites `.sops.yaml` when an age key is given. Give at least one of `--ssh` and `--age`; both keys are checked before either is written.
 
-The secrets that exist are re-encrypted by a person, with the command this prints.
+`--ssh` takes the key itself, as a `.pub` file holds it, or the path of that file: a path that does not end in `.pub` gets it, so the private key is never read. The key's comment is dropped; the name says whose it is. An admin has one key of each kind: a second key of the same person gets a name of its own.
+
+`--age` takes the admin's age recipient, the public key `age-keygen -y` prints. The secrets that exist are re-encrypted by a person, with the command this prints.
+
+In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.
 
 ```text
-autark8s admin add:age <name> <age recipient> [flags]
+autark8s admin add <name> [flags]
 ```
 
 **Examples**
 
 ```text
-  autark8s admin add:age ada age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
+  autark8s admin add ada --ssh ~/.ssh/id_ed25519 --age age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
+  autark8s admin add bob --ssh "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 ```
 
 **Options**
 
 ```text
-  -h, --help   help for add:age
+      --age string   the admin's age recipient
+  -h, --help         help for add
+      --ssh string   the admin's SSH public key, or the path of its file
 ```
 
 **Options inherited from parent commands**
@@ -432,99 +358,31 @@ autark8s admin add:age <name> <age recipient> [flags]
 
 * [autark8s admin](#autark8s-admin)	 - Manage the project's admins
 
-## autark8s admin add:ssh
+## autark8s admin check
 
-Add an admin's SSH public key to the project
+Check the admins' and the clusters' keys in the project
 
 **Synopsis**
 
-Sets `admins.<name>.ssh_key` in `autark8s.yaml`. The key is given itself, as a `.pub` file holds it, or as the path of that file: a path that does not end in `.pub` gets it, so the private key is never read.
-
-The key's comment is dropped; the name says whose it is. An admin has one key: a second key of the same person gets a name of its own.
+Reads the keys in `autark8s.yaml` and prints each admin or cluster whose key is not one `admin add` would write: a key that does not parse, has a comment (SSH), or another admin or cluster has. `--ssh` checks the admins' SSH keys, `--age` the admins' and clusters' age keys; with neither it checks both. It changes nothing, and fails when a key is wrong.
 
 ```text
-autark8s admin add:ssh <name> <public key | path to its file> [flags]
+autark8s admin check [flags]
 ```
 
 **Examples**
 
 ```text
-  autark8s admin add:ssh ada ~/.ssh/id_ed25519
-  autark8s admin add:ssh bob "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+  autark8s admin check
+  autark8s admin check --age
 ```
 
 **Options**
 
 ```text
-  -h, --help   help for add:ssh
-```
-
-**Options inherited from parent commands**
-
-```text
-      --project string   a folder inside the project to work on (default ".")
-```
-
-**SEE ALSO**
-
-* [autark8s admin](#autark8s-admin)	 - Manage the project's admins
-
-## autark8s admin check:age
-
-Check the admins' and the clusters' age keys in the project
-
-**Synopsis**
-
-Reads every `admins.<name>.age_key` and `clusters.<name>.age_key` in `autark8s.yaml` and prints each admin or cluster whose key is not one `add:age` would write: a key that does not parse as an age recipient, or another admin or cluster has. It changes nothing, and fails when a key is wrong.
-
-```text
-autark8s admin check:age [flags]
-```
-
-**Examples**
-
-```text
-  autark8s admin check:age
-```
-
-**Options**
-
-```text
-  -h, --help   help for check:age
-```
-
-**Options inherited from parent commands**
-
-```text
-      --project string   a folder inside the project to work on (default ".")
-```
-
-**SEE ALSO**
-
-* [autark8s admin](#autark8s-admin)	 - Manage the project's admins
-
-## autark8s admin check:ssh
-
-Check the admins' SSH public keys in the project
-
-**Synopsis**
-
-Reads every `admins.<name>.ssh_key` in `autark8s.yaml` and prints each admin whose key is not one `add:ssh` would write: a key that does not parse as its kind, has a comment, or another admin has. It changes nothing, and fails when a key is wrong.
-
-```text
-autark8s admin check:ssh [flags]
-```
-
-**Examples**
-
-```text
-  autark8s admin check:ssh
-```
-
-**Options**
-
-```text
-  -h, --help   help for check:ssh
+      --age    check the admins' and clusters' age keys
+  -h, --help   help for check
+      --ssh    check the admins' SSH keys
 ```
 
 **Options inherited from parent commands**
@@ -600,7 +458,7 @@ Let a cluster decrypt its own secrets
 
 Sets `clusters.<cluster>.age_key` in `autark8s.yaml` to the cluster's age recipient, which `autark8s-cluster-key-init` prints, and rewrites `.sops.yaml` from it: secrets under `kubernetes/<cluster>/` are then encrypted to the admins and the cluster.
 
-Check every age key in the project with `autark8s admin check:age`.
+Check every age key in the project with `autark8s admin check --age`.
 
 ```text
 autark8s cluster add:age <cluster> <age recipient> [flags]
@@ -636,7 +494,7 @@ Write one of init's starter files again
 
 Writes each named starter file, by its path in the project, as `autark8s init` does: `mise.toml`, `ansible/requirements.yml`, `AGENTS.md`, `.gitignore`, `.editorconfig`, `.prettierrc.yaml`, `.prettierignore`, `.gitleaks.toml`, `talos/oidc.yaml`, `kubernetes/settings/kustomization.yaml`, `kubernetes/settings/dns-vars.yaml`, `kubernetes/settings/azure-dns-vars.yaml`, `kubernetes/settings/operator-oidc-vars.yaml`, `kubernetes/settings/repo-vars.yaml`.
 
-A file already there is replaced only once you answer yes, or with `--yes`; what it held is lost, so commit it first. Without a terminal to ask on and without `--yes`, it is kept.
+A file already there is replaced only once you answer yes, or with `--apply`; what it held is lost, so commit it first. Without a terminal to ask on and without `--apply`, it is kept.
 
 ```text
 autark8s generate <file>... [flags]
@@ -646,15 +504,15 @@ autark8s generate <file>... [flags]
 
 ```text
   autark8s generate AGENTS.md .gitleaks.toml
-  autark8s generate mise.toml --yes
+  autark8s generate mise.toml --apply
 ```
 
 **Options**
 
 ```text
+      --apply          make the change without asking; outside a terminal the change is made only with it
   -h, --help           help for generate
       --tools string   the autark8s tools to pin: a release's tag, or a folder that holds the tree (default "@AUTARK8S_TAG@")
-  -y, --yes            replace a file already there without asking
 ```
 
 **Options inherited from parent commands**
@@ -669,7 +527,7 @@ autark8s generate <file>... [flags]
 
 ## autark8s host
 
-Keep a host file in step with its server
+Describe the project's hosts
 
 **Options**
 
@@ -686,7 +544,50 @@ Keep a host file in step with its server
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
+* [autark8s host add](#autark8s-host-add)	 - Add a host's starter file to the topology
 * [autark8s host pull](#autark8s-host-pull)	 - Replace a host file's hardware block with what its server has
+
+## autark8s host add
+
+Add a host's starter file to the topology
+
+**Synopsis**
+
+Writes `topology/hosts/<name>.yaml` with every CPU shared and no storage. Edit it to say which CPUs are exclusive and how the drives are used.
+
+With `--read-hardware` it reads the server's memory, CPUs, uplink and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. The first time `ssh` meets the server it asks you to accept its host key and keeps it in `~/.ssh/known_hosts`, where the install checks it. Without it, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
+
+```text
+autark8s host add <name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --read-hardware
+  autark8s host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144
+```
+
+**Options**
+
+```text
+      --address string   the host's public IPv4 address
+      --cpus int         how many CPUs the host has, counting threads
+  -h, --help             help for add
+      --memory-mib int   the host's memory in MiB
+      --read-hardware    read the CPUs, memory, uplink and drives over SSH as root, instead of taking --cpus and --memory-mib
+      --region string    where the host is, such as fsn1.hetzner
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe the project's hosts
 
 ## autark8s host pull
 
@@ -722,7 +623,7 @@ autark8s host pull <name> [flags]
 
 **SEE ALSO**
 
-* [autark8s host](#autark8s-host)	 - Keep a host file in step with its server
+* [autark8s host](#autark8s-host)	 - Describe the project's hosts
 
 ## autark8s init
 
@@ -917,7 +818,7 @@ autark8s update [flags]
 
 ```text
   autark8s update
-  autark8s update --to v0.2.0 --yes
+  autark8s update --to v0.2.0 --apply
   MISE_MINIMUM_RELEASE_AGE=0 mise exec autark8s@<release> -- autark8s update
 ```
 
@@ -925,10 +826,10 @@ autark8s update [flags]
 
 ```text
       --abort       give up a stopped update: back to where it started, its branch deleted
+      --apply       run mise install and mise run ansible-deps without asking
       --continue    commit the stopped release, once the files it named are fixed, and go on
   -h, --help        help for update
       --to string   the release to move to, a release candidate too (default: the newest full release)
-      --yes         run mise install and mise run ansible-deps without asking
 ```
 
 **Options inherited from parent commands**
@@ -940,3 +841,60 @@ autark8s update [flags]
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
+
+## autark8s vswitch
+
+Manage the project's vSwitches
+
+**Options**
+
+```text
+  -h, --help   help for vswitch
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s](#autark8s)	 - Create and maintain autark8s projects
+* [autark8s vswitch add](#autark8s-vswitch-add)	 - Add a vSwitch's starter file to the topology
+
+## autark8s vswitch add
+
+Add a vSwitch's starter file to the topology
+
+**Synopsis**
+
+Writes `topology/vswitches/<name>.yaml` with the clusters on it and no public addresses. Edit it to add the subnets and each cluster's addresses.
+
+```text
+autark8s vswitch add <name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s vswitch add ingress --cluster ci
+```
+
+**Options**
+
+```text
+      --cluster strings   a cluster whose nodes are on the vSwitch; repeat it
+  -h, --help              help for add
+      --vlan int          the vSwitch's VLAN ID, 4000 to 4091 (default: the lowest no vSwitch has)
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s vswitch](#autark8s-vswitch)	 - Manage the project's vSwitches

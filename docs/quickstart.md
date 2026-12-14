@@ -70,8 +70,7 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 2. Add both of your public keys to the project:
 
    ```sh
-   autark8s admin add:age <your name> <age1...>
-   autark8s admin add:ssh <your name> ~/.ssh/id_ed25519.pub
+   autark8s admin add <your name> --age <age1...> --ssh ~/.ssh/id_ed25519.pub
    ```
 
    They go into `autark8s.yaml`, and the CLI writes `.sops.yaml` from it: who can decrypt what, by path. Never edit `.sops.yaml` by hand.
@@ -83,7 +82,7 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 1. Write the host's file:
 
    ```sh
-   autark8s add host host-1 --address <public IPv4> --region <region> --read-hardware
+   autark8s host add host-1 --address <public IPv4> --region <region> --read-hardware
    ```
 
    `--region` is a name of your choosing for where the server is, such as `fsn1.hetzner`; the nodes on the host get it as `topology.kubernetes.io/region`. The command reads the server over SSH as `root` and writes `topology/hosts/host-1.yaml` with its memory, its drives and every CPU shared, and no storage. Edit it to say which CPUs VMs may pin and how the drives are used. [Topology](project/topology.md) explains every field, and [describing a host](procedures/describe-a-host.md) has the steps.

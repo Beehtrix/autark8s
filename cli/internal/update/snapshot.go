@@ -47,8 +47,16 @@ const signatureCheckRelease = "v0.1.0"
 
 // registered is the CLI's own registry. A version is added here, in the release that makes it.
 var registered = Snapshots{
+	"v0.2.0":              {Steps: commandRenames},
 	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
 	"v0.0.3":              {Steps: []Step{AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
+}
+
+// commandRenames moves the command names in the files a project holds, from the names v0.1.0 ships to v0.2.0's:
+// the admin key checks in mise.toml's tasks, and the admin commands the header of autark8s.yaml names.
+var commandRenames = []Step{
+	RenameText{Path: miseFile, Pairs: [][2]string{{"admin check:ssh", "admin check --ssh"}, {"admin check:age", "admin check --age"}}},
+	RenameText{Path: "autark8s.yaml", Pairs: [][2]string{{"admin add:ssh", "admin add --ssh"}, {"admin add:age", "admin add --age"}}},
 }
 
 // releaseAgeExcludes exempts the release's own tools from mise's minimum release age, as v0.1.0's init writes it.

@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
+	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -27,5 +28,5 @@ func Tools(cmd *cobra.Command) (project.Tools, error) {
 	if value == buildinfo.Dev {
 		return project.Tools{}, errors.New("this build of autark8s is not a release: pass --tools <release tag | folder>")
 	}
-	return project.ParseTools(value)
+	return project.ParseTools(homepath.Expand(value))
 }

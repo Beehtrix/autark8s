@@ -28,7 +28,7 @@ autark8s-robot vswitch pull <vswitch>
 Create the private network in the provider's panel or API, on a VLAN from 4000 to 4091, then write its file:
 
 ```sh
-autark8s add vswitch <vswitch> --vlan <vlan>
+autark8s vswitch add <vswitch> --vlan <vlan>
 ```
 
 When the provider routes a public subnet to it, add the subnet under `subnets` in the file, with its gateway.

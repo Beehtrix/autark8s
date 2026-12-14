@@ -146,7 +146,7 @@ func TestCheckAdminSSHKeysNamesEachAdminWhoseKeyIsWrong(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := AddAdminAgeKey(root, "hal", testAge("h")); err != nil {
+	if _, _, err := addAge(root, "hal", testAge("h")); err != nil {
 		t.Fatal(err)
 	}
 	problems, err := CheckAdminSSHKeys(root)
@@ -251,11 +251,11 @@ func TestAddAdminSSHKeyAddsTheKeyWithoutItsCommentAndKeepsTheFile(t *testing.T) 
 	path := filepath.Join(root, File)
 	before, _ := os.ReadFile(path)
 	key := testKey("ssh-ed25519", 1)
-	changed, err := AddAdminSSHKey(root, "ada", key+" ada@laptop")
+	changed, err := addSSH(root, "ada", key+" ada@laptop")
 	if err != nil || !changed {
 		t.Fatalf("changed %v, %v", changed, err)
 	}
-	if changed, err := AddAdminSSHKey(root, "grace", testKey("ssh-ed25519", 2)); err != nil || !changed {
+	if changed, err := addSSH(root, "grace", testKey("ssh-ed25519", 2)); err != nil || !changed {
 		t.Fatalf("second admin: changed %v, %v", changed, err)
 	}
 	after, _ := os.ReadFile(path)
@@ -271,11 +271,11 @@ func TestAddAdminSSHKeyAddsTheKeyWithoutItsCommentAndKeepsTheFile(t *testing.T) 
 func TestAddAdminSSHKeyTwiceChangesNothingTheSecondTime(t *testing.T) {
 	root := tofuProject(t)
 	key := testKey("ssh-ed25519", 1)
-	if _, err := AddAdminSSHKey(root, "ada", key); err != nil {
+	if _, err := addSSH(root, "ada", key); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadFile(filepath.Join(root, File))
-	changed, err := AddAdminSSHKey(root, "ada", key+" another comment")
+	changed, err := addSSH(root, "ada", key+" another comment")
 	after, _ := os.ReadFile(filepath.Join(root, File))
 	if err != nil || changed || string(before) != string(after) {
 		t.Fatalf("changed %v, %v", changed, err)
@@ -293,17 +293,17 @@ func TestAddAdminSSHKeyTakesTheKeysFileAndReadsOnlyThePublicOne(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "id.pub"), []byte(key+" ada@laptop\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := AddAdminSSHKey(root, "ada", filepath.Join(dir, "id")); err != nil || !changed {
+	if changed, err := addSSH(root, "ada", filepath.Join(dir, "id")); err != nil || !changed {
 		t.Fatalf("the name without .pub: changed %v, %v", changed, err)
 	}
-	if changed, err := AddAdminSSHKey(root, "ada", filepath.Join(dir, "id.pub")); err != nil || changed {
+	if changed, err := addSSH(root, "ada", filepath.Join(dir, "id.pub")); err != nil || changed {
 		t.Fatalf("the name with .pub, the same key: changed %v, %v", changed, err)
 	}
 	raw, _ := os.ReadFile(filepath.Join(root, File))
 	if !strings.Contains(string(raw), "  ada:\n    ssh_key: "+key+"\n") {
 		t.Errorf("no key in:\n%s", raw)
 	}
-	if _, err := AddAdminSSHKey(root, "eve", filepath.Join(dir, "absent")); err == nil || !strings.Contains(err.Error(), "absent.pub") {
+	if _, err := addSSH(root, "eve", filepath.Join(dir, "absent")); err == nil || !strings.Contains(err.Error(), "absent.pub") {
 		t.Errorf("a file that is not there: %v", err)
 	}
 }
@@ -311,7 +311,7 @@ func TestAddAdminSSHKeyTakesTheKeysFileAndReadsOnlyThePublicOne(t *testing.T) {
 func TestAddAdminSSHKeyRefusesWhatIsNotANewNamedPublicKey(t *testing.T) {
 	root := tofuProject(t)
 	key := testKey("ssh-ed25519", 1)
-	if _, err := AddAdminSSHKey(root, "ada", key); err != nil {
+	if _, err := addSSH(root, "ada", key); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadFile(filepath.Join(root, File))
@@ -325,7 +325,7 @@ func TestAddAdminSSHKeyRefusesWhatIsNotANewNamedPublicKey(t *testing.T) {
 		"an admin who has another key": {"ada", testKey("ssh-ed25519", 3)},
 		"a key another admin has":      {"eve", key},
 	} {
-		if changed, err := AddAdminSSHKey(root, c[0], c[1]); err == nil || changed {
+		if changed, err := addSSH(root, c[0], c[1]); err == nil || changed {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -362,7 +362,7 @@ func TestProjectFileEditsKeepItsMode(t *testing.T) {
 	if err := os.Chmod(path, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AddAdminSSHKey(root, "ada", testKey("ssh-ed25519", 1)); err != nil {
+	if _, err := addSSH(root, "ada", testKey("ssh-ed25519", 1)); err != nil {
 		t.Fatal(err)
 	}
 	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {

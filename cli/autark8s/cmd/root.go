@@ -16,6 +16,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/host"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/sops"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/state"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/vswitch"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/update"
@@ -36,14 +37,14 @@ func NewWith(version string, verify func(root string) update.Verifier) *cobra.Co
 			"`--project` starts the search in another folder.\n\n" +
 			"`autark8s init` pins this command and the autark8s tools in the project's `mise.toml`, " +
 			"so `mise install` gives everyone on the project the same versions.",
-		Example:       "  autark8s init infra\n  autark8s --project infra add host epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144",
+		Example:       "  autark8s init infra\n  autark8s --project infra host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144",
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
 	build := buildinfo.Parse(version)
 	flags.AddProject(cmd)
-	cmd.AddCommand(initCommand(build), generateCommand(build), updateCommand(build, verify), add.Command(build, verify), admin.Command(), cluster.Command(), host.Command(), state.Command(), sops.Command())
+	cmd.AddCommand(initCommand(build), generateCommand(build), updateCommand(build, verify), add.Command(build, verify), admin.Command(), cluster.Command(), host.Command(), vswitch.Command(), state.Command(), sops.Command())
 	return cmd
 }
 

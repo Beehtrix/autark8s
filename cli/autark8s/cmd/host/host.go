@@ -10,8 +10,8 @@ import "github.com/spf13/cobra"
 func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "host",
-		Short: "Keep a host file in step with its server",
+		Short: "Describe the project's hosts",
 	}
-	cmd.AddCommand(pullCommand())
+	cmd.AddCommand(addCommand(), pullCommand())
 	return cmd
 }

@@ -305,7 +305,7 @@ func TestUpdateLeavesOneCommitPerVersionEachChangingOnlyThePins(t *testing.T) {
 	start := git(t, root, "rev-parse", "HEAD")
 
 	res, err := runUpdate(t, root, update.Options{
-		Releases: releases("v0.0.1", pinned, "v0.0.3", "v0.0.4-rc.1", "v0.0.4", "v0.1.0"), Yes: true,
+		Releases: releases("v0.0.1", pinned, "v0.0.3", "v0.0.4-rc.1", "v0.0.4", "v0.1.0"), Apply: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -351,7 +351,7 @@ func TestASecondRunMakesTheNextFreeBranch(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	base := git(t, root, "rev-parse", "--abbrev-ref", "HEAD")
 	for _, want := range []string{"deps/autark8s", "deps/autark8s-1", "deps/autark8s-2"} {
-		if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true}); err != nil {
+		if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Apply: true}); err != nil {
 			t.Fatal(err)
 		}
 		if got := git(t, root, "rev-parse", "--abbrev-ref", "HEAD"); got != want {
@@ -364,7 +364,7 @@ func TestASecondRunMakesTheNextFreeBranch(t *testing.T) {
 func TestAReleaseCandidateIsTakenOnlyAsTheTarget(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	list := releases(pinned, "v0.0.3", "v0.1.0-rc.1", "v0.1.0-rc.2")
-	if _, err := runUpdate(t, root, update.Options{Releases: list, To: "v0.1.0-rc.2", Yes: true}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: list, To: "v0.1.0-rc.2", Apply: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := git(t, root, "log", "--format=%s", "-2"); got != "chore(deps): update autark8s to v0.1.0-rc.2\nchore(deps): update autark8s to v0.0.3" {
@@ -377,7 +377,7 @@ func TestAReleaseCandidateIsTakenOnlyAsTheTarget(t *testing.T) {
 
 func TestWithoutTargetTheNewestFullReleaseIsTheTarget(t *testing.T) {
 	root := newProject(t, pinned, "a")
-	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0-rc.1"), Yes: true})
+	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0-rc.1"), Apply: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +390,7 @@ func TestAReleaseGitHubNoLongerListsStopsTheUpdateBeforeAnyChange(t *testing.T) 
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	snapshots := update.Snapshots{"v0.0.4": update.Pseudo()}
-	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: snapshots, Yes: true})
+	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: snapshots, Apply: true})
 	if err == nil || !strings.Contains(err.Error(), "v0.0.4 is not listed on GitHub any more; it falls between v0.0.3 and v0.1.0") {
 		t.Fatalf("error: %v", err)
 	}
@@ -404,7 +404,7 @@ func TestPinsNamingDifferentReleasesAreRefusedAndEachIsListed(t *testing.T) {
 	f := "kubernetes/b/b.autark8s.yaml"
 	write(t, root, f, strings.Replace(read(t, root, f), "tag: "+pinned, "tag: v0.0.3", 1))
 	git(t, root, "commit", "-qam", "b is ahead")
-	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0"), Yes: true})
+	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0"), Apply: true})
 	if err == nil {
 		t.Fatal("update went on")
 	}
@@ -420,7 +420,7 @@ func TestPinsNamingDifferentReleasesAreRefusedAndEachIsListed(t *testing.T) {
 
 func TestAProjectThatPinsAFolderIsRefused(t *testing.T) {
 	root := newProject(t, "../platform/autark8s-tools", "a")
-	_, err := runUpdate(t, root, update.Options{Releases: releases("v0.0.3"), Yes: true})
+	_, err := runUpdate(t, root, update.Options{Releases: releases("v0.0.3"), Apply: true})
 	if err == nil || !strings.Contains(err.Error(), "pins a folder") || !strings.Contains(err.Error(), "tofu/clusters/a/main.tf") {
 		t.Errorf("error: %v", err)
 	}
@@ -429,12 +429,12 @@ func TestAProjectThatPinsAFolderIsRefused(t *testing.T) {
 func TestUncommittedChangesToTrackedFilesAreRefusedButUntrackedFilesAreNot(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	write(t, root, "notes.txt", "untracked")
-	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Apply: true}); err != nil {
 		t.Fatalf("an untracked file stopped the update: %v", err)
 	}
 	git(t, root, "checkout", "-q", "-")
 	write(t, root, "autark8s.yaml", read(t, root, "autark8s.yaml")+"# edit\n")
-	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true})
+	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Apply: true})
 	if err == nil || !strings.Contains(err.Error(), "autark8s.yaml") {
 		t.Errorf("error: %v", err)
 	}
@@ -453,7 +453,7 @@ func TestUpdateKeepsWhatElseTheClusterFileHoldsAndTheMirrorItNames(t *testing.T)
 		t.Fatalf("the component is not in the file:\n%s", before)
 	}
 
-	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true})
+	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Apply: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +486,7 @@ autark8s-tools = { version = "v0.0.2", matching_regex = "^autark8s-tools-" }
 prettier = "3.10.2"
 `)
 	git(t, root, "commit", "-qam", "format")
-	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Apply: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := read(t, root, "mise.toml"), strings.ReplaceAll(`# my tools
@@ -521,7 +521,7 @@ func (s stepWrites) Apply(env update.Env) ([]string, error) {
 func TestAVersionWithItsOwnSnapshotRunsItsStepsInOneCommit(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{stepWrites{"added.txt"}}}}
-	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: snapshots, Yes: true}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: snapshots, Apply: true}); err != nil {
 		t.Fatal(err)
 	}
 	files := git(t, root, "log", "--name-only", "--format=%s", "-3")
@@ -536,7 +536,7 @@ func TestAVersionWithItsOwnSnapshotRunsItsStepsInOneCommit(t *testing.T) {
 func TestTheDependenciesAreInstalledOnlyWhenTheAnswerIsYes(t *testing.T) {
 	for answer, installs := range map[string]bool{"y\n": true, "n\n": false, "": false} {
 		root := newProject(t, pinned, "a")
-		res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), In: strings.NewReader(answer)})
+		res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), In: strings.NewReader(answer), Terminal: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -548,6 +548,20 @@ func TestTheDependenciesAreInstalledOnlyWhenTheAnswerIsYes(t *testing.T) {
 		if printed == installs {
 			t.Errorf("answer %q: both commands printed = %v, want %v:\n%s", answer, printed, !installs, res.out)
 		}
+	}
+}
+
+func TestWithoutATerminalTheInstallIsNeverAskedAndItsCommandsArePrinted(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), In: strings.NewReader("y\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(res.calls.list, "mise install") || slices.Contains(res.calls.list, "mise run ansible-deps") {
+		t.Errorf("installed without a terminal or --apply: %v", res.calls.list)
+	}
+	if strings.Contains(res.out, "[y/N]") || !strings.Contains(res.out, "  mise install\n") || !strings.Contains(res.out, "  mise run ansible-deps\n") {
+		t.Errorf("output:\n%s", res.out)
 	}
 }
 
@@ -564,7 +578,7 @@ func comments(content string) []string {
 func TestTheReleaseInMiseTomlsHeaderCommentMovesAndNoOtherCommentChanges(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	before := comments(read(t, root, "mise.toml"))
-	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Apply: true}); err != nil {
 		t.Fatal(err)
 	}
 	after := comments(read(t, root, "mise.toml"))
@@ -606,7 +620,7 @@ func TestAnInsecureClusterHasItsDigestReadOverPlainHTTP(t *testing.T) {
 		t.Fatalf("the fixture is not insecure:\n%s", before)
 	}
 
-	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Digests: update.Registry{}, Yes: true}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Digests: update.Registry{}, Apply: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := read(t, root, f), bump(before, "v0.0.3"); got != want {
@@ -644,7 +658,7 @@ func TestAnUpdateEndsAtTheFirstVersionThatMustBeDeployedOnItsOwn(t *testing.T) {
 	// The branch is merged: the next run starts from v0.0.4 and stops at the next marked version.
 	git(t, root, "checkout", "-q", base)
 	git(t, root, "merge", "-q", "--ff-only", "deps/autark8s")
-	if _, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Yes: true}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Apply: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := git(t, root, "log", "--format=%s", "-1"); got != "chore(deps): update autark8s to v0.0.5" {
@@ -652,7 +666,7 @@ func TestAnUpdateEndsAtTheFirstVersionThatMustBeDeployedOnItsOwn(t *testing.T) {
 	}
 	git(t, root, "checkout", "-q", base)
 	git(t, root, "merge", "-q", "--ff-only", "deps/autark8s-1")
-	if _, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Yes: true}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Apply: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := git(t, root, "log", "--format=%s", "-1"); got != "chore(deps): update autark8s to v0.1.0" {
@@ -663,7 +677,7 @@ func TestAnUpdateEndsAtTheFirstVersionThatMustBeDeployedOnItsOwn(t *testing.T) {
 func TestAMarkedVersionThatIsTheTargetEndsTheUpdateAsAnyOther(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	snapshots := update.Snapshots{"v0.0.4": {DeployAlone: true}}
-	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: snapshots, Yes: true})
+	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: snapshots, Apply: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -683,7 +697,7 @@ func TestTheUpdateToV004RenamesLockMemoryInEveryHostFileAndKeepsItsValueAndComme
 	write(t, root, "topology/hosts/host-3.yaml", "name: host-3\n")
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "hosts")
-	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Yes: true}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Apply: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := read(t, root, "topology/hosts/host-1.yaml"), strings.Replace(locked, "lock_memory", "preallocate_memory", 1); got != want {
@@ -704,7 +718,7 @@ func TestAHostFileWithBothSettingsStopsTheUpdate(t *testing.T) {
 	write(t, root, "topology/hosts/host-1.yaml", "name: host-1\nlock_memory: true\npreallocate_memory: false\n")
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "hosts")
-	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Yes: true})
+	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Apply: true})
 	if err == nil || !strings.Contains(err.Error(), "topology/hosts/host-1.yaml has both lock_memory and preallocate_memory") {
 		t.Errorf("want a refusal naming the file and both settings, got %v", err)
 	}
@@ -729,12 +743,12 @@ func TestACLIThatIsNotTheTargetsRunsTheTargetsFromTheProjectAndReturnsItsExit(t 
 	start := git(t, root, "rev-parse", "HEAD")
 	h := &handoff{exit: errors.New("exit status 3")}
 	_, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.1.0"), To: "v0.1.0", Yes: true, Build: buildinfo.Parse("0.0.2"), Handoff: h.run,
+		Releases: releases(pinned, "v0.0.3", "v0.1.0"), To: "v0.1.0", Apply: true, Build: buildinfo.Parse("0.0.2"), Handoff: h.run,
 	})
 	if err != h.exit {
 		t.Errorf("error %v, want the target's exit %v", err, h.exit)
 	}
-	if h.cmd != cliOf("v0.1.0") || strings.Join(h.args, " ") != "update --to v0.1.0 --yes" {
+	if h.cmd != cliOf("v0.1.0") || strings.Join(h.args, " ") != "update --to v0.1.0 --apply" {
 		t.Errorf("ran %s %v", h.cmd, h.args)
 	}
 	if h.dir != root {
@@ -792,7 +806,7 @@ func TestTheTargetsCLIRunsTheUpdateItselfEvenWhenMarked(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	h := &handoff{}
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3"), Build: buildinfo.Parse("0.0.3"), StartedBy: pinned, Yes: true, Handoff: h.run,
+		Releases: releases(pinned, "v0.0.3"), Build: buildinfo.Parse("0.0.3"), StartedBy: pinned, Apply: true, Handoff: h.run,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -809,7 +823,7 @@ func TestACLIStampedWithoutTheVMatchesATargetWithIt(t *testing.T) {
 		root := newProject(t, pinned, "a")
 		h := &handoff{}
 		if _, err := runUpdate(t, root, update.Options{
-			Releases: releases(pinned, "v0.0.4"), Build: buildinfo.Parse("0.0.4"), StartedBy: startedBy, Yes: true, Handoff: h.run,
+			Releases: releases(pinned, "v0.0.4"), Build: buildinfo.Parse("0.0.4"), StartedBy: startedBy, Apply: true, Handoff: h.run,
 		}); err != nil {
 			t.Fatalf("started by %q: %v", startedBy, err)
 		}
@@ -832,7 +846,7 @@ func TestAProjectWithoutGitleaksGetsItInV003sCommitAndTheCheckPasses(t *testing.
 	start := git(t, root, "rev-parse", "HEAD")
 
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3"), Snapshots: update.Registered(), Yes: true,
+		Releases: releases(pinned, "v0.0.3"), Snapshots: update.Registered(), Apply: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -864,7 +878,7 @@ func TestAProjectThatHasGitleaksKeepsItAsItIs(t *testing.T) {
 	git(t, root, "commit", "-q", "-am", "own gitleaks config")
 
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3"), Snapshots: update.Registered(), Yes: true,
+		Releases: releases(pinned, "v0.0.3"), Snapshots: update.Registered(), Apply: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -907,7 +921,7 @@ func TestTheSignatureCheckIsWrittenInV004sCommitWhereItIsMissing(t *testing.T) {
 	}
 
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Yes: true,
+		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Apply: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -947,7 +961,7 @@ func TestAnArtifactWhoseSignatureFailsStopsTheUpdateBeforeAnyChange(t *testing.T
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	_, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Yes: true,
+		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Apply: true,
 		Verify: fakeVerifier{refuse: map[string]string{"v0.0.4": "no matching signatures"}},
 	})
 	if err == nil || !strings.Contains(err.Error(), "v0.0.4") || !strings.Contains(err.Error(), "no matching signatures") {
@@ -973,7 +987,7 @@ func TestAMirrorWhoseDigestDiffersOrCannotBeReadStopsTheUpdateBeforeAnyChange(t 
 		root := newProject(t, pinned, "a", "b")
 		onMirror(t, root, mirror)
 		start := git(t, root, "rev-parse", "HEAD")
-		_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Digests: d, Yes: true})
+		_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Digests: d, Apply: true})
 		if err == nil || !strings.Contains(err.Error(), "v0.0.3") || !strings.Contains(err.Error(), "kubernetes/a/a.autark8s.yaml") {
 			t.Errorf("%s: error %v, want one naming v0.0.3 and the cluster's file", name, err)
 		}
@@ -989,7 +1003,7 @@ func TestAMirrorWhoseDigestMatchesIsWrittenAndWarnedAboutAtTheStartAndTheEnd(t *
 	before := read(t, root, f)
 
 	res, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3"), Digests: mirrorDigests{mirror: mirror, digest: digestOf("v0.0.3")}, Yes: true,
+		Releases: releases(pinned, "v0.0.3"), Digests: mirrorDigests{mirror: mirror, digest: digestOf("v0.0.3")}, Apply: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1012,7 +1026,7 @@ func TestATargetCLIWhoseAttestationFailsIsNotRun(t *testing.T) {
 	start := git(t, root, "rev-parse", "HEAD")
 	h := &handoff{}
 	_, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3"), Build: buildinfo.Parse("0.0.2"), Yes: true, Handoff: h.run,
+		Releases: releases(pinned, "v0.0.3"), Build: buildinfo.Parse("0.0.2"), Apply: true, Handoff: h.run,
 		Verify: fakeVerifier{refuseCLI: map[string]string{"v0.0.3": "GitHub holds no attestation of it"}},
 	})
 	if err == nil || !strings.Contains(err.Error(), "v0.0.3") || !strings.Contains(err.Error(), "no attestation") {
@@ -1046,7 +1060,7 @@ func TestAMirrorWithoutADigestWhoseTagNamesAnotherDigestStopsTheUpdateBeforeAnyC
 		root := newProject(t, pinned, "a", "b")
 		f := onMirrorWithoutDigest(t, root, mirror)
 		start := git(t, root, "rev-parse", "HEAD")
-		_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Digests: d, Yes: true})
+		_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Digests: d, Apply: true})
 		if err == nil || !strings.Contains(err.Error(), "v0.0.3") || !strings.Contains(err.Error(), f) {
 			t.Errorf("%s: error %v, want one naming v0.0.3 and the cluster's file", name, err)
 		}
@@ -1061,7 +1075,7 @@ func TestAMirrorWithoutADigestWhoseTagMatchesIsWarnedAboutAndGetsNoDigest(t *tes
 	before := read(t, root, f)
 
 	res, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3"), Digests: mirrorDigests{mirror: mirror, digest: digestOf("v0.0.3")}, Yes: true,
+		Releases: releases(pinned, "v0.0.3"), Digests: mirrorDigests{mirror: mirror, digest: digestOf("v0.0.3")}, Apply: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1088,7 +1102,7 @@ func TestAProjectMadeBeforeTheReleaseAgeExcludesGetsThemInV004sCommitAsInitWrite
 	git(t, root, "commit", "-qam", "mise.toml as v0.0.2 wrote it")
 
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Yes: true,
+		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Apply: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1109,7 +1123,7 @@ func TestAProjectThatListsTheReleaseAgeExcludesKeepsThemAsTheyAre(t *testing.T) 
 	before := read(t, root, "mise.toml")
 
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Yes: true,
+		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Apply: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1122,7 +1136,7 @@ func TestAToolsArchiveWhoseAttestationFailsStopsTheUpdateBeforeAnyChange(t *test
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	_, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3"), Yes: true,
+		Releases: releases(pinned, "v0.0.3"), Apply: true,
 		Verify: fakeVerifier{refuseTools: map[string]string{"v0.0.3": "no matching CertificateIdentity"}},
 	})
 	if err == nil || !strings.Contains(err.Error(), "v0.0.3") || !strings.Contains(err.Error(), "no matching CertificateIdentity") {
@@ -1135,7 +1149,7 @@ func TestTheToolsVerifiedAreThoseOfTheVersionTheUpdateEndsOn(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	var checked []string
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Yes: true,
+		Releases: releases(pinned, "v0.0.3", "v0.0.4"), Apply: true,
 		Snapshots: update.Snapshots{"v0.0.3": {DeployAlone: true}},
 		Verify:    fakeVerifier{tools: &checked},
 	}); err != nil {
@@ -1150,7 +1164,7 @@ func TestAPatchOnItsLinesBranchIsTheTargetWhenNamed(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	list := branched{fakeReleases: releases(pinned, "v0.1.0", "v0.1.1", "v0.2.0"), on: map[string]string{"v0.1.1": "release/v0.1"}}
 
-	res, err := runUpdate(t, root, update.Options{Releases: list, To: "v0.1.1", Yes: true})
+	res, err := runUpdate(t, root, update.Options{Releases: list, To: "v0.1.1", Apply: true})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
@@ -1165,7 +1179,7 @@ func TestAnUpdateStopsBeforeAnyChangeWhenGitHubCannotSayWhereARelease(t *testing
 	start := git(t, root, "rev-parse", "HEAD")
 	list := branched{fakeReleases: releases(pinned, "v0.0.3", "v0.1.0"), fail: map[string]bool{"v0.0.3": true}}
 
-	if _, err := runUpdate(t, root, update.Options{Releases: list, Yes: true}); err == nil || !strings.Contains(err.Error(), "v0.0.3") {
+	if _, err := runUpdate(t, root, update.Options{Releases: list, Apply: true}); err == nil || !strings.Contains(err.Error(), "v0.0.3") {
 		t.Errorf("error %v, want one naming v0.0.3", err)
 	}
 	if got := git(t, root, "rev-parse", "HEAD"); got != start {
@@ -1173,5 +1187,43 @@ func TestAnUpdateStopsBeforeAnyChangeWhenGitHubCannotSayWhereARelease(t *testing
 	}
 	if got := git(t, root, "branch", "--list", "deps/*"); got != "" {
 		t.Errorf("the update made a branch: %s", got)
+	}
+}
+
+func TestTheUpdateToV020RenamesTheCommandsAV010ProjectCarriesAndTheNextRunChangesNothing(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	old := strings.NewReplacer("admin check --ssh", "admin check:ssh", "admin check --age", "admin check:age").Replace(read(t, root, "mise.toml"))
+	if !strings.Contains(old, "admin check:ssh") {
+		t.Fatal("the starter has no admin check task to make a v0.1.0 one from")
+	}
+	write(t, root, "mise.toml", old)
+	header := "# admins.<name>.ssh_key: a key; `autark8s admin add:ssh` sets it.\n# admins.<name>.age_key: a recipient; `autark8s admin add:age` sets it.\n# clusters.<name>.age_key: `autark8s cluster add:age` sets it.\n"
+	write(t, root, "autark8s.yaml", header+"dns: {}\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "a v0.1.0 project")
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.2.0"), Snapshots: update.Snapshots{"v0.2.0": update.Registered()["v0.2.0"]}, Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	mise, yaml := read(t, root, "mise.toml"), read(t, root, "autark8s.yaml")
+	for _, want := range []string{"run = \"autark8s admin check --ssh\"", "run = \"autark8s admin check --age\"", "(autark8s admin check --ssh)"} {
+		if !strings.Contains(mise, want) {
+			t.Errorf("mise.toml lacks %s:\n%s", want, mise)
+		}
+	}
+	for _, want := range []string{"`autark8s admin add --ssh` sets it", "`autark8s admin add --age` sets it", "`autark8s cluster add:age` sets it"} {
+		if !strings.Contains(yaml, want) {
+			t.Errorf("autark8s.yaml lacks %s:\n%s", want, yaml)
+		}
+	}
+	for _, old := range []string{"check:ssh", "check:age", "add:ssh", "add:age"} {
+		if strings.Contains(mise+yaml, "admin "+old) {
+			t.Errorf("the old name admin %s is left", old)
+		}
+	}
+	steps := update.Registered()["v0.2.0"].Steps
+	for _, s := range steps {
+		if files, err := s.Apply(update.Env{Root: root}); err != nil || len(files) > 0 {
+			t.Errorf("a second run changed %v, %v", files, err)
+		}
 	}
 }

@@ -47,7 +47,7 @@ func TestTheMergeStepCommitsTheFilesItMergedAndLeavesAMissingFileAndOneEqualToTh
 		steps = append(steps, valuesMerge(f))
 	}
 
-	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: steps}}, Yes: true})
+	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: steps}}, Apply: true})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
@@ -70,7 +70,7 @@ func TestAConflictingMergeStopsWithGitsMarkersAndContinueCommitsTheFileTheOperat
 	root := newProject(t, pinned, "a")
 	commitFiles(t, root, map[string]string{"values.yaml": strings.Replace(valuesBase, "1.36", "1.36-ours", 1)})
 	start := git(t, root, "rev-parse", "HEAD")
-	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{valuesMerge("values.yaml")}}}, Yes: true}
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{valuesMerge("values.yaml")}}}, Apply: true}
 
 	res, err := runUpdate(t, root, o)
 	if !errors.Is(err, update.ErrStopped) {
@@ -131,7 +131,7 @@ func TestEachMergeTakesTheBaseOfTheReleaseTheProjectComesFromAtItsVersion(t *tes
 		"v0.0.4": {Steps: []update.Step{update.Merge{Path: "at-v004.yaml", Theirs: "a: 4\n", Bases: bases}}},
 	}
 
-	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: snapshots, Yes: true})
+	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: snapshots, Apply: true})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
 	}

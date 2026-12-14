@@ -11,9 +11,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -64,7 +69,7 @@ func TestACommandFindsTheProjectFromAFolderInsideIt(t *testing.T) {
 	if err := os.MkdirAll(inside, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	out, err := run(t, "--project", inside, "add", "host", "host-1",
+	out, err := run(t, "--project", inside, "host", "add", "host-1",
 		"--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536")
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +115,7 @@ func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
 	}
 	pathsUnderRoot(t, root, out)
 	inside := filepath.Join(root, "kubernetes")
-	if _, err := run(t, "--project", inside, "add", "host", "host-1",
+	if _, err := run(t, "--project", inside, "host", "add", "host-1",
 		"--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
 		t.Fatal(err)
 	}
@@ -119,9 +124,9 @@ func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
-		{"add", "host", "host-2", "--address", "198.51.100.11", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"},
+		{"host", "add", "host-2", "--address", "198.51.100.11", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"},
 		{"add", "cluster:topology", "ci", "--host", "host-1", "--api-hostname", "k8s.ci.infra.example.com"},
-		{"add", "vswitch", "ingress", "--cluster", "ci"},
+		{"vswitch", "add", "ingress", "--cluster", "ci"},
 		{"add", "cluster:talos", "ci"},
 		{"state", "set", "--bucket", "state", "--region", "region-1", "--endpoint", "https://s3.example.com"},
 		{"add", "cluster:tofu", "ci", "--modules", "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.0.1"},
@@ -147,7 +152,7 @@ func TestAddClusterKubernetesWarnsOnlyWhenItCannotVerifyTheArtifact(t *testing.T
 	if _, err := run(t, "init", root); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run(t, "--project", root, "add", "host", "host-1",
+	if _, err := run(t, "--project", root, "host", "add", "host-1",
 		"--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +186,7 @@ func tofuProject(t *testing.T) string {
 	if _, err := run(t, "init", root); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run(t, "--project", root, "add", "host", "host-1", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
+	if _, err := run(t, "--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "topology", "hosts", "host-1.yaml"), []byte("name: host-1\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
@@ -318,7 +323,7 @@ func TestAddHostNeedsItsFourFacts(t *testing.T) {
 	if _, err := run(t, "init", root); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run(t, "--project", root, "add", "host", "host-1", "--address", "198.51.100.10"); err == nil {
+	if _, err := run(t, "--project", root, "host", "add", "host-1", "--address", "198.51.100.10"); err == nil {
 		t.Error("accepted a host with no region, CPUs or memory")
 	}
 }
@@ -341,7 +346,7 @@ func TestAddHostRefusesFlagsThatDoNotFitTogether(t *testing.T) {
 		"--read-hardware with a name":    {"--address", "host.example.com", "--region", region, "--read-hardware"},
 		"--from, which no longer exists": {"--from", address, "--region", region},
 	} {
-		if _, err := run(t, append([]string{"--project", root, "add", "host", "host-1"}, args...)...); err == nil {
+		if _, err := run(t, append([]string{"--project", root, "host", "add", "host-1"}, args...)...); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -369,7 +374,7 @@ func TestAddHostReadsTheHardwareOverSSHOnlyWithReadHardware(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := run(t, "--project", root, "add", "host", "host-1", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
+	if _, err := run(t, "--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(bin, "called")); err == nil {
@@ -383,7 +388,7 @@ func TestAddHostReadsTheHardwareOverSSHOnlyWithReadHardware(t *testing.T) {
 		t.Errorf("the flags are not in the file:\n%s", given)
 	}
 
-	if _, err := run(t, "--project", root, "add", "host", "host-2", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--read-hardware"); err != nil {
+	if _, err := run(t, "--project", root, "host", "add", "host-2", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--read-hardware"); err != nil {
 		t.Fatal(err)
 	}
 	read, err := os.ReadFile(filepath.Join(root, "topology", "hosts", "host-2.yaml"))
@@ -430,7 +435,7 @@ func TestAdminCheckSSHFailsOnAWrongKeyAndPassesOnceItIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
-	if _, err := run(t, "--project", root, "admin", "add:ssh", "ada", key); err != nil {
+	if _, err := run(t, "--project", root, "admin", "add", "ada", "--ssh", key); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, "autark8s.yaml")
@@ -441,13 +446,13 @@ func TestAdminCheckSSHFailsOnAWrongKeyAndPassesOnceItIsGone(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Replace(string(raw), key, key+" ada@laptop", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := run(t, "--project", root, "admin", "check:ssh"); err == nil || !strings.Contains(out, "ada:") {
+	if out, err := run(t, "--project", root, "admin", "check", "--ssh"); err == nil || !strings.Contains(out, "ada:") {
 		t.Errorf("a key with a comment passed: %q, %v", out, err)
 	}
 	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := run(t, "--project", root, "admin", "check:ssh"); err != nil {
+	if out, err := run(t, "--project", root, "admin", "check", "--ssh"); err != nil {
 		t.Errorf("a valid key failed: %q, %v", out, err)
 	}
 }
@@ -458,7 +463,7 @@ func TestAdminCheckAgeFailsOnAWrongKeyAndPassesOnceItIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
-	if _, err := run(t, "--project", root, "admin", "add:age", "ada", key); err != nil {
+	if _, err := run(t, "--project", root, "admin", "add", "ada", "--age", key); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, "autark8s.yaml")
@@ -470,13 +475,13 @@ func TestAdminCheckAgeFailsOnAWrongKeyAndPassesOnceItIsGone(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Replace(string(raw), key, typo, 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := run(t, "--project", root, "admin", "check:age"); err == nil || !strings.Contains(out, "ada:") {
+	if out, err := run(t, "--project", root, "admin", "check", "--age"); err == nil || !strings.Contains(out, "ada:") {
 		t.Errorf("a key with a typo passed: %q, %v", out, err)
 	}
 	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := run(t, "--project", root, "admin", "check:age"); err != nil {
+	if out, err := run(t, "--project", root, "admin", "check", "--age"); err != nil {
 		t.Errorf("a valid key failed: %q, %v", out, err)
 	}
 }
@@ -496,7 +501,7 @@ func TestAdminCheckAgeFailsOnClustersSharingAKeyAndChangesNothing(t *testing.T) 
 	if err := os.WriteFile(path, []byte(shared), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := run(t, "--project", root, "admin", "check:age")
+	out, err := run(t, "--project", root, "admin", "check", "--age")
 	if err == nil || !strings.Contains(out, "the b cluster: the key is the a cluster's too") || strings.Contains(out, "the a cluster:") {
 		t.Errorf("clusters sharing a key: %q, %v", out, err)
 	}
@@ -511,7 +516,7 @@ func TestSOPSRenderTellsToReEncryptOnlyWhenRecipientsChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
-	out, err := run(t, "--project", root, "admin", "add:age", "ada", key)
+	out, err := run(t, "--project", root, "admin", "add", "ada", "--age", key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -538,7 +543,7 @@ func TestAdminRemoveRewritesTheSOPSConfigWithoutTheAdmin(t *testing.T) {
 	}
 	keep, gone := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p", "age1q6p36q69rash3ay9dm5gukxpzfdwwq9y7dwkl0e8eez2qq40kd5scwkn92"
 	for name, key := range map[string]string{"ada": keep, "bob": gone} {
-		if _, err := run(t, "--project", root, "admin", "add:age", name, key); err != nil {
+		if _, err := run(t, "--project", root, "admin", "add", name, "--age", key); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -567,7 +572,7 @@ func generate(t *testing.T, root string, in io.Reader, args ...string) (string, 
 	return out.String(), err
 }
 
-func TestGenerateReplacesAFileOnlyOnAYes(t *testing.T) {
+func TestGenerateReplacesAFileOnlyOnAYesOrApply(t *testing.T) {
 	root := t.TempDir()
 	if _, err := run(t, "init", root); err != nil {
 		t.Fatal(err)
@@ -589,10 +594,10 @@ func TestGenerateReplacesAFileOnlyOnAYes(t *testing.T) {
 		args    []string
 		replace bool
 	}{
-		{"no", strings.NewReader("n\n"), nil, false},
-		{"no answer", strings.NewReader(""), nil, false},
-		{"yes", strings.NewReader("y\n"), nil, true},
-		{"--yes", strings.NewReader(""), []string{"-y"}, true},
+		{"no", interact.AsTerminal(strings.NewReader("n\n")), nil, false},
+		{"no answer", interact.AsTerminal(strings.NewReader("")), nil, false},
+		{"yes", interact.AsTerminal(strings.NewReader("y\n")), nil, true},
+		{"--apply", strings.NewReader(""), []string{"--apply"}, true},
 		{"no terminal", pipe(), nil, false},
 	} {
 		if err := os.WriteFile(agents, []byte("mine\n"), 0o644); err != nil {
@@ -604,5 +609,223 @@ func TestGenerateReplacesAFileOnlyOnAYes(t *testing.T) {
 		if got, _ := os.ReadFile(agents); (string(got) != "mine\n") != c.replace {
 			t.Errorf("%s: replaced is %v, want %v", c.name, !c.replace, c.replace)
 		}
+	}
+}
+
+func TestAdminAddOutsideATerminalNamesEveryMissingValueAndWithThemWritesTheKeys(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	_, err := run(t, "--project", root, "admin", "add")
+	if err == nil {
+		t.Fatal("no error")
+	}
+	for _, want := range []string{"<name>", "at least one of --ssh, --age"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %s", err, want)
+		}
+	}
+	age := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+	ssh := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	if _, err := run(t, "--project", root, "admin", "add", "ada", "--age", age, "--ssh", ssh); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]string{"autark8s.yaml": ssh, ".sops.yaml": age} {
+		raw, err := os.ReadFile(filepath.Join(root, file))
+		if err != nil || !strings.Contains(string(raw), want) {
+			t.Errorf("%s does not hold the key: %v", file, err)
+		}
+	}
+}
+
+func TestAdminAddAsksForWhatIsMissingInATerminal(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	age := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+	var out bytes.Buffer
+	cmd := NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetIn(interact.AsTerminal(strings.NewReader("ada\n\n" + age + "\n")))
+	cmd.SetArgs([]string{"--project", root, "admin", "add"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("%v: %s", err, out.String())
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "autark8s.yaml"))
+	if err != nil || !strings.Contains(string(raw), age) {
+		t.Errorf("the age key was not written: %v\n%s", err, raw)
+	}
+}
+
+func TestAdminCheckWithNeitherFlagChecksBothKinds(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	age := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+	ssh := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	if _, err := run(t, "--project", root, "admin", "add", "ada", "--age", age, "--ssh", ssh); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "autark8s.yaml")
+	raw, _ := os.ReadFile(path)
+	broken := strings.Replace(strings.Replace(string(raw), ssh, ssh+" ada@laptop", 1), age, age[:len(age)-1]+"x", 1)
+	if err := os.WriteFile(path, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, "--project", root, "admin", "check")
+	if err == nil || !strings.Contains(out, "comment") || !strings.Contains(out, "age recipient") {
+		t.Errorf("both kinds should be reported: %q, %v", out, err)
+	}
+}
+
+func TestEveryCommandTheV020SnapshotWritesIntoAProjectExists(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("mise.toml", "[tasks.a]\nrun = \"autark8s admin check:ssh\"\n[tasks.b]\nrun = \"autark8s admin check:age\"\n")
+	write("autark8s.yaml", "# `autark8s admin add:ssh` sets it; `autark8s admin add:age` sets it.\n")
+	for _, step := range update.Registered()["v0.2.0"].Steps {
+		if _, err := step.Apply(update.Env{Root: root}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var commands []string
+	for _, name := range []string{"mise.toml", "autark8s.yaml"} {
+		raw, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range regexp.MustCompile("autark8s (admin [a-z]+ --[a-z]+)").FindAllStringSubmatch(string(raw), -1) {
+			commands = append(commands, m[1])
+		}
+	}
+	if len(commands) != 4 {
+		t.Fatalf("found %v, want four commands", commands)
+	}
+	for _, c := range commands {
+		args := strings.Fields(c)
+		cmd, rest, err := NewWith("test", func(string) update.Verifier { return fakeVerifier{} }).Find(args)
+		if err != nil || cmd.Name() == "admin" || len(rest) != 1 || cmd.Flags().Lookup(strings.TrimPrefix(rest[0], "--")) == nil {
+			t.Errorf("%q is not a command: %v", c, err)
+		}
+	}
+}
+
+func TestUpdateYesOutsideATerminalBehavesAsApply(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--apply", "--yes"} {
+		var got update.Options
+		cmd := NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
+		cmd.RemoveCommand(findSub(cmd, "update"))
+		cmd.AddCommand(updateCommandRunning(buildinfo.Build{}, func(string) update.Verifier { return fakeVerifier{} },
+			func(o update.Options) error { got = o; return nil }))
+		cmd.SetArgs([]string{"update", flag, "--project", root})
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("update %s: %v", flag, err)
+		}
+		if !got.Apply {
+			t.Errorf("update %s did not apply", flag)
+		}
+	}
+}
+
+func TestUpdateYesIsHiddenFromHelp(t *testing.T) {
+	out, err := run(t, "update", "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "--yes") {
+		t.Errorf("help shows --yes:\n%s", out)
+	}
+}
+
+func findSub(parent *cobra.Command, name string) *cobra.Command {
+	for _, c := range parent.Commands() {
+		if c.Name() == name {
+			return c
+		}
+	}
+	return nil
+}
+
+func TestAdminAddAsksAgainForAKeyItRefusesAndOutsideATerminalTheFlagFailsTheSame(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	age := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+	var out bytes.Buffer
+	cmd := NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetIn(interact.AsTerminal(strings.NewReader("ada\n\nnot-a-key\n" + age + "\n")))
+	cmd.SetArgs([]string{"--project", root, "admin", "add"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("%v: %s", err, out.String())
+	}
+	refusal := "not an age recipient"
+	if strings.Count(out.String(), refusal) != 1 {
+		t.Errorf("the refusal was not shown once at the prompt:\n%s", out.String())
+	}
+	raw, _ := os.ReadFile(filepath.Join(root, "autark8s.yaml"))
+	if !strings.Contains(string(raw), age) {
+		t.Errorf("the second answer was not written:\n%s", raw)
+	}
+	flagOut, err := run(t, "--project", root, "admin", "add", "bob", "--age", "not-a-key")
+	if err == nil || !strings.Contains(err.Error()+flagOut, refusal) {
+		t.Errorf("--age with a bad key: %v %q", err, flagOut)
+	}
+}
+
+func TestAPathWithATildeNamesTheHomeFolderWhetherPromptedOrGivenOnAFlag(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".ssh", "id.pub"), []byte(key+" ada@laptop\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(home, "infra")
+	if _, err := run(t, "init", "~/infra"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "--project=~/infra", "admin", "add", "ada", "--ssh=~/.ssh/id.pub"); err != nil {
+		t.Fatalf("flags: %v", err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(root, "autark8s.yaml"))
+	if !strings.Contains(string(raw), key) {
+		t.Errorf("the key behind --ssh=~/... was not written:\n%s", raw)
+	}
+
+	other := filepath.Join(home, "other")
+	if _, err := run(t, "init", other); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	cmd := NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SetIn(interact.AsTerminal(strings.NewReader("bob\n~/.ssh/id.pub\n\n")))
+	cmd.SetArgs([]string{"--project", other, "admin", "add"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("prompt: %v\n%s", err, out.String())
+	}
+	raw, _ = os.ReadFile(filepath.Join(other, "autark8s.yaml"))
+	if !strings.Contains(string(raw), key) {
+		t.Errorf("the key behind the prompted ~/... was not written:\n%s\n%s", raw, out.String())
 	}
 }

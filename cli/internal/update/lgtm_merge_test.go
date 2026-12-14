@@ -69,7 +69,7 @@ func lgtmProject(t *testing.T, withLGTM []string, others ...string) (string, upd
 func toV010(t *testing.T, root string, patch, rules update.Merge) (outcome, error) {
 	t.Helper()
 	snapshots := update.Snapshots{"v0.1.0": {Steps: []update.Step{patch, rules}}}
-	return runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.1.0"), Snapshots: snapshots, Yes: true})
+	return runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.1.0"), Snapshots: snapshots, Apply: true})
 }
 
 // replaceOnce returns content with old replaced by new, failing when old is not there.
@@ -220,7 +220,7 @@ func TestAnOlderLinesPatchIsNotAStepToANewerLineAndItsMergesStillBringTheFix(t *
 	snapshots := update.Snapshots{"v0.1.0": {Steps: []update.Step{patch, rules}}}
 	verify := fakeVerifier{refuse: map[string]string{"v0.0.4": "v0.0.4 was verified"}}
 
-	res, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Verify: verify, Yes: true})
+	res, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Verify: verify, Apply: true})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
@@ -247,7 +247,7 @@ func TestAnEditToAV004ProjectsMimirRulesMergesAgainstWhatV004Shipped(t *testing.
 	commitFiles(t, root, map[string]string{at(patchFile, "a"): patch.Bases["v0.0.4"], at(rulesFile, "a"): ours})
 	snapshots := update.Snapshots{"v0.1.0": {Steps: []update.Step{patch, rules}}}
 
-	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.0.4", "v0.1.0"), Snapshots: snapshots, Yes: true})
+	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.0.4", "v0.1.0"), Snapshots: snapshots, Apply: true})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
 	}

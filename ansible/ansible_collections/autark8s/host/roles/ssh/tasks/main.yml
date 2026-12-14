@@ -13,7 +13,7 @@
 - name: Check an admin has an SSH key, as removing every key locks everyone out
   ansible.builtin.assert:
     that: admin_ssh_keys | default([]) | length > 0
-    fail_msg: No admin has an SSH key in autark8s.yaml; add one with `autark8s admin add:ssh`.
+    fail_msg: No admin has an SSH key in autark8s.yaml; add one with `autark8s admin add --ssh`.
     quiet: true
 
 - name: Authorise exactly the admins' keys for root

@@ -14,10 +14,10 @@ import (
 func keyHolders(t *testing.T) string {
 	t.Helper()
 	root := tofuProject(t)
-	if _, _, err := AddAdminAgeKey(root, "ada", testAge("ada")); err != nil {
+	if _, _, err := addAge(root, "ada", testAge("ada")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AddAdminSSHKey(root, "ada", testKey("ssh-ed25519", 1)); err != nil {
+	if _, err := addSSH(root, "ada", testKey("ssh-ed25519", 1)); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := SetClusterAgeKey(root, "a", testAge("cluster a")); err != nil {
@@ -33,12 +33,12 @@ func TestAKeyHeldByAnotherIsRefusedNamingItsHolder(t *testing.T) {
 		try   func() (bool, error)
 		names string
 	}{
-		"admin vs admin, age":      {func() (bool, error) { return changedOnly(AddAdminAgeKey(root, "eve", testAge("ada"))) }, "ada"},
-		"admin vs cluster, age":    {func() (bool, error) { return changedOnly(AddAdminAgeKey(root, "eve", testAge("cluster a"))) }, "a cluster"},
-		"admin named as a cluster": {func() (bool, error) { return changedOnly(AddAdminAgeKey(root, "a", testAge("cluster a"))) }, "a cluster"},
+		"admin vs admin, age":      {func() (bool, error) { return changedOnly(addAge(root, "eve", testAge("ada"))) }, "ada"},
+		"admin vs cluster, age":    {func() (bool, error) { return changedOnly(addAge(root, "eve", testAge("cluster a"))) }, "a cluster"},
+		"admin named as a cluster": {func() (bool, error) { return changedOnly(addAge(root, "a", testAge("cluster a"))) }, "a cluster"},
 		"cluster vs admin, age":    {func() (bool, error) { return changedOnly(SetClusterAgeKey(root, "b", testAge("ada"))) }, "ada"},
 		"cluster vs cluster, age":  {func() (bool, error) { return changedOnly(SetClusterAgeKey(root, "b", testAge("cluster a"))) }, "a cluster"},
-		"admin vs admin, SSH":      {func() (bool, error) { return AddAdminSSHKey(root, "eve", testKey("ssh-ed25519", 1)) }, "ada"},
+		"admin vs admin, SSH":      {func() (bool, error) { return addSSH(root, "eve", testKey("ssh-ed25519", 1)) }, "ada"},
 	} {
 		changed, err := c.try()
 		if err == nil || changed || !strings.Contains(err.Error(), c.names) {
@@ -54,18 +54,18 @@ func TestAHolderKeepsItsOneKey(t *testing.T) {
 	root := keyHolders(t)
 	before, _ := os.ReadFile(filepath.Join(root, File))
 	for name, try := range map[string]func() (bool, error){
-		"an admin's age key again":  func() (bool, error) { return changedOnly(AddAdminAgeKey(root, "ada", testAge("ada"))) },
+		"an admin's age key again":  func() (bool, error) { return changedOnly(addAge(root, "ada", testAge("ada"))) },
 		"a cluster's age key again": func() (bool, error) { return changedOnly(SetClusterAgeKey(root, "a", testAge("cluster a"))) },
-		"an admin's SSH key again":  func() (bool, error) { return AddAdminSSHKey(root, "ada", testKey("ssh-ed25519", 1)) },
+		"an admin's SSH key again":  func() (bool, error) { return addSSH(root, "ada", testKey("ssh-ed25519", 1)) },
 	} {
 		if changed, err := try(); err != nil || changed {
 			t.Errorf("%s: changed %v, %v", name, changed, err)
 		}
 	}
 	for name, try := range map[string]func() (bool, error){
-		"another age key for an admin":  func() (bool, error) { return changedOnly(AddAdminAgeKey(root, "ada", testAge("x"))) },
+		"another age key for an admin":  func() (bool, error) { return changedOnly(addAge(root, "ada", testAge("x"))) },
 		"another age key for a cluster": func() (bool, error) { return changedOnly(SetClusterAgeKey(root, "a", testAge("x"))) },
-		"another SSH key for an admin":  func() (bool, error) { return AddAdminSSHKey(root, "ada", testKey("ssh-ed25519", 2)) },
+		"another SSH key for an admin":  func() (bool, error) { return addSSH(root, "ada", testKey("ssh-ed25519", 2)) },
 	} {
 		if changed, err := try(); err == nil || changed || !strings.Contains(err.Error(), "another") {
 			t.Errorf("%s: changed %v, %v", name, changed, err)
@@ -78,13 +78,13 @@ func TestAHolderKeepsItsOneKey(t *testing.T) {
 
 func TestAnAdminWithOneKindOfKeyTakesTheOther(t *testing.T) {
 	root := keyHolders(t)
-	if changed, err := AddAdminSSHKey(root, "eve", testKey("ssh-ed25519", 2)); err != nil || !changed {
+	if changed, err := addSSH(root, "eve", testKey("ssh-ed25519", 2)); err != nil || !changed {
 		t.Fatalf("SSH key: changed %v, %v", changed, err)
 	}
-	if changed, _, err := AddAdminAgeKey(root, "eve", testAge("eve")); err != nil || !changed {
+	if changed, _, err := addAge(root, "eve", testAge("eve")); err != nil || !changed {
 		t.Fatalf("age key: changed %v, %v", changed, err)
 	}
-	if changed, _, err := AddAdminAgeKey(root, "b", testAge("admin b")); err != nil || !changed {
+	if changed, _, err := addAge(root, "b", testAge("admin b")); err != nil || !changed {
 		t.Fatalf("an admin named as a cluster with a key of its own: changed %v, %v", changed, err)
 	}
 	if changed, _, err := SetClusterAgeKey(root, "b", testAge("cluster b")); err != nil || !changed {
@@ -95,16 +95,16 @@ func TestAnAdminWithOneKindOfKeyTakesTheOther(t *testing.T) {
 func TestAnAdminNameIsRefusedByEveryCommandThatAddsOne(t *testing.T) {
 	root := tofuProject(t)
 	for _, name := range []string{"", "ada l", "-ada", ".ada", "ada/x", strings.Repeat("a", 65)} {
-		if _, _, err := AddAdminAgeKey(root, name, testAge("x")); err == nil || !strings.Contains(err.Error(), "letters, digits") {
-			t.Errorf("add:age %q: %v", name, err)
+		if _, _, err := addAge(root, name, testAge("x")); err == nil || !strings.Contains(err.Error(), "letters, digits") {
+			t.Errorf("admin add --age %q: %v", name, err)
 		}
-		if _, err := AddAdminSSHKey(root, name, testKey("ssh-ed25519", 3)); err == nil || !strings.Contains(err.Error(), "letters, digits") {
-			t.Errorf("add:ssh %q: %v", name, err)
+		if _, err := addSSH(root, name, testKey("ssh-ed25519", 3)); err == nil || !strings.Contains(err.Error(), "letters, digits") {
+			t.Errorf("admin add --ssh %q: %v", name, err)
 		}
 	}
 	for _, name := range []string{"ada", "a.b-c_d@e", "0", strings.Repeat("a", 64)} {
-		if _, _, err := AddAdminAgeKey(root, name, testAge(name)); err != nil {
-			t.Errorf("add:age %q: %v", name, err)
+		if _, _, err := addAge(root, name, testAge(name)); err != nil {
+			t.Errorf("admin add --age %q: %v", name, err)
 		}
 	}
 }
@@ -150,5 +150,36 @@ func TestRemoveAdminKeepsSomeoneWhoCanDecrypt(t *testing.T) {
 	}
 	if _, _, err := RemoveAdmin(root, "eve"); err == nil {
 		t.Error("removed the last admin with an age key")
+	}
+}
+
+func TestAddAdminWritesNeitherKeyWhenOneIsRefused(t *testing.T) {
+	root := keyHolders(t)
+	before, err := os.ReadFile(filepath.Join(root, File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = AddAdmin(root, "eve", AdminKeys{SSH: testKey("ssh-ed25519", 2), Age: testAge("ada")})
+	if err == nil || !strings.Contains(err.Error(), "ada") {
+		t.Fatalf("error %v, want the age key refused naming ada", err)
+	}
+	after, _ := os.ReadFile(filepath.Join(root, File))
+	if string(after) != string(before) {
+		t.Errorf("the SSH key was written although the age key was refused:\n%s", after)
+	}
+}
+
+func TestAnSSHKeyStoredWithACommentStillCountsAsItsAdmins(t *testing.T) {
+	root := tofuProject(t)
+	key := testKey("ssh-ed25519", 1)
+	if err := setValue(root, []string{"admins", "ada", "ssh_key"}, key+" ada@laptop"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := addSSH(root, "eve", key); err == nil || !strings.Contains(err.Error(), "ada") {
+		t.Errorf("error %v, want the key refused as ada's", err)
+	}
+	problems, err := CheckAdminSSHKeys(root)
+	if err != nil || len(problems) != 1 || strings.Contains(problems[0], "too") {
+		t.Errorf("problems %v, %v: want only the comment reported", problems, err)
 	}
 }

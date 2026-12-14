@@ -13,6 +13,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
+	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
@@ -32,7 +33,7 @@ func initCommand(build buildinfo.Build) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := "."
 			if len(args) == 1 {
-				dir = args[0]
+				dir = homepath.Expand(args[0])
 			}
 			from, err := flags.Tools(cmd)
 			if err != nil {

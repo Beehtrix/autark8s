@@ -45,7 +45,7 @@ func readSOPS(t *testing.T, root string) string {
 func TestTheSOPSConfigGivesEachClusterTheAdminsAndItsOwnKey(t *testing.T) {
 	root := tofuProject(t)
 	for name, key := range map[string]string{"grace": testAge("g"), "ada": testAge("a")} {
-		if _, _, err := AddAdminAgeKey(root, name, key); err != nil {
+		if _, _, err := addAge(root, name, key); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -82,16 +82,16 @@ func TestTheSOPSConfigGivesEachClusterTheAdminsAndItsOwnKey(t *testing.T) {
 
 func TestAChangeToAnAgeKeyRewritesTheSOPSConfig(t *testing.T) {
 	root := tofuProject(t)
-	if changed, change, err := AddAdminAgeKey(root, "ada", testAge("a")); err != nil || !changed || change != SOPSRecipientsChanged {
+	if changed, change, err := addAge(root, "ada", testAge("a")); err != nil || !changed || change != SOPSRecipientsChanged {
 		t.Fatalf("a first admin: changed %v, change %v, %v", changed, change, err)
 	}
 	if !strings.Contains(readSOPS(t, root), testAge("a")) {
 		t.Error("the admin's key is not in the SOPS config")
 	}
-	if changed, change, err := AddAdminAgeKey(root, "ada", testAge("a")); err != nil || changed || change != SOPSUnchanged {
+	if changed, change, err := addAge(root, "ada", testAge("a")); err != nil || changed || change != SOPSUnchanged {
 		t.Errorf("the same key again: changed %v, change %v, %v", changed, change, err)
 	}
-	if _, change, err := AddAdminAgeKey(root, "grace", testAge("g")); err != nil || change != SOPSRecipientsChanged {
+	if _, change, err := addAge(root, "grace", testAge("g")); err != nil || change != SOPSRecipientsChanged {
 		t.Errorf("a second admin: change %v, %v", change, err)
 	}
 	if _, change, err := SetClusterAgeKey(root, "a", testAge("c")); err != nil || change != SOPSRecipientsChanged {
@@ -121,7 +121,7 @@ func TestAClusterKeyWithNoAdminToDecryptIsWrittenAndSaysTheSOPSConfigIsNot(t *te
 
 func TestTheSOPSConfigNeedsAnAdminWhoCanDecrypt(t *testing.T) {
 	root := tofuProject(t)
-	if _, err := AddAdminSSHKey(root, "ada", testKey("ssh-ed25519", 1)); err != nil {
+	if _, err := addSSH(root, "ada", testKey("ssh-ed25519", 1)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := RenderSOPS(root); err == nil {
@@ -134,22 +134,22 @@ func TestTheSOPSConfigNeedsAnAdminWhoCanDecrypt(t *testing.T) {
 
 func TestAgeKeysAreOnePerOwnerAndNeverReplaced(t *testing.T) {
 	root := tofuProject(t)
-	if _, _, err := AddAdminAgeKey(root, "ada", testAge("a")); err != nil {
+	if _, _, err := addAge(root, "ada", testAge("a")); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := SetClusterAgeKey(root, "a", testAge("c")); err != nil {
 		t.Fatal(err)
 	}
-	if changed, _, err := AddAdminAgeKey(root, "ada", testAge("a")); err != nil || changed {
+	if changed, _, err := addAge(root, "ada", testAge("a")); err != nil || changed {
 		t.Errorf("the same key again: changed %v, %v", changed, err)
 	}
 	before, _ := os.ReadFile(filepath.Join(root, File))
 	for name, try := range map[string]func() (bool, error){
-		"another key for an admin":     func() (bool, error) { return changedOnly(AddAdminAgeKey(root, "ada", testAge("x"))) },
-		"an admin's key for another":   func() (bool, error) { return changedOnly(AddAdminAgeKey(root, "eve", testAge("a"))) },
-		"a cluster's key for an admin": func() (bool, error) { return changedOnly(AddAdminAgeKey(root, "eve", testAge("c"))) },
+		"another key for an admin":     func() (bool, error) { return changedOnly(addAge(root, "ada", testAge("x"))) },
+		"an admin's key for another":   func() (bool, error) { return changedOnly(addAge(root, "eve", testAge("a"))) },
+		"a cluster's key for an admin": func() (bool, error) { return changedOnly(addAge(root, "eve", testAge("c"))) },
 		"what is not a recipient": func() (bool, error) {
-			return changedOnly(AddAdminAgeKey(root, "eve", "AGE-SECRET-KEY-1"+strings.Repeat("Q", 58)))
+			return changedOnly(addAge(root, "eve", "AGE-SECRET-KEY-1"+strings.Repeat("Q", 58)))
 		},
 		"another key for a cluster":    func() (bool, error) { return changedOnly(SetClusterAgeKey(root, "a", testAge("x"))) },
 		"an admin's key for a cluster": func() (bool, error) { return changedOnly(SetClusterAgeKey(root, "b", testAge("a"))) },
@@ -167,14 +167,14 @@ func TestAgeKeysAreOnePerOwnerAndNeverReplaced(t *testing.T) {
 func TestRemoveAdminTakesTheWholeEntryButNotTheLastWhoCanDecrypt(t *testing.T) {
 	root := tofuProject(t)
 	for _, name := range []string{"ada", "grace"} {
-		if _, _, err := AddAdminAgeKey(root, name, testAge(name[:1])); err != nil {
+		if _, _, err := addAge(root, name, testAge(name[:1])); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := AddAdminSSHKey(root, name, testKey("ssh-ed25519", name[0])); err != nil {
+		if _, err := addSSH(root, name, testKey("ssh-ed25519", name[0])); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := AddAdminSSHKey(root, "ops", testKey("ssh-ed25519", 9)); err != nil {
+	if _, err := addSSH(root, "ops", testKey("ssh-ed25519", 9)); err != nil {
 		t.Fatal(err)
 	}
 	if hadAge, _, err := RemoveAdmin(root, "ops"); err != nil || hadAge {
@@ -197,7 +197,7 @@ func TestRemoveAdminTakesTheWholeEntryButNotTheLastWhoCanDecrypt(t *testing.T) {
 
 func TestRenderingOverAHandWrittenFileSaysWhetherTheRecipientsChanged(t *testing.T) {
 	root := tofuProject(t)
-	if _, _, err := AddAdminAgeKey(root, "ada", testAge("a")); err != nil {
+	if _, _, err := addAge(root, "ada", testAge("a")); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := SetClusterAgeKey(root, "b", testAge("b")); err != nil {

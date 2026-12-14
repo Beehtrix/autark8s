@@ -39,7 +39,7 @@ func sopsConfig(root string) ([]byte, error) {
 		}
 	}
 	if len(admins) == 0 {
-		return nil, fmt.Errorf("no admin has an age key in %s: add one with `autark8s admin add:age`", File)
+		return nil, fmt.Errorf("no admin has an age key in %s: add one with `autark8s admin add --age`", File)
 	}
 	for name, c := range have.Clusters {
 		if c.AgeKey != "" {

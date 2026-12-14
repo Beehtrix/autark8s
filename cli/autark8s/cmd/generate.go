@@ -5,10 +5,8 @@
 package cmd
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,21 +14,21 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
 func generateCommand(build buildinfo.Build) *cobra.Command {
-	var yes bool
 	cmd := &cobra.Command{
 		Use:   "generate <file>...",
 		Short: "Write one of init's starter files again",
 		Long: "Writes each named starter file, by its path in the project, as `autark8s init` does: " +
 			"`" + strings.Join(project.StarterFiles(), "`, `") + "`.\n\n" +
-			"A file already there is replaced only once you answer yes, or with `--yes`; what it held is lost, so commit it first. " +
-			"Without a terminal to ask on and without `--yes`, it is kept.",
-		Example:   "  autark8s generate AGENTS.md .gitleaks.toml\n  autark8s generate mise.toml --yes",
+			"A file already there is replaced only once you answer yes, or with `--apply`; what it held is lost, so commit it first. " +
+			"Without a terminal to ask on and without `--apply`, it is kept.",
+		Example:   "  autark8s generate AGENTS.md .gitleaks.toml\n  autark8s generate mise.toml --apply",
 		Args:      cobra.MinimumNArgs(1),
 		ValidArgs: project.StarterFiles(),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -42,14 +40,9 @@ func generateCommand(build buildinfo.Build) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			in := bufio.NewReader(cmd.InOrStdin())
+			session := interact.New(cmd)
 			for _, name := range args {
-				ask := func() (bool, error) {
-					if yes {
-						return true, nil
-					}
-					return confirm(cmd, in, name)
-				}
+				ask := func() (bool, error) { return confirm(cmd, session, name) }
 				existed := exists(filepath.Join(root, name))
 				wrote, err := project.Generate(root, name, tools, ask)
 				if err != nil {
@@ -68,26 +61,24 @@ func generateCommand(build buildinfo.Build) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "replace a file already there without asking")
+	interact.AddApply(cmd)
 	flags.AddTools(cmd, build)
 	return cmd
 }
 
-// confirm asks on the command's input whether to replace name; no terminal or no answer is a no.
-func confirm(cmd *cobra.Command, in *bufio.Reader, name string) (bool, error) {
-	if f, ok := cmd.InOrStdin().(*os.File); ok {
-		if info, err := f.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
-			fmt.Fprintf(cmd.ErrOrStderr(), "%s exists; pass --yes to replace it\n", name)
-			return false, nil
+// confirm asks whether to replace name; no terminal or an answer of no keeps it.
+func confirm(cmd *cobra.Command, session *interact.Session, name string) (bool, error) {
+	switch err := session.Apply("replace " + name + "?"); {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, interact.ErrNotApplied):
+		if !session.Terminal() {
+			fmt.Fprintf(cmd.ErrOrStderr(), "%s exists; pass --apply to replace it\n", name)
 		}
-	}
-	fmt.Fprintf(cmd.ErrOrStderr(), "replace %s? [y/N] ", name)
-	answer, err := in.ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
+		return false, nil
+	default:
 		return false, err
 	}
-	answer = strings.ToLower(strings.TrimSpace(answer))
-	return answer == "y" || answer == "yes", nil
 }
 
 func exists(path string) bool {

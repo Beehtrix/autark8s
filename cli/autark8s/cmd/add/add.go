@@ -18,6 +18,6 @@ func Command(build buildinfo.Build, verify func(root string) update.Verifier) *c
 		Use:   "add",
 		Short: "Add a part to the project",
 	}
-	cmd.AddCommand(hostCommand(), clusterTopologyCommand(), clusterTofuCommand(build, verify), clusterTalosCommand(), clusterKubernetesCommand(build), componentCommand(), vswitchCommand())
+	cmd.AddCommand(clusterTopologyCommand(), clusterTofuCommand(build, verify), clusterTalosCommand(), clusterKubernetesCommand(build), componentCommand())
 	return cmd
 }

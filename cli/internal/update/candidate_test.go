@@ -40,7 +40,7 @@ func v004Project(t *testing.T) string {
 // updateTo runs the update to the release with the registered snapshots and fails on an error or a stop.
 func updateTo(t *testing.T, root, to string) outcome {
 	t.Helper()
-	res, err := runUpdate(t, root, update.Options{Releases: candidates, To: to, Snapshots: update.Registered(), Yes: true})
+	res, err := runUpdate(t, root, update.Options{Releases: candidates, To: to, Snapshots: update.Registered(), Apply: true})
 	if err != nil {
 		t.Fatalf("update to %s: %v\n%s", to, err, res.out)
 	}
@@ -173,12 +173,12 @@ func TestAReleaseThatDeploysAloneStillEndsTheUpdateFromItsCandidate(t *testing.T
 	root := newProject(t, pinned, "a")
 	list := releases(pinned, "v0.1.0-rc.1", "v0.1.0", "v0.2.0")
 	snapshots := update.Snapshots{"v0.1.0": {DeployAlone: true}}
-	res, err := runUpdate(t, root, update.Options{Releases: list, To: "v0.1.0-rc.1", Snapshots: snapshots, Yes: true})
+	res, err := runUpdate(t, root, update.Options{Releases: list, To: "v0.1.0-rc.1", Snapshots: snapshots, Apply: true})
 	if err != nil || strings.Contains(res.out, "deployed on its own") {
 		t.Fatalf("to the candidate, as the target: %v\n%s", err, res.out)
 	}
 
-	res, err = runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Yes: true})
+	res, err = runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Apply: true})
 	if err != nil {
 		t.Fatal(err)
 	}

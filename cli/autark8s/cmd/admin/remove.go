@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 )
@@ -19,18 +20,25 @@ func removeCommand() *cobra.Command {
 		Short:   "Remove an admin from the project",
 		Long:    "Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, and rewrites `.sops.yaml` when the admin had an age key. The last admin with an age key is not removed.",
 		Example: "  autark8s admin remove bob",
-		Args:    cobra.ExactArgs(1),
+		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {
 				return err
 			}
-			hadAgeKey, sops, err := project.RemoveAdmin(root, args[0])
+			var name string
+			if len(args) > 0 {
+				name = args[0]
+			}
+			if err := interact.New(cmd).Fill([]interact.Value{interact.Arg("name", "the admin to remove", &name)}, nil); err != nil {
+				return err
+			}
+			hadAgeKey, sops, err := project.RemoveAdmin(root, name)
 			if err != nil {
 				return err
 			}
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "removed admins.%s from %s\n", args[0], project.File)
+			fmt.Fprintf(out, "removed admins.%s from %s\n", name, project.File)
 			fmt.Fprintln(out, "next: run the host playbook, which takes the admin's SSH key off each host")
 			if !hadAgeKey {
 				return nil

@@ -25,7 +25,7 @@ ssh root@<ip> true
 Then read the hardware:
 
 ```sh
-autark8s add host <host> --address <ip> --region <region> --read-hardware
+autark8s host add <host> --address <ip> --region <region> --read-hardware
 ```
 
 It reads the server over SSH and changes nothing there. It writes `topology/hosts/<host>.yaml`: the address, every CPU, the memory, the uplink's MAC and every drive by its stable name. A CD-ROM, such as a cloud-init seed, is not a drive. [docs/project/topology.md](../project/topology.md) has every field.
@@ -46,7 +46,7 @@ autark8s-robot host rescue <ip> --reset             # boots the rescue system, w
 autark8s-robot host probe <ip> --name <host> --write
 ```
 
-- `host probe` writes the same host file as `autark8s add host`, with the region from Robot's datacenter and Robot's number as `provider_id`. It trusts the rescue system's key for its own connection only: install from it with `-- -e install_accept_new_host_key=true` added to the install's commands ([install-a-host.md](install-a-host.md#1-a-system-to-start-from)).
+- `host probe` writes the same host file as `autark8s host add`, with the region from Robot's datacenter and Robot's number as `provider_id`. It trusts the rescue system's key for its own connection only: install from it with `-- -e install_accept_new_host_key=true` added to the install's commands ([install-a-host.md](install-a-host.md#1-a-system-to-start-from)).
 - Robot shows the server by number until it has a name. Once the host file is committed, `autark8s-robot host name` shows the change and `autark8s-robot host name --apply` makes it.
 
 <!-- /tabs -->

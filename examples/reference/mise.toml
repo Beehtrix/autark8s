@@ -52,14 +52,14 @@ description = "Run the admin validity key checks"
 run = [{ tasks = ["autark8s-admin-check-ssh", "autark8s-admin-check-age"] }]
 
 [tasks.autark8s-admin-check-ssh]
-description = "Check the admins' SSH keys (autark8s admin check:ssh)"
+description = "Check the admins' SSH keys (autark8s admin check --ssh)"
 sources = ["autark8s.yaml"]
-run = "autark8s admin check:ssh"
+run = "autark8s admin check --ssh"
 
 [tasks.autark8s-admin-check-age]
-description = "Check the admins' and clusters' age keys (autark8s admin check:age)"
+description = "Check the admins' and clusters' age keys (autark8s admin check --age)"
 sources = ["autark8s.yaml"]
-run = "autark8s admin check:age"
+run = "autark8s admin check --age"
 
 # `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml, which autark8s-ansible runs.
 [tasks.ansible-deps]

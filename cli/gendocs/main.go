@@ -80,7 +80,7 @@ func documented(c *cobra.Command) bool {
 	return !c.Hidden && c.Name() != "help" && c.Name() != "completion"
 }
 
-// anchor turns cobra's file name for a command, such as autark8s_admin_add:ssh.md, into its heading's anchor.
+// anchor turns cobra's file name for a command, such as autark8s_cluster_add:age.md, into its heading's anchor.
 func anchor(file string) string {
 	return "#" + slug(strings.ReplaceAll(strings.TrimSuffix(filepath.Base(file), ".md"), "_", " "))
 }

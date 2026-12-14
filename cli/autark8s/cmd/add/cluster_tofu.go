@@ -14,6 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
+	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/update"
@@ -42,7 +43,7 @@ func clusterTofuCommand(build buildinfo.Build, verify func(root string) update.V
 			if tofu.Modules == "" {
 				return errors.New("this build of autark8s is not a release: pass --modules <oci:// address | folder>")
 			}
-			if tofu.Modules, err = byDigest(tofu.Modules, verify(root)); err != nil {
+			if tofu.Modules, err = byDigest(homepath.Expand(tofu.Modules), verify(root)); err != nil {
 				return err
 			}
 			paths, err := project.AddClusterTofu(root, tofu)

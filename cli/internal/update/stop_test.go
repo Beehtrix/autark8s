@@ -142,7 +142,7 @@ func TestContinueAndAbortWithNoUpdateStoppedAreRefused(t *testing.T) {
 func TestContinueRefusesWhatTheOperatorHasNotFixedThenCommitsAndGoesOn(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
-	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: stopsAt("v0.0.4", false), Yes: true}
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: stopsAt("v0.0.4", false), Apply: true}
 	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestContinueAtAVersionDeployedOnItsOwnEndsThereAndTheNextUpdateTakesTheRest
 	base := git(t, root, "rev-parse", "--abbrev-ref", "HEAD")
 	start := git(t, root, "rev-parse", "HEAD")
 	snapshots := stopsAt("v0.0.4", true)
-	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), Snapshots: snapshots, Yes: true}
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), Snapshots: snapshots, Apply: true}
 	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestAbortAfterOneCommittedVersionLeavesTheProjectAsItWasBeforeTheUpdate(t *
 	if _, err := os.Stat(stateDir(root)); !os.IsNotExist(err) {
 		t.Error("the state is still there")
 	}
-	if _, err := runUpdate(t, root, update.Options{Releases: o.Releases, Snapshots: update.Snapshots{}, Yes: true}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: o.Releases, Snapshots: update.Snapshots{}, Apply: true}); err != nil {
 		t.Errorf("an update after --abort: %v", err)
 	}
 }
@@ -308,7 +308,7 @@ func TestContinueAndAbortStartedByAnOlderCLIAreDoneByTheTargetsWithItsReleaseMar
 		yes  bool
 		args string
 	}{
-		{"continue", true, "update --continue --yes"},
+		{"continue", true, "update --continue --apply"},
 		{"continue", false, "update --continue"},
 		{"abort", true, "update --abort"},
 	} {
@@ -323,7 +323,7 @@ func TestContinueAndAbortStartedByAnOlderCLIAreDoneByTheTargetsWithItsReleaseMar
 		if c.flag == "abort" {
 			entry = update.Abort
 		}
-		o.Build, o.Handoff, o.Yes = buildinfo.Parse("0.0.3"), h.run, c.yes
+		o.Build, o.Handoff, o.Apply = buildinfo.Parse("0.0.3"), h.run, c.yes
 		if _, err := runWith(t, root, o, entry); err != h.exit {
 			t.Errorf("%s: error %v, want the target's exit", c.flag, err)
 		}
@@ -377,7 +377,7 @@ func TestAStepThatFailsAfterContinueCanBeContinuedAgainWithOneCommitPerVersion(t
 	failed := false
 	snapshots := stopsAt("v0.0.4", false)
 	snapshots["v0.0.5"] = update.Snapshot{Steps: []update.Step{stepFailsOnce{&failed}}}
-	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: snapshots, Yes: true}
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: snapshots, Apply: true}
 	stoppedAtV004(t, root, o)
 
 	if _, err := runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), "network down") {
@@ -409,7 +409,7 @@ func TestAStepThatFailsWhenTheStateCannotBeCheckedReportsBoth(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	snapshots := stopsAt("v0.0.4", false)
 	snapshots["v0.0.5"] = update.Snapshot{Steps: []update.Step{stepLocksState{}}}
-	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: snapshots, Yes: true}
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: snapshots, Apply: true}
 	stoppedAtV004(t, root, o)
 	t.Cleanup(func() { _ = os.Chmod(stateDir(root), 0o755) })
 
@@ -424,7 +424,7 @@ func TestAnUpdateWhileAStepThatFailedAfterContinueIsInHandNamesThatVersion(t *te
 	failed := false
 	snapshots := stopsAt("v0.0.4", false)
 	snapshots["v0.0.5"] = update.Snapshot{Steps: []update.Step{stepFailsOnce{&failed}}}
-	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: snapshots, Yes: true}
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: snapshots, Apply: true}
 	stoppedAtV004(t, root, o)
 	if _, err := runWith(t, root, o, update.Continue); err == nil {
 		t.Fatal("the step did not fail")
@@ -439,7 +439,7 @@ func TestAnUpdateWhileAStepThatFailedAfterContinueIsInHandNamesThatVersion(t *te
 func TestContinueRefusesWhenTheOperatorCommittedTheFixAndSaysHowToUndoIt(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
-	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false), Yes: true}
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false), Apply: true}
 	stoppedAtV004(t, root, o)
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "fix")
@@ -459,7 +459,7 @@ func TestContinueRefusesWhenTheOperatorCommittedTheFixAndSaysHowToUndoIt(t *test
 
 func TestContinueCommitsEveryOtherChangeToATrackedFileInTheVersion(t *testing.T) {
 	root := newProject(t, pinned, "a")
-	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false), Yes: true}
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false), Apply: true}
 	stoppedAtV004(t, root, o)
 	write(t, root, "AGENTS.md", read(t, root, "AGENTS.md")+"\nedited by hand\n")
 
@@ -708,7 +708,7 @@ func TestATargetFileWithoutAStateBlocksNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 		write(t, root, ".git/autark8s-update/target", "v0.0.3")
-		o := update.Options{Releases: releases(pinned, "v0.0.3"), Yes: true}
+		o := update.Options{Releases: releases(pinned, "v0.0.3"), Apply: true}
 		entry := map[string]func(update.Options) error{"update": update.Run, "--continue": update.Continue, "--abort": update.Abort}[name]
 		_, err := runWith(t, root, o, entry)
 		switch name {

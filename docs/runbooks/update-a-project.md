@@ -47,7 +47,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
    autark8s update
    ```
 
-   - It moves the project to the newest full release GitHub lists. `--to <release>` names another, newer one, a release candidate too. `--yes` runs the two installs at the end without asking.
+   - It moves the project to the newest full release GitHub lists. `--to <release>` names another, newer one, a release candidate too. `--apply` runs the two installs at the end without asking; a v0.1.0 CLI, which starts the update to v0.2.0, calls it `--yes`.
    - It takes each full release between the pinned one and the target, then the target: from v0.1.0 to v0.4.0, it takes v0.2.0, v0.3.0 and v0.4.0.
    - It runs the target's CLI when the running one isn't it, after it has verified that CLI ([what it verifies](#what-update-verifies)).
 
@@ -67,7 +67,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
 8. **A step that fails** is not a stop: it leaves the version's changes in the working tree and says why.
    - **During `--continue`,** run `--continue` again once the cause is fixed, or `--abort`.
    - **During `update`,** nothing is stopped, so `--abort` has nothing to abort: `git status` shows what the step left. Switch back to your branch with `git checkout --force <branch>`, which discards those changes, delete `deps/autark8s` with `git branch -D`, and run `update` again.
-9. **The end:** `update` asks to run `mise install` and `mise run ansible-deps`, which install the tools and collections the new pins name; `--yes` answers for you. A refusal leaves the commits as they are and prints both commands. Then it prints each version's release-notes link.
+9. **The end:** `update` asks to run `mise install` and `mise run ansible-deps`, which install the tools and collections the new pins name; `--apply` answers for you (`--yes` in a v0.1.0 CLI). A refusal leaves the commits as they are and prints both commands. Then it prints each version's release-notes link.
 10. **Read each version's notes.** What to run on clusters and hosts, and what a release changes for you, is there.
 
 ### Special cases
