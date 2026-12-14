@@ -272,7 +272,30 @@ Tried in rootless Podman containers of Fedora 45, Debian 13 and Ubuntu 26.04, wi
 - **Removal works for all.** A running Go or Python program keeps the roots it loaded until it restarts; a Go program also misses an added root until then.
 - **Browsers:** Firefox and Chromium trust the system store on Fedora. On Debian neither does: each needs a write to a per-user NSS store, which needs no root, or for Firefox a policy file, which does. Firefox's switch for enterprise roots did not work there.
 
-Not tried: browsers on Ubuntu, which are snaps; a running browser seeing a change; a real registry pull or provider download, since only the TLS step ran; certificates from a real ACME server; Node and Java clients; other distributions.
+Not tried: browsers on Ubuntu, which are snaps; a running browser seeing a change; a real registry pull or provider download, since only the TLS step ran; certificates from a real ACME server; Node clients; other distributions. Java is under "The chain of two, tried".
+
+## The chain of two, tried (2026-12-14)
+
+Tried with #455's build, after the owner's choice (option c): the root daemon makes the root and signs the engine's intermediate; both carry the critical name constraint (DNS and the allowed ranges, email addresses and URIs only under `.internal`) and server authentication only. Leaves were signed by the intermediate, which the server sent or the verifier was given. Run on the test laptop (Fedora 45, Temurin 27 from SDKMAN with a scratch trust store of the root alone) and in rootless Podman containers of Fedora 45 (OpenJDK 27), Debian 13 (OpenJDK 21, `ca-certificates-java`) and Ubuntu 26.04 (OpenJDK 25). The logs are on the test laptop, in `.planning/dev-platform-private-ca/build/`.
+
+- **Java holds a server certificate to the limit on the intermediate,** in all four: leaves for `example.com` and `8.8.8.8` refused ("name constraints check failed"), leaves for `x.ca-live.internal` and `198.51.100.7` accepted over TLS. With the root alone, Java had accepted every name (the review of #455).
+- **curl, Go, OpenTofu 1.13.11, git, Python and Podman** accept the two leaves within the limit and refuse the two outside it, on all three distributions, with the intermediate sent by the server.
+- **Leaves for other purposes,** against the system store:
+
+| Leaf                                    | Go      | NSS (Fedora) | OpenSSL                                              | GnuTLS                                                                         | Java                                     |
+| --------------------------------------- | ------- | ------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------- |
+| Email `ceo@example.com`                 | refused | refused      | refused                                              | refused                                                                        | refused                                  |
+| Code signing, `O=Example Corp`          | refused | refused      | refused on Fedora; **accepted** on Debian and Ubuntu | refused                                                                        | **accepted**                             |
+| Client `CN=admin`                       | refused | refused      | refused                                              | refused                                                                        | refused (the subject read as a DNS name) |
+| Client `CN=Example Admin`               | refused | refused      | refused                                              | refused                                                                        | **accepted**                             |
+| Client for `x.ca-live.internal`         | refused | refused      | refused                                              | refused                                                                        | **accepted**                             |
+| Server with only `https://example.com/` | refused | refused      | refused                                              | refused on Fedora (3.8.14); **accepted** on Debian (3.8.9) and Ubuntu (3.8.12) | refused                                  |
+
+- **So the intermediate closes:** Java's name gap, and GnuTLS's client gap (GnuTLS checks an intermediate's purpose, not a trust anchor's).
+- **Still open:** Java checks no CA's purpose, and holds a subject to the DNS limit only when it reads as a DNS name. OpenSSL does not check a CA's purpose for code signing, which Debian's single bundle exposes. Debian's and Ubuntu's GnuTLS ignore the URI limit.
+- **Java's store on Debian keeps a removed root.** `update-ca-certificates --fresh` does not take it out of `/etc/ssl/certs/java/cacerts`; Ubuntu's does. On a workstation the daemon's sandbox stops the hook entirely (the review of #455).
+
+Not tried: browsers against the chain; a CA below the intermediate in a real ACME service (the rule's unit tests sign one).
 
 ## Which parts of autark8s need a private root (2026-12-14)
 
